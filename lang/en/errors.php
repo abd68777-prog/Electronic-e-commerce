@@ -1,0 +1,23 @@
+<?php
+
+// Messages for the unified error codes (TD 3.1). Key = `code` in the error response.
+return [
+    'VALIDATION_FAILED' => 'The given data was invalid.',
+    'UNAUTHENTICATED' => 'You must be signed in.',
+    'FORBIDDEN' => 'You are not allowed to perform this action.',
+    'NOT_FOUND' => 'The requested resource was not found.',
+    'TOO_MANY_REQUESTS' => 'Too many requests. Please try again shortly.',
+    'ACCOUNT_BLOCKED' => 'This account is blocked.',
+    'TRADER_PENDING' => 'Your trader account is under review.',
+    'LOGIN_THROTTLED' => 'Too many login attempts. Please try again shortly.',
+    'ITEM_UNAVAILABLE' => 'An item is no longer available.',
+    'PRICE_CHANGED' => 'Some prices have changed, please review your order',
+    'COUPON_INVALID' => 'The coupon is not valid.',
+    'GOVERNORATE_DISABLED' => 'Delivery is not available to this governorate.',
+    'PAYMENT_METHOD_DISABLED' => 'This payment method is not available.',
+    'RECEIPT_REQUIRED' => 'A payment receipt is required.',
+    'METHOD_NOT_ALLOWED' => 'This HTTP method is not allowed.',
+    'BAD_REQUEST' => 'The request is invalid.',
+    'STATE_CONFLICT' => 'This action is not allowed in the current state.',
+    'SERVER_ERROR' => 'An unexpected error occurred.',
+];

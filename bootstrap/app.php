@@ -1,0 +1,80 @@
+<?php
+
+use App\Exceptions\ApiException;
+use App\Http\Middleware\SetLocale;
+use Illuminate\Auth\AuthenticationException;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Configuration\Exceptions;
+use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
+
+return Application::configure(basePath: dirname(__DIR__))
+    ->withRouting(
+        web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
+        commands: __DIR__.'/../routes/console.php',
+        health: '/up',
+        apiPrefix: 'api/v1',
+        then: function () {
+            Route::middleware('api')
+                ->prefix('api/v1/admin')
+                ->name('admin.')
+                ->group(base_path('routes/admin.php'));
+        },
+    )
+    ->withMiddleware(function (Middleware $middleware): void {
+        // Global, so the locale is also set for 404s on unknown routes.
+        $middleware->append(SetLocale::class);
+    })
+    ->withExceptions(function (Exceptions $exceptions): void {
+        $isApi = fn (Request $request) => $request->is('api/*') || $request->expectsJson();
+
+        $exceptions->shouldRenderJsonWhen($isApi);
+
+        // Unified error shape {code, message, details}. ApiException renders itself.
+        $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return ApiException::respond('VALIDATION_FAILED', 422, $e->errors());
+            }
+        });
+
+        $exceptions->render(function (AuthenticationException $e, Request $request) use ($isApi) {
+            if ($isApi($request)) {
+                return ApiException::respond('UNAUTHENTICATED', 401);
+            }
+        });
+
+        // ModelNotFound → 404 and AuthorizationException → 403 arrive here already
+        // converted to HTTP exceptions, as do ThrottleRequestsException (429).
+        $exceptions->render(function (HttpExceptionInterface $e, Request $request) use ($isApi) {
+            if (! $isApi($request)) {
+                return null;
+            }
+
+            $status = $e->getStatusCode();
+            $code = match ($status) {
+                401 => 'UNAUTHENTICATED',
+                403 => 'FORBIDDEN',
+                404 => 'NOT_FOUND',
+                405 => 'METHOD_NOT_ALLOWED',
+                429 => 'TOO_MANY_REQUESTS',
+                default => $status >= 500 ? 'SERVER_ERROR' : 'BAD_REQUEST',
+            };
+
+            $details = [];
+            if ($status === 429 && isset($e->getHeaders()['Retry-After'])) {
+                $details['retry_after'] = (int) $e->getHeaders()['Retry-After'];
+            }
+
+            return ApiException::respond($code, $status, $details)->withHeaders($e->getHeaders());
+        });
+
+        $exceptions->render(function (Throwable $e, Request $request) use ($isApi) {
+            if ($isApi($request) && ! config('app.debug')) {
+                return ApiException::respond('SERVER_ERROR', 500);
+            }
+        });
+    })->create();

@@ -1,58 +1,191 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Smart Life — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+الواجهة البرمجية (REST API) لمتجر Smart Life الإلكتروني، مبنية بـ Laravel. تخدم واجهتين:
 
-## About Laravel
+- **المتجر** (Next.js): الكتالوج، السلة، الطلبات، وحساب الزبون والتاجر.
+- **لوحة الإدارة**: المنتجات، الطلبات، الزبائن والتجار، المحتوى والإعدادات.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+يبيع المتجر بالمفرق للزبائن وبالجملة للتجار المقبولين فقط، مع الدفع عند الاستلام أو عبر شام كاش (برفع وصل).
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+> **حالة المشروع:** مرحلة التأسيس. أُنجزت تهيئة المشروع وأعراف الواجهة (T01)، والجداول والمصادقة لم تُبنَ بعد.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+## التقنيات
 
-## Learning Laravel
+| | |
+|---|---|
+| اللغة | PHP 8.3 (يدعم 8.4) |
+| الإطار | Laravel 13 |
+| قاعدة البيانات | MySQL 8 (`utf8mb4_unicode_ci`) |
+| المصادقة | Laravel Sanctum (رموز وصول) |
+| الاختبارات | Pest 4 |
+| تنسيق الكود | Laravel Pint |
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+إضافات PHP المطلوبة: `bcmath`، `intl`، `pdo_mysql`.
 
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## التشغيل محلياً
 
 ```bash
-composer require laravel/boost --dev
+git clone https://github.com/abd68777-prog/Electronic-e-commerce.git
+cd Electronic-e-commerce
 
-php artisan boost:install
+composer install
+cp .env.example .env
+php artisan key:generate
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+أنشئ قاعدتي البيانات في MySQL:
 
-## Contributing
+```sql
+CREATE DATABASE smart_life     CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE DATABASE smartlife_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+```
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+ثم:
 
-## Code of Conduct
+```bash
+php artisan migrate
+php artisan serve
+```
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+تحقق أن الخادم يعمل:
 
-## Security Vulnerabilities
+```bash
+curl http://localhost:8000/api/v1/__ping
+# {"data":{"pong":true}}
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## متغيرات البيئة
 
-## License
+إلى جانب متغيرات Laravel المعتادة:
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+| المتغير | الاستعمال |
+|---|---|
+| `APP_LOCALE=ar` | اللغة الافتراضية للاستجابات |
+| `APP_FALLBACK_LOCALE=en` | لغة الرجوع للنصوص غير المترجمة |
+| `APP_TIMEZONE=UTC` | كل الأوقات في القاعدة بتوقيت UTC |
+| `QUEUE_CONNECTION=database` | طابور البريد والمهام |
+| `CACHE_STORE=database` | التخزين المؤقت |
+| `STORE_URL`, `ADMIN_URL` | روابط واجهتي المتجر واللوحة |
+| `STORE_REVALIDATE_URL`, `REVALIDATE_SECRET` | إبلاغ المتجر بإبطال صفحاته المخزّنة |
+| `BACKUP_DISK` | قرص النسخ الاحتياطي |
+| `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD` | حساب المالك الذي تنشئه البذور |
+| `MAIL_*` | البريد عبر Brevo (`smtp-relay.brevo.com`) |
+
+## الاختبارات
+
+```bash
+php artisan test
+```
+
+تعمل الاختبارات على قاعدة MySQL منفصلة `smartlife_test` (مضبوطة في `phpunit.xml`) لأن البحث يعتمد على فهارس FULLTEXT التي لا يدعمها SQLite.
+
+قبل الرفع شغّل التنسيق:
+
+```bash
+vendor/bin/pint
+```
+
+## أعراف الواجهة البرمجية
+
+### المسارات
+
+| الجزء | البادئة | الملف |
+|---|---|---|
+| المتجر | `/api/v1` | `routes/api.php` |
+| اللوحة | `/api/v1/admin` | `routes/admin.php` (أسماء المسارات `admin.*`) |
+
+### شكل الاستجابة
+
+```jsonc
+// عنصر واحد
+{ "data": { ... } }
+
+// قائمة
+{ "data": [ ... ], "meta": { "page": 1, "per_page": 20, "total": 134 } }
+```
+
+`per_page` افتراضياً 20، وحده الأقصى 48 في المتجر و25 في اللوحة.
+
+### الأخطاء
+
+كل خطأ بالشكل نفسه، والرسالة مترجمة حسب لغة الطلب:
+
+```json
+{
+  "code": "VALIDATION_FAILED",
+  "message": "البيانات المدخلة غير صالحة.",
+  "details": { "email": ["الحقل البريد الإلكتروني مطلوب."] }
+}
+```
+
+| الرمز | HTTP | متى |
+|---|---|---|
+| `VALIDATION_FAILED` | 422 | بيانات غير صالحة؛ `details` فيها أخطاء كل حقل |
+| `UNAUTHENTICATED` | 401 | لا يوجد رمز وصول صالح |
+| `FORBIDDEN` | 403 | لا صلاحية |
+| `NOT_FOUND` | 404 | مسار أو عنصر غير موجود |
+| `TOO_MANY_REQUESTS` | 429 | تجاوز حد الطلبات؛ `details.retry_after` بالثواني |
+| `ACCOUNT_BLOCKED` | — | الحساب محظور |
+| `TRADER_PENDING` | — | حساب التاجر قيد المراجعة |
+| `LOGIN_THROTTLED` | — | محاولات دخول كثيرة |
+| `ITEM_UNAVAILABLE` | — | منتج لم يعد متوفراً |
+| `PRICE_CHANGED` | — | تغيّرت الأسعار منذ عرض الطلب |
+| `COUPON_INVALID` | — | كوبون غير صالح |
+| `GOVERNORATE_DISABLED` | — | التوصيل غير متاح للمحافظة |
+| `PAYMENT_METHOD_DISABLED` | — | طريقة الدفع غير متاحة |
+| `RECEIPT_REQUIRED` | — | يجب رفع وصل الدفع |
+| `STATE_CONFLICT` | 409 | الإجراء غير مسموح في حالة الطلب الحالية |
+
+الرموز التي حالتها «—» تحدد المهمة التي تستعملها رمز HTTP الخاص بها. النصوص في `lang/ar/errors.php` و`lang/en/errors.php`.
+
+في الكود ارمِ الخطأ هكذا:
+
+```php
+throw ApiException::make('COUPON_INVALID', 422, ['coupon' => $code]);
+```
+
+### اللغة
+
+يرسل العميل `Accept-Language: ar` أو `en`، وأي قيمة أخرى أو غيابها يعني العربية. في Resources المتجر يُرجع حقل `name` بلغة الطلب (مع الرجوع للعربية)، وفي Resources اللوحة يُرجع `name_ar` و`name_en` معاً.
+
+### المبالغ
+
+- الأعمدة `decimal(10,2)`، والحساب بـ bcmath على نصوص، **بلا float أبداً**.
+- تُرجع المبالغ نصاً بخانتين: `"1000.00"`.
+- تقريب الأسعار عبر `App\Support\Money::round()`: من 20 فما فوق لأقرب عدد صحيح، ودون 20 لأقرب ربع، والنصف للأعلى.
+
+### قواعد أخرى
+
+- كل قاعدة عمل في Service واحدة داخل `app/Services`، لا في المتحكمات.
+- FormRequest لكل مسار كتابة، و API Resource لكل استجابة (`Resources/Store/*` و `Resources/Admin/*`).
+- الحالات `varchar` مع PHP Enums في `app/Enums`، لا enum في MySQL. لا softDeletes.
+- **سعر الجملة لا يُرسل إلا لتاجر مقبول**، وأي استجابة جديدة فيها سعر تُختبر لذلك.
+
+## هيكل المجلدات
+
+```
+app/
+├── Enums/                      حالات وأنواع (UserType, OrderStatus, ...)
+├── Exceptions/ApiException.php الخطأ الموحد
+├── Http/
+│   ├── Middleware/SetLocale.php
+│   └── Resources/Concerns/     PaginatesResponse, LocalizedName
+├── Models/Concerns/            Translatable
+└── Support/                    Money, PerPage
+bootstrap/app.php               المسارات وتحويل الاستثناءات
+lang/{ar,en}/                   errors.php وملفات Laravel
+routes/api.php                  مسارات المتجر
+routes/admin.php                مسارات اللوحة
+tests/                          اختبارات Pest
+```
+
+## سير العمل
+
+المهام مرتبة في Notion في صفحة **«Smart Life — مهام الباك اند (Laravel API)»**، 30 مهمة (T01–T30) على سبع مراحل. لكل مهمة وصف ومعايير قبول واعتماديات.
+
+1. خذ أول مهمة حالتها «انتظار» وكل اعتمادياتها «تم الانجاز».
+2. غيّر حالتها إلى «قيد الانجاز».
+3. نفّذ واكتب اختبارات Pest لمعايير القبول، وتأكد أن `php artisan test` يمر.
+4. غيّر الحالة إلى «تم الانجاز» واكتب ملاحظة في الصفحة إن خالفت شيئاً من الوصف.
+
+ملخص القواعد الثابتة للمساعدين الآليين في `CLAUDE.md`، ومُثبّت في المشروع [Laravel Boost](https://laravel.com/docs/boost) (خادم MCP في `.mcp.json`).

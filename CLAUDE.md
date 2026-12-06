@@ -3,7 +3,8 @@
 Tasks live in Notion: "Smart Life — مهام الباك اند (Laravel API)" → database «مهام الباك اند».
 Take the first «انتظار» task (by «الترتيب») whose dependencies are «تم الانجاز». Set it to «قيد الانجاز»,
 implement it, write the Pest tests from its acceptance criteria, run `php artisan test`, then set it to «تم الانجاز»
-and add a short note to the end of the task page if anything differed from the description.
+and record anything that differed from the description under `x-implementation-notes.<task code>` in `docs/openapi.yaml`.
+**Never write notes on the Notion task pages**; only change their status.
 
 ## Fixed rules
 
@@ -25,7 +26,7 @@ and add a short note to the end of the task page if anything differed from the d
 - **Wholesale prices never leave the server except for an approved trader.** Test this on every new response that has a price.
 - **`docs/openapi.yaml` is the API contract and the source of truth**: build routes, requests and responses from it.
   When the implementation has to differ, update the contract in the same commit and say why in the commit message
-  (and in the task's Notion note). Check it still parses after editing.
+  (and under `x-implementation-notes`). Check it still parses after editing.
 
 <laravel-boost-guidelines>
 === foundation rules ===

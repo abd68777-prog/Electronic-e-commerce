@@ -3471,6 +3471,9 @@ components:
             و`retry_after` للحدود، و`category` لـ PRODUCT_UNAVAILABLE.
     ErrorCode:
       type: string
+      description: |
+        `METHOD_NOT_ALLOWED` (405) و`BAD_REQUEST` (أخطاء HTTP 4xx الأخرى) و`SERVER_ERROR` (500) رموز عامة
+        يرجعها معالج الاستثناءات لأي مسار، وليست مرتبطة بمسار بعينه.
       enum:
         - VALIDATION_FAILED
         - UNAUTHENTICATED
@@ -3490,6 +3493,9 @@ components:
         - STATE_CONFLICT
         - IN_USE
         - CONFIRMATION_REQUIRED
+        - METHOD_NOT_ALLOWED
+        - BAD_REQUEST
+        - SERVER_ERROR
     CouponInvalidReason:
       type: string
       enum: [not_found, inactive_period, exhausted, already_used, no_eligible_items, min_subtotal, traders_not_allowed]

@@ -54,7 +54,7 @@ it('returns VALIDATION_FAILED with per-field details in Arabic by default', func
     $response = $this->postJson('/api/v1/__probe/validate', [])
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VALIDATION_FAILED')
-        ->assertJsonPath('message', 'البيانات المدخلة غير صالحة.')
+        ->assertJsonPath('message', 'بعض الحقول غير صحيحة')
         ->assertJsonStructure(['code', 'message', 'details' => ['name', 'email']]);
 
     expect($response->json('details.name.0'))->toBe('الحقل الاسم مطلوب.')
@@ -72,7 +72,7 @@ it('returns validation messages in English with Accept-Language: en', function (
 
 it('falls back to Arabic for unsupported languages', function () {
     $this->postJson('/api/v1/__probe/validate', [], ['Accept-Language' => 'fr'])
-        ->assertJsonPath('message', 'البيانات المدخلة غير صالحة.');
+        ->assertJsonPath('message', 'بعض الحقول غير صحيحة');
 });
 
 it('renders ApiException with its code, status and details', function () {

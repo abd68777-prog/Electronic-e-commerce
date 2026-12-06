@@ -10,6 +10,7 @@ return [
     'ACCOUNT_BLOCKED' => 'This account is blocked.',
     'TRADER_PENDING' => 'Your trader account is under review.',
     'LOGIN_THROTTLED' => 'Too many login attempts. Please try again shortly.',
+    'PRODUCT_UNAVAILABLE' => 'This product is currently unavailable.',
     'ITEM_UNAVAILABLE' => 'An item is no longer available.',
     'PRICE_CHANGED' => 'Some prices have changed, please review your order',
     'COUPON_INVALID' => 'The coupon is not valid.',
@@ -19,5 +20,7 @@ return [
     'METHOD_NOT_ALLOWED' => 'This HTTP method is not allowed.',
     'BAD_REQUEST' => 'The request is invalid.',
     'STATE_CONFLICT' => 'This action is not allowed in the current state.',
+    'IN_USE' => 'This item cannot be deleted because it is in use.',
+    'CONFIRMATION_REQUIRED' => 'This change needs confirmation.',
     'SERVER_ERROR' => 'An unexpected error occurred.',
 ];

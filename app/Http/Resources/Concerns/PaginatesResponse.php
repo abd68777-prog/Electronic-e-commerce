@@ -13,7 +13,8 @@ use Illuminate\Pagination\LengthAwarePaginator;
  * Returns {data, meta:{page, per_page, total}}.
  *
  * Usage in a controller:
- *   return $this->paginated(Product::query()->where(...), ProductResource::class, PerPage::STORE_MAX);
+ *   return $this->paginated(Product::query()->where(...), ProductResource::class);              // store
+ *   return $this->paginated(Order::query(), OrderResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT); // admin
  */
 trait PaginatesResponse
 {
@@ -21,11 +22,11 @@ trait PaginatesResponse
      * @param  Builder|LengthAwarePaginator  $query  a query (paginated here from ?page & ?per_page) or a ready paginator
      * @param  class-string<JsonResource>  $resource
      */
-    protected function paginated(Builder|Relation|LengthAwarePaginator $query, string $resource, int $max = PerPage::STORE_MAX): JsonResponse
+    protected function paginated(Builder|Relation|LengthAwarePaginator $query, string $resource, int $max = PerPage::STORE_MAX, int $default = PerPage::STORE_DEFAULT): JsonResponse
     {
         $paginator = $query instanceof LengthAwarePaginator
             ? $query
-            : $query->paginate(PerPage::resolve(request(), $max));
+            : $query->paginate(PerPage::resolve(request(), $max, $default));
 
         return response()->json([
             'data' => $resource::collection($paginator->getCollection())->resolve(request()),

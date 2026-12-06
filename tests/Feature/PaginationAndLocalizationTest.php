@@ -19,13 +19,14 @@ class ProbeNameResource extends JsonResource
     }
 }
 
-it('caps per_page at 48 for the store and 25 for the admin panel', function () {
+it('applies the per_page defaults and caps from the contract', function () {
     expect(PerPage::store(Request::create('/?per_page=500')))->toBe(48)
         ->and(PerPage::store(Request::create('/?per_page=10')))->toBe(10)
-        ->and(PerPage::store(Request::create('/?per_page=abc')))->toBe(20)
-        ->and(PerPage::store(Request::create('/')))->toBe(20)
+        ->and(PerPage::store(Request::create('/?per_page=abc')))->toBe(24)
+        ->and(PerPage::store(Request::create('/')))->toBe(24)
         ->and(PerPage::admin(Request::create('/?per_page=100')))->toBe(25)
-        ->and(PerPage::admin(Request::create('/?per_page=0')))->toBe(20);
+        ->and(PerPage::admin(Request::create('/?per_page=0')))->toBe(25)
+        ->and(PerPage::admin(Request::create('/')))->toBe(25);
 });
 
 it('localizes model fields with the Translatable trait', function () {

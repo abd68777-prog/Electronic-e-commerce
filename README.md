@@ -87,6 +87,9 @@ vendor/bin/pint
 
 ## أعراف الواجهة البرمجية
 
+عقد الواجهة الكامل في [`docs/openapi.yaml`](docs/openapi.yaml) (OpenAPI 3.0)، وهو المرجع لكل المسارات وأشكال الطلب والاستجابة.
+أي تعديل يفرضه التنفيذ يُكتب في العقد نفسه مع الكود في الـ commit ذاته. ما يلي ملخص الأعراف العامة.
+
 ### المسارات
 
 | الجزء | البادئة | الملف |
@@ -101,10 +104,10 @@ vendor/bin/pint
 { "data": { ... } }
 
 // قائمة
-{ "data": [ ... ], "meta": { "page": 1, "per_page": 20, "total": 134 } }
+{ "data": [ ... ], "meta": { "page": 1, "per_page": 24, "total": 134 } }
 ```
 
-`per_page` افتراضياً 20، وحده الأقصى 48 في المتجر و25 في اللوحة.
+`per_page` افتراضياً 24 في المتجر و25 في اللوحة، وحده الأقصى 48 في المتجر و25 في اللوحة.
 
 ### الأخطاء
 
@@ -113,7 +116,7 @@ vendor/bin/pint
 ```json
 {
   "code": "VALIDATION_FAILED",
-  "message": "البيانات المدخلة غير صالحة.",
+  "message": "بعض الحقول غير صحيحة",
   "details": { "email": ["الحقل البريد الإلكتروني مطلوب."] }
 }
 ```
@@ -135,6 +138,12 @@ vendor/bin/pint
 | `PAYMENT_METHOD_DISABLED` | — | طريقة الدفع غير متاحة |
 | `RECEIPT_REQUIRED` | — | يجب رفع وصل الدفع |
 | `STATE_CONFLICT` | 409 | الإجراء غير مسموح في حالة الطلب الحالية |
+| `PRODUCT_UNAVAILABLE` | 404 | المنتج مخفي أو غير قابل للنشر؛ `details.category` |
+| `IN_USE` | 409 | لا يُحذف عنصر مستعمل |
+| `CONFIRMATION_REQUIRED` | 409 | التغيير يحتاج `confirm=true` |
+| `METHOD_NOT_ALLOWED` | 405 | طريقة HTTP غير مسموحة للمسار |
+| `BAD_REQUEST` | 4xx | أخطاء HTTP الأخرى |
+| `SERVER_ERROR` | 500 | خطأ غير متوقع (بلا تفاصيل داخلية) |
 
 الرموز التي حالتها «—» تحدد المهمة التي تستعملها رمز HTTP الخاص بها. النصوص في `lang/ar/errors.php` و`lang/en/errors.php`.
 
@@ -173,6 +182,7 @@ app/
 ├── Models/Concerns/            Translatable
 └── Support/                    Money, PerPage
 bootstrap/app.php               المسارات وتحويل الاستثناءات
+docs/openapi.yaml               عقد الواجهة البرمجية
 lang/{ar,en}/                   errors.php وملفات Laravel
 routes/api.php                  مسارات المتجر
 routes/admin.php                مسارات اللوحة

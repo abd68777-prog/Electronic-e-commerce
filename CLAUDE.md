@@ -11,7 +11,7 @@ and add a short note to the end of the task page if anything differed from the d
   Dev DB `smart_life`, test DB `smartlife_test` (see phpunit.xml). Sanctum tokens. Pest tests.
 - All routes under `/api/v1` (`routes/api.php` = store). Admin panel under `/api/v1/admin` (`routes/admin.php`, route names `admin.*`).
 - Single response `{data}`; lists `{data, meta:{page, per_page, total}}` via `App\Http\Resources\Concerns\PaginatesResponse`
-  and `App\Support\PerPage::store()` (max 48) / `::admin()` (max 25), default 20. Models with *_ar/*_en use `App\Models\Concerns\Translatable::localized()`.
+  and `App\Support\PerPage::store()` (max 48) / `::admin()` (max 25); defaults 24 store / 25 admin, as in the contract. Models with *_ar/*_en use `App\Models\Concerns\Translatable::localized()`.
 - Errors always `{code, message, details}`: throw `App\Exceptions\ApiException::make(CODE, status, details)`.
   Messages come from `lang/{ar,en}/errors.php`. Framework exceptions are mapped in `bootstrap/app.php`.
 - Locale from `Accept-Language` (ar|en, default ar) via `App\Http\Middleware\SetLocale` (global). Fallback locale is en.
@@ -23,7 +23,9 @@ and add a short note to the end of the task page if anything differed from the d
 - Times are UTC in the DB. Dates the user enters are in `Asia/Damascus`.
 - Statuses are `varchar(32)` cast to PHP Enums in `app/Enums` (no MySQL enum). No softDeletes. Every FK uses `restrictOnDelete` unless stated otherwise.
 - **Wholesale prices never leave the server except for an approved trader.** Test this on every new response that has a price.
-- Do not edit openapi.yaml or the docs; record conflicts in the task's Notion note.
+- **`docs/openapi.yaml` is the API contract and the source of truth**: build routes, requests and responses from it.
+  When the implementation has to differ, update the contract in the same commit and say why in the commit message
+  (and in the task's Notion note). Check it still parses after editing.
 
 <laravel-boost-guidelines>
 === foundation rules ===

@@ -44,6 +44,7 @@ CREATE DATABASE smartlife_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ```bash
 php artisan migrate
+php artisan db:seed            # سوريا ومحافظاتها الـ14 وأحياء دمشق
 php artisan serve
 ```
 
@@ -183,6 +184,7 @@ app/
 └── Support/                    Money, PerPage
 bootstrap/app.php               المسارات وتحويل الاستثناءات
 docs/openapi.yaml               عقد الواجهة البرمجية
+modules/locations/              وحدة المناطق (دول، محافظات، أحياء) كحزمة Composer محلية
 lang/{ar,en}/                   errors.php وملفات Laravel
 routes/api.php                  مسارات المتجر
 routes/admin.php                مسارات اللوحة

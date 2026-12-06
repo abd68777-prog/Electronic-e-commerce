@@ -1,0 +1,28 @@
+{
+    "name": "smartlife/locations",
+    "version": "1.0.0",
+    "description": "Reusable countries, governorates and districts module for Laravel, with public API routes and seed data.",
+    "type": "library",
+    "license": "proprietary",
+    "require": {
+        "php": "^8.3",
+        "illuminate/support": "^12.0|^13.0",
+        "illuminate/database": "^12.0|^13.0",
+        "illuminate/http": "^12.0|^13.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Smartlife\\Locations\\": "src/",
+            "Smartlife\\Locations\\Database\\Seeders\\": "database/seeders/",
+            "Smartlife\\Locations\\Database\\Factories\\": "database/factories/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "Smartlife\\Locations\\LocationsServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable"
+}

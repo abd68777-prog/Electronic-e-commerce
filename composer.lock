@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "692a4c310fffd833ccbde75c8b3513ad",
+    "content-hash": "f1867890d9673938ef3a482cfe725e79",
     "packages": [
         {
             "name": "brick/math",
@@ -3337,6 +3337,44 @@
                 "source": "https://github.com/ramsey/uuid/tree/4.10.0"
             },
             "time": "2026-11-14T23:23:20+00:00"
+        },
+        {
+            "name": "smartlife/locations",
+            "version": "1.0.0",
+            "dist": {
+                "type": "path",
+                "url": "modules/locations",
+                "reference": "861b3ced9befdb67bdf755ee2a37fe6d0996d0ff"
+            },
+            "require": {
+                "illuminate/database": "^12.0|^13.0",
+                "illuminate/http": "^12.0|^13.0",
+                "illuminate/support": "^12.0|^13.0",
+                "php": "^8.3"
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Smartlife\\Locations\\LocationsServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Smartlife\\Locations\\": "src/",
+                    "Smartlife\\Locations\\Database\\Seeders\\": "database/seeders/",
+                    "Smartlife\\Locations\\Database\\Factories\\": "database/factories/"
+                }
+            },
+            "license": [
+                "proprietary"
+            ],
+            "description": "Reusable countries, governorates and districts module for Laravel, with public API routes and seed data.",
+            "transport-options": {
+                "symlink": true,
+                "relative": true
+            }
         },
         {
             "name": "symfony/clock",

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /*
@@ -7,8 +8,8 @@ use Tests\TestCase;
 | Test Case
 |--------------------------------------------------------------------------
 |
-| Feature tests boot the Laravel app through Tests\TestCase. Add
-| ->use(Illuminate\Foundation\Testing\RefreshDatabase::class) once tables exist (T02).
+| Feature tests boot the Laravel app through Tests\TestCase and run against a fresh
+| MySQL database (smartlife_test, see phpunit.xml) via RefreshDatabase.
 */
 
-pest()->extend(TestCase::class)->in('Feature');
+pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');

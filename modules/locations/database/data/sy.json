@@ -1,0 +1,44 @@
+{
+    "country": {"code": "SY", "name_ar": "سوريا", "name_en": "Syria", "phone_code": "+963"},
+    "governorates": [
+        {
+            "name_ar": "دمشق", "name_en": "Damascus", "center_lat": 33.5138, "center_lng": 36.2765,
+            "districts": [
+                {"name_ar": "المزة", "name_en": "Mezzeh"},
+                {"name_ar": "المالكي", "name_en": "Al-Malki"},
+                {"name_ar": "أبو رمانة", "name_en": "Abu Rummaneh"},
+                {"name_ar": "كفرسوسة", "name_en": "Kafr Sousa"},
+                {"name_ar": "الميدان", "name_en": "Al-Midan"},
+                {"name_ar": "باب توما", "name_en": "Bab Touma"},
+                {"name_ar": "باب شرقي", "name_en": "Bab Sharqi"},
+                {"name_ar": "القصاع", "name_en": "Al-Qassaa"},
+                {"name_ar": "الشاغور", "name_en": "Al-Shaghour"},
+                {"name_ar": "ركن الدين", "name_en": "Rukn al-Din"},
+                {"name_ar": "برزة", "name_en": "Barzeh"},
+                {"name_ar": "المهاجرين", "name_en": "Al-Muhajirin"},
+                {"name_ar": "الشعلان", "name_en": "Al-Shaalan"},
+                {"name_ar": "الصالحية", "name_en": "Al-Salihiyah"},
+                {"name_ar": "دمر", "name_en": "Dummar"},
+                {"name_ar": "مشروع دمر", "name_en": "Mashrou Dummar"}
+            ]
+        },
+        {
+            "name_ar": "ريف دمشق", "name_en": "Rif Dimashq", "center_lat": 33.5167, "center_lng": 36.45,
+            "districts": [
+                {"name_ar": "جرمانا", "name_en": "Jaramana"}
+            ]
+        },
+        {"name_ar": "حلب", "name_en": "Aleppo", "center_lat": 36.2021, "center_lng": 37.1343},
+        {"name_ar": "حمص", "name_en": "Homs", "center_lat": 34.7324, "center_lng": 36.7137},
+        {"name_ar": "حماة", "name_en": "Hama", "center_lat": 35.1318, "center_lng": 36.7578},
+        {"name_ar": "اللاذقية", "name_en": "Latakia", "center_lat": 35.5317, "center_lng": 35.7915},
+        {"name_ar": "طرطوس", "name_en": "Tartus", "center_lat": 34.889, "center_lng": 35.8866},
+        {"name_ar": "إدلب", "name_en": "Idlib", "center_lat": 35.9306, "center_lng": 36.6339},
+        {"name_ar": "درعا", "name_en": "Daraa", "center_lat": 32.6189, "center_lng": 36.1021},
+        {"name_ar": "السويداء", "name_en": "As-Suwayda", "center_lat": 32.709, "center_lng": 36.5695},
+        {"name_ar": "القنيطرة", "name_en": "Quneitra", "center_lat": 33.1258, "center_lng": 35.8243},
+        {"name_ar": "دير الزور", "name_en": "Deir ez-Zor", "center_lat": 35.3359, "center_lng": 40.1408},
+        {"name_ar": "الرقة", "name_en": "Raqqa", "center_lat": 35.9528, "center_lng": 39.0079},
+        {"name_ar": "الحسكة", "name_en": "Al-Hasakah", "center_lat": 36.5024, "center_lng": 40.7477}
+    ]
+}

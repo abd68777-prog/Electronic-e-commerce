@@ -1,0 +1,4762 @@
+openapi: 3.0.3
+info:
+  title: Smart Life API
+  version: 1.0.0
+  description: |
+    عقد الواجهة البرمجية لمتجر Smart Life (خادم Laravel). مبني من وثيقة المتطلبات 1.0
+    ووثيقة التصميم التقني 1.0، ويُشار إلى أقسامهما بـ (م x.y) للمتطلبات و(ت x.y) للتصميم التقني.
+
+    ## أعراف عامة
+    - كل المسارات تحت `/api/v1`. مسارات اللوحة تحت `/api/v1/admin`.
+    - **الدخول**: رمز Sanctum في ترويسة `Authorization: Bearer <token>`. رمز المتجر يحمل القدرة `store`
+      ورمز اللوحة يحمل `admin`، ولا يعمل أحدهما على مسارات الآخر (ت 1.1). الواجهات لا تكشف الرمز للمتصفح:
+      تحفظه في cookie httpOnly وتمرره من مسارات BFF.
+    - **اللغة**: المتجر يرسل `Accept-Language: ar|en` فتُرجع الحقول المترجمة كحقل واحد (`name`)، مع الرجوع
+      للعربي إن غاب الإنجليزي. اللوحة تستقبل الحقلين (`name_ar`, `name_en`). رسائل الأخطاء مترجمة جاهزة للعرض.
+    - **المبالغ**: نصوص عشرية بخانتين بالدولار (`"1000.00"`) لا أرقام عائمة.
+    - **الأوقات**: ISO 8601 بتوقيت UTC. الواجهات تعرضها بتوقيت Asia/Damascus.
+    - **الاستجابة المفردة**: `{ "data": {...} }`. **القوائم**: `{ "data": [...], "meta": { "page", "per_page", "total" } }`.
+      `per_page` حتى 48 للمتجر و25 للوحة.
+    - **الأخطاء**: الشكل الموحد `{ code, message, details }`. الواجهات تبني سلوكها على `code` لا على `message`.
+    - **سعر الجملة** لا يظهر في أي استجابة إلا لتاجر مقبول (م 3.6). الحقل `price` يحمل السعر الذي يستحقه الناظر،
+      و`price_type` يقول أيهما.
+    - **رفع الملفات**: صور حتى 5 ميغابايت، JPG أو PNG أو WebP، ويُفحص المحتوى لا الامتداد.
+  contact:
+    name: Deep Code
+servers:
+  - url: https://api.smartlife.example/api/v1
+    description: الإنتاج (الدومين النهائي يُحدد لاحقاً)
+  - url: https://api.staging.smartlife.example/api/v1
+    description: النسخة التجريبية
+  - url: http://localhost:8000/api/v1
+    description: التطوير المحلي
+tags:
+  - name: Catalog
+    description: الكتالوج العام (بلا دخول، والتاجر المقبول يرسل رمزه ليرى الجملة)
+  - name: Search
+  - name: Content
+    description: الصفحات الثابتة والإعدادات العامة وخريطة الموقع
+  - name: Locations
+  - name: Auth
+  - name: Account
+    description: حسابي، العناوين، حساب التاجر
+  - name: Cart
+  - name: Checkout
+  - name: Orders
+    description: طلبات المستخدم في المتجر
+  - name: Admin Auth
+  - name: Admin Dashboard
+  - name: Admin Orders
+  - name: Admin Products
+  - name: Admin Catalog
+  - name: Admin Customers
+  - name: Admin Traders
+  - name: Admin Coupons
+  - name: Admin Locations
+  - name: Admin Content
+  - name: Admin Settings
+  - name: Admin Staff
+  - name: Admin Audit
+
+security: []
+
+paths:
+  # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
+  /home:
+    get:
+      tags: [Catalog]
+      summary: محتوى الصفحة الرئيسية
+      description: البانرات، والتصنيفات الرئيسية، والماركات، والمميزة، وآخر 12 منتجاً (م 2.7). القسم الفارغ يُرجع مصفوفة فارغة.
+      operationId: getHome
+      security: [{}, {storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Home'}
+
+  /categories:
+    get:
+      tags: [Catalog]
+      summary: شجرة التصنيفات الظاهرة
+      operationId: listCategories
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/CategoryNode'}
+
+  /categories/{slug}:
+    get:
+      tags: [Catalog]
+      summary: بيانات صفحة التصنيف
+      description: الاسم ومسار التنقل والفروع وSEO وروابط اللغتين. (إضافة على قائمة ت 3.2 لأن صفحة التصنيف تحتاجها.)
+      operationId: getCategory
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/CategoryPage'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /categories/{slug}/products:
+    get:
+      tags: [Catalog]
+      summary: منتجات التصنيف (الرئيسي يشمل فروعه) بالفلترة والترتيب
+      operationId: listCategoryProducts
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+        - {$ref: '#/components/parameters/ProductSort'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/StorePerPage'}
+      responses:
+        '200': {$ref: '#/components/responses/ProductCardList'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /categories/{slug}/facets:
+    get:
+      tags: [Catalog]
+      summary: الفلاتر المتاحة لصفحة التصنيف
+      description: الماركات ونطاق السعر تُحسب قبل تطبيق فلترها نفسه، وقيم الخيارات من التركيبات النشطة (ت 4.10).
+      operationId: getCategoryFacets
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+      responses:
+        '200': {$ref: '#/components/responses/Facets'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /brands/{slug}:
+    get:
+      tags: [Catalog]
+      summary: بيانات صفحة الماركة
+      description: (إضافة على قائمة ت 3.2 لأن صفحة الماركة تحتاج الشعار وSEO.)
+      operationId: getBrand
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/BrandPage'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /brands/{slug}/products:
+    get:
+      tags: [Catalog]
+      summary: منتجات الماركة من كل التصنيفات
+      operationId: listBrandProducts
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+        - {$ref: '#/components/parameters/ProductSort'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/StorePerPage'}
+      responses:
+        '200': {$ref: '#/components/responses/ProductCardList'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /brands/{slug}/facets:
+    get:
+      tags: [Catalog]
+      summary: الفلاتر المتاحة لصفحة الماركة
+      operationId: getBrandFacets
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+      responses:
+        '200': {$ref: '#/components/responses/Facets'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /products/{slug}:
+    get:
+      tags: [Catalog]
+      summary: صفحة المنتج بخياراته وتركيباته وصوره والمنتجات المشابهة
+      description: |
+        المنتج المخفي أو غير القابل للنشر يُرجع 404 بالرمز `PRODUCT_UNAVAILABLE` و`details.category`
+        لتعرض الواجهة «هذا المنتج غير متاح حالياً» مع رابط تصنيفه (م 2.3)، وتضع noindex.
+        الرابط غير الموجود أصلاً يُرجع 404 بالرمز `NOT_FOUND`.
+      operationId: getProduct
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Slug'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/ProductDetail'}
+        '404':
+          description: غير موجود، أو `PRODUCT_UNAVAILABLE`
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              examples:
+                unavailable:
+                  value:
+                    code: PRODUCT_UNAVAILABLE
+                    message: هذا المنتج غير متاح حالياً
+                    details:
+                      category: {slug: iphone, name: آيفون}
+
+  # ───────────────────────────── البحث ─────────────────────────────
+  /search:
+    get:
+      tags: [Search]
+      summary: نتائج البحث بالاسم العربي والإنجليزي ورقم الموديل
+      description: الترتيب الافتراضي داخل النتائج المتوفر أولاً ثم درجة التطابق ثم الأحدث، ما لم يُرسل `sort` (ت 4.9).
+      operationId: search
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/SearchQuery'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+        - name: sort
+          in: query
+          schema: {type: string, enum: [relevance, newest, price_asc, price_desc], default: relevance}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/StorePerPage'}
+      responses:
+        '200': {$ref: '#/components/responses/ProductCardList'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /search/facets:
+    get:
+      tags: [Search]
+      summary: الفلاتر المتاحة لنتائج البحث
+      operationId: searchFacets
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/SearchQuery'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+      responses:
+        '200': {$ref: '#/components/responses/Facets'}
+
+  /search/suggest:
+    get:
+      tags: [Search]
+      summary: اقتراحات فورية من حرفين، حتى 8 نتائج
+      operationId: searchSuggest
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - name: q
+          in: query
+          required: true
+          schema: {type: string, minLength: 2, maxLength: 100}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    maxItems: 8
+                    items: {$ref: '#/components/schemas/ProductCard'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  # ───────────────────────────── المحتوى ─────────────────────────────
+  /pages/{key}:
+    get:
+      tags: [Content]
+      summary: صفحة ثابتة
+      operationId: getPage
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - name: key
+          in: path
+          required: true
+          schema: {$ref: '#/components/schemas/PageKey'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/StaticPage'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /settings/public:
+    get:
+      tags: [Content]
+      summary: معلومات المتجر وطرق الدفع المفعّلة
+      operationId: getPublicSettings
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/PublicSettings'}
+
+  /sitemap:
+    get:
+      tags: [Content]
+      summary: روابط الصفحات العامة لخريطة الموقع
+      description: يستعمله `store/app/sitemap.ts` (ت 8.2). الروابط نفسها باللغتين لأن الـ slug واحد. (إضافة على قائمة ت 3.2.)
+      operationId: getSitemap
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [products, categories, brands, pages]
+                    properties:
+                      products: {type: array, items: {$ref: '#/components/schemas/SitemapEntry'}}
+                      categories: {type: array, items: {$ref: '#/components/schemas/SitemapEntry'}}
+                      brands: {type: array, items: {$ref: '#/components/schemas/SitemapEntry'}}
+                      pages: {type: array, items: {$ref: '#/components/schemas/SitemapEntry'}}
+
+  # ───────────────────────────── المناطق ─────────────────────────────
+  /locations/governorates:
+    get:
+      tags: [Locations]
+      summary: المحافظات
+      description: '`for=delivery` يُرجع المفعّلة للتوصيل فقط، و`for=signup` يُرجعها كلها (م 1.3).'
+      operationId: listGovernorates
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - name: for
+          in: query
+          required: true
+          schema: {type: string, enum: [delivery, signup]}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/Governorate'}
+
+  /locations/governorates/{id}/districts:
+    get:
+      tags: [Locations]
+      summary: الأحياء الظاهرة في محافظة
+      operationId: listDistricts
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: {$ref: '#/components/schemas/District'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ───────────────────────────── الدخول ─────────────────────────────
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: تسجيل حساب زبون أو تاجر
+      description: |
+        يُرجع رمزاً فوراً، فلا يُشترط تفعيل البريد (م 4.1). حساب التاجر يبدأ `pending` بمصدر `signup`
+        ولا يطلب حتى يُقبل. البريد المكرر يُرجع 422 على الحقل `email`.
+      operationId: register
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/RegisterRequest'}
+            encoding:
+              cr_image: {contentType: 'image/jpeg, image/png, image/webp'}
+      responses:
+        '201':
+          description: تم التسجيل
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthResponse'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: دخول المتجر
+      description: |
+        بعد 5 محاولات فاشلة لنفس البريد يُمنع 15 دقيقة (`LOGIN_THROTTLED` مع `details.retry_after` بالثواني).
+        المحظور يُرجع `ACCOUNT_BLOCKED`. حسابات الإدارة لا تدخل من هنا (تُرجع 422 بيانات خاطئة).
+      operationId: login
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: تسجيل الخروج وإلغاء الرمز الحالي
+      operationId: logout
+      security: [{storeToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: طلب رابط استعادة كلمة المرور (صالح 60 دقيقة)
+      description: الاستجابة نفسها سواء وُجد البريد أم لا (م 7.2).
+      operationId: forgotPassword
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+      responses:
+        '202': {$ref: '#/components/responses/Message'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: تعيين كلمة مرور جديدة من رابط الاستعادة
+      description: يلغي كل رموز المستخدم.
+      operationId: resetPassword
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResetPasswordRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  # ───────────────────────────── حسابي ─────────────────────────────
+  /me:
+    get:
+      tags: [Account]
+      summary: بيانات المستخدم الحالي وحالة الشراء
+      operationId: getMe
+      security: [{storeToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/StoreUser'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    patch:
+      tags: [Account]
+      summary: تعديل الاسم والهاتف ولغة الرسائل
+      description: البريد لا يُعدّل من هنا (م 4.2).
+      operationId: updateMe
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/UpdateMeRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/StoreUser'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /me/password:
+    put:
+      tags: [Account]
+      summary: تغيير كلمة المرور
+      description: تُلغى كل الرموز الأخرى ويبقى الرمز الحالي.
+      operationId: changePassword
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, password]
+              properties:
+                current_password: {type: string}
+                password: {type: string, minLength: 8}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /me/addresses:
+    get:
+      tags: [Account]
+      summary: عناويني
+      operationId: listAddresses
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/Address'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+    post:
+      tags: [Account]
+      summary: إضافة عنوان
+      description: أول عنوان يصير افتراضياً تلقائياً. و`is_default=true` يلغي الافتراضي السابق.
+      operationId: createAddress
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AddressInput'}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Address'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /me/addresses/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Account]
+      summary: عنوان واحد
+      operationId: getAddress
+      security: [{storeToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Address'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Account]
+      summary: تعديل عنوان أو جعله افتراضياً
+      operationId: updateAddress
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AddressInput'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Address'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Account]
+      summary: حذف عنوان
+      description: لا يمس الطلبات القديمة لأنها تحمل نسخة من عنوانها.
+      operationId: deleteAddress
+      security: [{storeToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /me/trader:
+    get:
+      tags: [Account]
+      summary: حالة حساب التاجر وسببها
+      description: '`data` تكون null لزبون لم يقدّم طلب ترقية.'
+      operationId: getMyTraderProfile
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    allOf: [{$ref: '#/components/schemas/TraderProfile'}]
+                    nullable: true
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /me/trader-application:
+    post:
+      tags: [Account]
+      summary: طلب ترقية لتاجر، أو إعادة التقديم بعد الرفض
+      description: |
+        مسموح لزبون بلا ملف تاجر (المصدر `upgrade`) أو لتاجر `rejected`. غير ذلك يُرجع 409 `STATE_CONFLICT`.
+        الزبون يبقى يطلب بالمفرق أثناء الانتظار (م 4.3).
+      operationId: submitTraderApplication
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/TraderApplicationRequest'}
+      responses:
+        '200':
+          description: تم التقديم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/TraderProfile'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  # ───────────────────────────── السلة ─────────────────────────────
+  /cart/preview:
+    post:
+      tags: [Cart]
+      summary: تسعير سلة الزائر المحفوظة في المتصفح
+      description: يُرجع الأسطر مسعّرة بالمفرق وحالاتها. يعمل بلا رمز.
+      operationId: previewCart
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 200
+                  items: {$ref: '#/components/schemas/CartItemInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /cart:
+    get:
+      tags: [Cart]
+      summary: سلة الحساب مسعّرة حسب نوع الحساب الحالي
+      operationId: getCart
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /cart/items:
+    post:
+      tags: [Cart]
+      summary: إضافة تركيبة للسلة
+      description: إن وُجد السطر تُضاف الكمية إليه (والمجموع بحد أقصى 999).
+      operationId: addCartItem
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CartItemInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /cart/items/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Cart]
+      summary: تعديل كمية سطر
+      operationId: updateCartItem
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qty]
+              properties:
+                qty: {type: integer, minimum: 1, maximum: 999}
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Cart]
+      summary: حذف سطر
+      operationId: deleteCartItem
+      security: [{storeToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /cart/unavailable:
+    delete:
+      tags: [Cart]
+      summary: «احذف غير المتوفر»
+      description: يحذف كل سطر حالته `unavailable` أو `removed`.
+      operationId: deleteUnavailableCartItems
+      security: [{storeToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /cart/merge:
+    post:
+      tags: [Cart]
+      summary: دمج سلة المتصفح في سلة الحساب بعد الدخول
+      description: التركيبة الموجودة في الاثنتين تُجمع كميتاها (بحد 999). بعد النجاح تُفرّغ الواجهة السلة المحلية.
+      operationId: mergeCart
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [items]
+              properties:
+                items:
+                  type: array
+                  maxItems: 200
+                  items: {$ref: '#/components/schemas/CartItemInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Cart'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  # ───────────────────────────── إتمام الطلب ─────────────────────────────
+  /checkout/payment-info:
+    get:
+      tags: [Checkout]
+      summary: طرق الدفع المفعّلة وبيانات شام كاش
+      operationId: getPaymentInfo
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/PaymentInfo'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /checkout/quote:
+    post:
+      tags: [Checkout]
+      summary: تسعيرة الملخص مع الكوبون و quote_hash
+      description: |
+        تُستدعى عند فتح الملخص وكل تغيير في الكوبون أو طريقة الدفع (ت 4.3). لا يُخزّن شيء على الخادم.
+        الكوبون غير الصالح يُرجع 422 `COUPON_INVALID` و`details.reason`. والتاجر المقبول لا يرسل كوبوناً.
+      operationId: quoteCheckout
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QuoteRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Quote'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  # ───────────────────────────── الطلبات ─────────────────────────────
+  /orders:
+    get:
+      tags: [Orders]
+      summary: طلباتي، الأحدث أولاً
+      operationId: listMyOrders
+      security: [{storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/StorePerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/OrderSummary'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+    post:
+      tags: [Orders]
+      summary: إرسال الطلب
+      description: |
+        يعيد الخادم كل التحقق داخل معاملة واحدة (ت 4.4). الأخطاء الممكنة:
+        `TRADER_PENDING`، `ITEM_UNAVAILABLE` (مع `details.lines`)، `PRICE_CHANGED`، `COUPON_INVALID`،
+        `GOVERNORATE_DISABLED`، `PAYMENT_METHOD_DISABLED`، `RECEIPT_REQUIRED`.
+
+        `idempotency_key` تولّده الواجهة مرة لكل فتح لصفحة الملخص. إن تكرر للمستخدم نفسه يُرجع الطلب
+        نفسه بحالة 200 بدل 201.
+
+        العنوان: إما `address_id` لعنوان محفوظ، أو حقول العنوان كاملة. ويمكن حفظ العنوان الجديد بـ `save_address`.
+      operationId: placeOrder
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/PlaceOrderRequest'}
+            encoding:
+              receipt: {contentType: 'image/jpeg, image/png, image/webp'}
+      responses:
+        '201':
+          description: تم إنشاء الطلب
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Order'}
+        '200':
+          description: المفتاح مكرر، والطلب نفسه يُرجع كما هو
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /orders/{number}:
+    get:
+      tags: [Orders]
+      summary: تفاصيل طلب مع الخط الزمني
+      description: الخط الزمني بلا أسماء موظفين (م 5.5).
+      operationId: getMyOrder
+      security: [{storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/OrderNumber'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /orders/{number}/receipts:
+    post:
+      tags: [Orders]
+      summary: رفع وصل جديد بعد الرفض
+      description: مسموح فقط في الحالة `RECEIPT_REJECTED`، فينتقل الطلب إلى `PENDING_RECEIPT_REVIEW`. غير ذلك `STATE_CONFLICT`.
+      operationId: uploadReceipt
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/OrderNumber'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [receipt]
+              properties:
+                receipt: {type: string, format: binary, description: 'JPG أو PNG أو WebP، حتى 5 ميغابايت'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /orders/{number}/cancel:
+    post:
+      tags: [Orders]
+      summary: إلغاء الطلب من الزبون
+      description: مسموح فقط في `PENDING_RECEIPT_REVIEW` و`RECEIPT_REJECTED` و`PENDING_CONFIRMATION`، والسبب إلزامي.
+      operationId: cancelMyOrder
+      security: [{storeToken: []}]
+      parameters: [{$ref: '#/components/parameters/OrderNumber'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 1000}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Order'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /orders/{number}/receipts/{id}:
+    get:
+      tags: [Orders]
+      summary: رابط موقّع مؤقت (5 دقائق) لصورة الوصل
+      operationId: getMyReceiptUrl
+      security: [{storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/OrderNumber'}
+        - {$ref: '#/components/parameters/Id'}
+      responses:
+        '200': {$ref: '#/components/responses/SignedUrl'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  # ═════════════════════════════ لوحة التحكم ═════════════════════════════
+  # كل المسارات برمز admin. القدرة المطلوبة مذكورة في x-ability (ت 6.1).
+  # المسار الذي لا يملك المستخدم قدرته يُرجع 403 FORBIDDEN، والموظف الموقوف يُرجع 403 ويُلغى رمزه.
+
+  /admin/auth/login:
+    post:
+      tags: [Admin Auth]
+      summary: دخول اللوحة (مالك أو موظف)
+      description: نفس حماية المحاولات في المتجر. حسابات المتجر لا تدخل من هنا.
+      operationId: adminLogin
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/LoginRequest'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AdminAuthResponse'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /admin/auth/logout:
+    post:
+      tags: [Admin Auth]
+      summary: خروج من اللوحة
+      operationId: adminLogout
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /admin/auth/forgot-password:
+    post:
+      tags: [Admin Auth]
+      summary: طلب رابط استعادة كلمة مرور اللوحة
+      operationId: adminForgotPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email}
+      responses:
+        '202': {$ref: '#/components/responses/Message'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /admin/auth/reset-password:
+    post:
+      tags: [Admin Auth]
+      summary: تعيين كلمة المرور من رابط الاستعادة أو من دعوة الموظف (صالحة 48 ساعة)
+      operationId: adminResetPassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ResetPasswordRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/Message'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/me:
+    get:
+      tags: [Admin Auth]
+      summary: المستخدم الحالي وقائمة قدراته
+      description: اللوحة تُظهر الأقسام حسب `abilities`، والرفض الفعلي على الخادم (ت 8.3).
+      operationId: adminMe
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminUser'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  # ───────────────────────────── الرئيسية والتنبيهات ─────────────────────────────
+  /admin/dashboard:
+    get:
+      tags: [Admin Dashboard]
+      summary: بطاقات «ما ينتظر إجراء»، والمبيعات لمن يملك dashboard.sales
+      description: |
+        المبيعات من الطلبات المؤكدة فما بعد، بتاريخ الإرسال، بعد الكوبون، والأيام بتوقيت دمشق (م 6.2).
+        `sales` يكون null لمن لا يملك `dashboard.sales`، و`traders_pending` null لمن لا يملك `traders.manage`.
+      operationId: adminDashboard
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: period
+          in: query
+          schema: {type: string, enum: [today, week, month, custom], default: month}
+        - name: from
+          in: query
+          description: مطلوب مع `period=custom`، بتاريخ دمشق
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Dashboard'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/notifications:
+    get:
+      tags: [Admin Dashboard]
+      summary: تنبيهات المستخدم الحالي
+      description: اللوحة تسأل كل 30 ثانية بـ `after_id` لتجلب الجديد فقط، وتصدر صوتاً عند `order.created` (ت 4.12).
+      operationId: adminListNotifications
+      security: [{adminToken: []}]
+      parameters:
+        - name: after_id
+          in: query
+          schema: {type: integer}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminNotification'}}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [unread_count]
+                        properties:
+                          unread_count: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /admin/notifications/{id}/read:
+    post:
+      tags: [Admin Dashboard]
+      summary: تعليم تنبيه مقروءاً
+      operationId: adminReadNotification
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/notifications/read-all:
+    post:
+      tags: [Admin Dashboard]
+      summary: تعليم الكل مقروءاً
+      operationId: adminReadAllNotifications
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  # ───────────────────────────── الطلبات ─────────────────────────────
+  /admin/orders:
+    get:
+      tags: [Admin Orders]
+      summary: قائمة الطلبات، الأحدث أولاً
+      operationId: adminListOrders
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/OrderStatus'}
+        - name: type
+          in: query
+          schema: {$ref: '#/components/schemas/PriceType'}
+        - name: payment_method
+          in: query
+          schema: {$ref: '#/components/schemas/PaymentMethod'}
+        - name: governorate_id
+          in: query
+          schema: {type: integer}
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: user_id
+          in: query
+          description: طلبات زبون أو تاجر معيّن
+          schema: {type: integer}
+        - name: q
+          in: query
+          description: رقم الطلب أو اسم الزبون أو هاتفه
+          schema: {type: string}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminOrderListItem'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/orders/{id}:
+    get:
+      tags: [Admin Orders]
+      summary: صفحة الطلب كاملة
+      operationId: adminGetOrder
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/orders/{id}/confirm:
+    post:
+      tags: [Admin Orders]
+      summary: تأكيد الطلب
+      description: من `PENDING_RECEIPT_REVIEW` (والوصل المعلّق يصير مقبولاً) أو `PENDING_CONFIRMATION`. التزامن يُرجع `STATE_CONFLICT`.
+      operationId: adminConfirmOrder
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/orders/{id}/reject-receipt:
+    post:
+      tags: [Admin Orders]
+      summary: رفض الوصل بسبب إلزامي
+      operationId: adminRejectReceipt
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/advance:
+    post:
+      tags: [Admin Orders]
+      summary: التقدم لحالة لاحقة (القفز للأمام مسموح، والرجوع ممنوع)
+      operationId: adminAdvanceOrder
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [to]
+              properties:
+                to: {type: string, enum: [PREPARING, OUT_FOR_DELIVERY, DELIVERED]}
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/cancel:
+    post:
+      tags: [Admin Orders]
+      summary: إلغاء من الإدارة
+      description: |
+        من أي حالة غير نهائية. `fraud=true` يعلّم الطلب احتيالاً. `block=true` يحظر صاحب الطلب ويتطلب
+        `customers.block` وإلا 403. إن كان مدفوعاً بشام كاش وفيه وصل تحمل الاستجابة `refund_notice=true`.
+      operationId: adminCancelOrder
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, minLength: 1, maxLength: 1000}
+                fraud: {type: boolean, default: false}
+                block: {type: boolean, default: false}
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/notes:
+    post:
+      tags: [Admin Orders]
+      summary: إضافة ملاحظة داخلية لا يراها الزبون
+      operationId: adminAddOrderNote
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: {type: string, minLength: 1, maxLength: 5000}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/OrderNote'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/receipts/{receiptId}:
+    get:
+      tags: [Admin Orders]
+      summary: رابط موقّع مؤقت لصورة الوصل
+      operationId: adminGetReceiptUrl
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - name: receiptId
+          in: path
+          required: true
+          schema: {type: integer}
+      responses:
+        '200': {$ref: '#/components/responses/SignedUrl'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ───────────────────────────── المنتجات ─────────────────────────────
+  /admin/products:
+    get:
+      tags: [Admin Products]
+      summary: قائمة المنتجات
+      operationId: adminListProducts
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: category_id
+          in: query
+          schema: {type: integer}
+        - name: brand_id
+          in: query
+          schema: {type: integer}
+        - name: is_visible
+          in: query
+          schema: {type: boolean}
+        - name: is_available
+          in: query
+          schema: {type: boolean}
+        - name: pending_pricing
+          in: query
+          description: منتجات فيها تركيبة نشطة بلا سعر مفرق
+          schema: {type: boolean}
+        - name: incomplete
+          in: query
+          description: منتجات ناقصة شرط نشر
+          schema: {type: boolean}
+        - name: q
+          in: query
+          description: الاسم أو الموديل
+          schema: {type: string}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminProductListItem'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Products]
+      summary: إنشاء منتج
+      description: |
+        يبدأ مخفياً، وبتركيبة `default` واحدة بلا سعر حتى تُحدد الخيارات. حقول الجملة يرسلها من يملك `prices.manage` فقط،
+        وإلا 403.
+      operationId: adminCreateProduct
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminProductInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Admin Products]
+      summary: نموذج المنتج كاملاً
+      description: للموظف تسقط حقول الجملة من المنتج والتركيبات (ت 6.1).
+      operationId: adminGetProduct
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Admin Products]
+      summary: تعديل حقول المنتج
+      operationId: adminUpdateProduct
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminProductInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Products]
+      summary: حذف منتج لم يدخل أي طلب
+      description: المنتج الذي دخل طلباً يُرجع 409 `IN_USE`، ويُخفى بدل الحذف.
+      operationId: adminDeleteProduct
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/products/{id}/duplicate:
+    post:
+      tags: [Admin Products]
+      summary: نسخ المنتج بكل حقوله وخياراته وصوره، مخفياً، مع «نسخة» في الاسم والرابط
+      operationId: adminDuplicateProduct
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '201': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/products/{id}/visibility:
+    patch:
+      tags: [Admin Products]
+      summary: إظهار أو إخفاء المنتج
+      description: إن طُلب الإظهار والمنتج ناقص شرط نشر يُحفظ `is_visible=true` ويبقى غير ظاهر في المتجر، و`missing_requirements` تقول السبب.
+      operationId: adminSetProductVisibility
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_visible]
+              properties:
+                is_visible: {type: boolean}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/products/{id}/options:
+    put:
+      tags: [Admin Products]
+      summary: تحديد أنواع الخيارات وقيمها وتوليد التركيبات
+      description: |
+        حتى نوعين (ت 4.7). الموجود بالمفتاح نفسه يبقى، والمؤرشف يُفعّل من جديد، والجديد يُنشأ بلا سعر،
+        وغير الوارد يُؤرشف. مصفوفة فارغة تعني تركيبة `default` واحدة.
+
+        تغيير **الأنواع نفسها** (لا القيم) يتطلب `confirm=true`، وإلا يُرجع 409 `CONFIRMATION_REQUIRED`
+        و`details.variants_to_archive` لتعرضه اللوحة في نافذة التأكيد.
+      operationId: adminSetProductOptions
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [option_types]
+              properties:
+                option_types:
+                  type: array
+                  maxItems: 2
+                  items:
+                    type: object
+                    required: [option_type_id, value_ids]
+                    properties:
+                      option_type_id: {type: integer}
+                      value_ids: {type: array, minItems: 1, items: {type: integer}}
+                confirm: {type: boolean, default: false}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/{id}/variants:
+    put:
+      tags: [Admin Products]
+      summary: حفظ جدول التركيبات دفعة واحدة
+      description: |
+        يُرسل فقط ما تغيّر لكل تركيبة. حقول السعر الثلاثة تتطلب `prices.manage`: الموظف الذي يرسل أياً منها
+        يُرفض الطلب كله بـ 403 ويُسجّل (م 6.1). `wholesale_price` لا يزيد عن `retail_price`.
+        «طبّق على القيمة» يُنفّذ في الواجهة ثم يُحفظ هنا.
+      operationId: adminUpdateVariants
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [variants]
+              properties:
+                variants:
+                  type: array
+                  items: {$ref: '#/components/schemas/AdminVariantUpdate'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/variants/{id}/availability:
+    patch:
+      tags: [Admin Products]
+      summary: تبديل توفر تركيبة (من القائمة للمنتج ذي التركيبة الواحدة)
+      operationId: adminSetVariantAvailability
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [is_available]
+              properties:
+                is_available: {type: boolean}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminVariant'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/products/{id}/images:
+    post:
+      tags: [Admin Products]
+      summary: رفع صور للمنتج (حتى 15 صورة للمنتج كله)
+      description: المعالجة إلى WebP بثلاثة مقاسات تتم في الطابور، فقد تكون `processing=true` لثوانٍ.
+      operationId: adminUploadProductImages
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: ['images[]']
+              properties:
+                'images[]':
+                  type: array
+                  maxItems: 15
+                  items: {type: string, format: binary}
+                option_value_id:
+                  type: integer
+                  nullable: true
+                  description: قيمة لون تُربط بها الصور، أو فارغ لصور عامة
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminProductImage'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/{id}/images/sort:
+    put:
+      tags: [Admin Products]
+      summary: ترتيب الصور بالسحب
+      operationId: adminSortProductImages
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/{id}/images/{imageId}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - name: imageId
+        in: path
+        required: true
+        schema: {type: integer}
+    patch:
+      tags: [Admin Products]
+      summary: ربط الصورة بلون أو جعلها عامة
+      operationId: adminUpdateProductImage
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [option_value_id]
+              properties:
+                option_value_id: {type: integer, nullable: true}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminProductImage'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Products]
+      summary: حذف صورة
+      operationId: adminDeleteProductImage
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ───────────────────────────── التصنيفات والماركات والخيارات ─────────────────────────────
+  /admin/categories:
+    get:
+      tags: [Admin Catalog]
+      summary: شجرة التصنيفات بمستويين، مع عدد المنتجات
+      operationId: adminListCategories
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminCategory'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Catalog]
+      summary: إنشاء تصنيف
+      description: |
+        مستويان فقط. لا يُضاف فرع لتصنيف رئيسي يحمل منتجات (422 على `parent_id`).
+        `wholesale_discount_pct` و`wholesale_min_qty` تتطلبان `prices.manage`.
+      operationId: adminCreateCategory
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminCategoryInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminCategory'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/categories/sort:
+    put:
+      tags: [Admin Catalog]
+      summary: ترتيب تصنيفات المستوى نفسه
+      operationId: adminSortCategories
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/categories/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Admin Catalog]
+      summary: تصنيف واحد
+      operationId: adminGetCategory
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminCategory'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Admin Catalog]
+      summary: تعديل تصنيف
+      description: تغيير النسبة أو الحد يعيد حساب أسعار منتجاته في الخلفية.
+      operationId: adminUpdateCategory
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminCategoryInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminCategory'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Catalog]
+      summary: حذف تصنيف فارغ من المنتجات والفروع
+      description: غير الفارغ يُرجع 409 `IN_USE`.
+      operationId: adminDeleteCategory
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/brands:
+    get:
+      tags: [Admin Catalog]
+      summary: الماركات
+      operationId: adminListBrands
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminBrand'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Catalog]
+      summary: إنشاء ماركة
+      operationId: adminCreateBrand
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminBrandInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminBrand'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/brands/sort:
+    put:
+      tags: [Admin Catalog]
+      summary: ترتيب الماركات
+      operationId: adminSortBrands
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/brands/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Admin Catalog]
+      summary: ماركة واحدة
+      operationId: adminGetBrand
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminBrand'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Admin Catalog]
+      summary: تعديل ماركة
+      operationId: adminUpdateBrand
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminBrandInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminBrand'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Catalog]
+      summary: حذف ماركة غير مربوطة بمنتج
+      description: المربوطة تُرجع 409 `IN_USE`.
+      operationId: adminDeleteBrand
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/option-types:
+    get:
+      tags: [Admin Catalog]
+      summary: أنواع الخيارات بقيمها وعدد المنتجات لكل قيمة
+      operationId: adminListOptionTypes
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminOptionType'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Catalog]
+      summary: إنشاء نوع خيار
+      operationId: adminCreateOptionType
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminOptionTypeInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminOptionType'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/option-types/sort:
+    put:
+      tags: [Admin Catalog]
+      summary: ترتيب أنواع الخيارات
+      operationId: adminSortOptionTypes
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/option-types/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Catalog]
+      summary: تعديل نوع خيار
+      operationId: adminUpdateOptionType
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminOptionTypeInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminOptionType'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Catalog]
+      summary: حذف نوع غير مستعمل في أي منتج
+      operationId: adminDeleteOptionType
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/option-types/{id}/values:
+    post:
+      tags: [Admin Catalog]
+      summary: إضافة قيمة (تُستعمل أيضاً من نموذج المنتج مباشرة)
+      operationId: adminCreateOptionValue
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminOptionValueInput'}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminOptionValue'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/option-types/{id}/values/sort:
+    put:
+      tags: [Admin Catalog]
+      summary: ترتيب القيم
+      operationId: adminSortOptionValues
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/option-types/{id}/values/{valueId}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+      - name: valueId
+        in: path
+        required: true
+        schema: {type: integer}
+    patch:
+      tags: [Admin Catalog]
+      summary: تعديل قيمة أو إخفاؤها من الإضافة الجديدة
+      operationId: adminUpdateOptionValue
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminOptionValueInput'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminOptionValue'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Catalog]
+      summary: حذف قيمة غير مستعملة
+      description: المستعملة في منتج تُرجع 409 `IN_USE`، وتُخفى بدل الحذف.
+      operationId: adminDeleteOptionValue
+      x-ability: catalog.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  # ───────────────────────────── الزبائن ─────────────────────────────
+  /admin/customers:
+    get:
+      tags: [Admin Customers]
+      summary: قائمة الزبائن والتجار
+      operationId: adminListCustomers
+      x-ability: customers.view
+      security: [{adminToken: []}]
+      parameters:
+        - name: type
+          in: query
+          schema: {type: string, enum: [customer, trader]}
+        - name: status
+          in: query
+          schema: {type: string, enum: [active, blocked]}
+        - name: q
+          in: query
+          description: الاسم أو البريد أو الهاتف
+          schema: {type: string}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminCustomerListItem'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/customers/{id}:
+    get:
+      tags: [Admin Customers]
+      summary: صفحة الزبون (بياناته وعناوينه، وطلباته عبر /admin/orders?user_id=)
+      operationId: adminGetCustomer
+      x-ability: customers.view
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminCustomer'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/customers/{id}/block:
+    post:
+      tags: [Admin Customers]
+      summary: حظر الحساب (السبب إلزامي ولا يظهر للمحظور)
+      description: يلغي كل رموزه فوراً. طلباته القائمة لا تُلغى (م 4.4).
+      operationId: adminBlockCustomer
+      x-ability: customers.block
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminCustomer'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/customers/{id}/unblock:
+    post:
+      tags: [Admin Customers]
+      summary: رفع الحظر، والحساب يعود كما كان
+      operationId: adminUnblockCustomer
+      x-ability: customers.block
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminCustomer'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/customers/{id}/convert-to-trader:
+    post:
+      tags: [Admin Customers]
+      summary: تحويل زبون إلى تاجر مقبول يدوياً
+      operationId: adminConvertToTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShopInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  # ───────────────────────────── التجار ─────────────────────────────
+  /admin/traders:
+    get:
+      tags: [Admin Traders]
+      summary: التجار حسب الحالة (بانتظار الموافقة الأقدم أولاً)
+      operationId: adminListTraders
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: status
+          in: query
+          required: true
+          schema: {$ref: '#/components/schemas/TraderStatus'}
+        - name: q
+          in: query
+          schema: {type: string}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminTraderListItem'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/traders/{id}:
+    get:
+      tags: [Admin Traders]
+      summary: صفحة التاجر بخطه الزمني ورابط موقّع لصورة السجل
+      description: '`id` هو معرّف المستخدم.'
+      operationId: adminGetTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/traders/{id}/approve:
+    post:
+      tags: [Admin Traders]
+      summary: 'قبول: pending ← approved'
+      operationId: adminApproveTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/traders/{id}/reject:
+    post:
+      tags: [Admin Traders]
+      summary: 'رفض بسبب: pending ← rejected'
+      operationId: adminRejectTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/traders/{id}/suspend:
+    post:
+      tags: [Admin Traders]
+      summary: 'إيقاف بسبب: approved ← suspended'
+      operationId: adminSuspendTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ReasonRequest'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/traders/{id}/reactivate:
+    post:
+      tags: [Admin Traders]
+      summary: 'إعادة تفعيل: suspended ← approved'
+      operationId: adminReactivateTrader
+      x-ability: traders.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminTrader'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  # ───────────────────────────── الكوبونات ─────────────────────────────
+  /admin/coupons:
+    get:
+      tags: [Admin Coupons]
+      summary: قائمة الكوبونات
+      operationId: adminListCoupons
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: q
+          in: query
+          schema: {type: string}
+        - name: is_active
+          in: query
+          schema: {type: boolean}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/Coupon'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Coupons]
+      summary: إنشاء كوبون
+      operationId: adminCreateCoupon
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CouponInput'}
+      responses:
+        '201': {$ref: '#/components/responses/Coupon'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/coupons/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    get:
+      tags: [Admin Coupons]
+      summary: كوبون واحد
+      operationId: adminGetCoupon
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/Coupon'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Admin Coupons]
+      summary: تعديل كوبون أو إيقافه
+      operationId: adminUpdateCoupon
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CouponInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Coupon'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Coupons]
+      summary: حذف كوبون لم يُستعمل
+      description: المستعمل يُرجع 409 `IN_USE`، ويُوقف بدل الحذف.
+      operationId: adminDeleteCoupon
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/coupons/{id}/usages:
+    get:
+      tags: [Admin Coupons]
+      summary: الطلبات التي استعملت الكوبون بحالاتها
+      operationId: adminListCouponUsages
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/Id'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/CouponUsage'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ───────────────────────────── المناطق ─────────────────────────────
+  /admin/governorates:
+    get:
+      tags: [Admin Locations]
+      summary: كل المحافظات مع مفتاح التوصيل
+      operationId: adminListGovernorates
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminGovernorate'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/governorates/{id}:
+    patch:
+      tags: [Admin Locations]
+      summary: تفعيل التوصيل أو تغيير الترتيب أو الاسم
+      operationId: adminUpdateGovernorate
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                delivery_enabled: {type: boolean}
+                sort: {type: integer}
+                name_ar: {type: string, maxLength: 120}
+                name_en: {type: string, maxLength: 120, nullable: true}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminGovernorate'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/districts:
+    get:
+      tags: [Admin Locations]
+      summary: أحياء محافظة (الظاهرة والمخفية)
+      operationId: adminListDistricts
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: governorate_id
+          in: query
+          required: true
+          schema: {type: integer}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminDistrict'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Locations]
+      summary: إضافة حي (ومنها إضافة حي من «أحياء كتبها الزبائن»)
+      operationId: adminCreateDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminDistrictInput'}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminDistrict'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/districts/custom:
+    get:
+      tags: [Admin Locations]
+      summary: «أحياء كتبها الزبائن» بعدد تكرار كل منها
+      operationId: adminListCustomDistricts
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: governorate_id
+          in: query
+          schema: {type: integer}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/CustomDistrict'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/districts/sort:
+    put:
+      tags: [Admin Locations]
+      summary: ترتيب أحياء محافظة
+      operationId: adminSortDistricts
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/districts/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Locations]
+      summary: تعديل حي أو إخفاؤه
+      operationId: adminUpdateDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminDistrictInput'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminDistrict'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Locations]
+      summary: حذف حي لم يُستعمل في عنوان أو طلب أو ملف تاجر
+      description: المستعمل يُرجع 409 `IN_USE`، ويُخفى بدل الحذف (م 1.4).
+      operationId: adminDeleteDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  # ───────────────────────────── المحتوى ─────────────────────────────
+  /admin/uploads:
+    post:
+      tags: [Admin Content]
+      summary: رفع صورة وإرجاع مسارها لاستعماله في نموذج لاحق
+      description: |
+        لصور المحرر والتصنيفات والماركات والبانرات وشعار المتجر ورمز QR لشام كاش. الصورة تُحوّل إلى WebP.
+        يُرسل `path` المُرجع في حقل الصورة بنموذج JSON التالي (مثل `image_path` أو `logo_path`).
+        صور المنتجات لها مسارها الخاص.
+      operationId: adminUpload
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, purpose]
+              properties:
+                file: {type: string, format: binary}
+                purpose:
+                  type: string
+                  enum: [editor, category, brand, banner, store_logo, shamcash_qr]
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/UploadedFile'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/banners:
+    get:
+      tags: [Admin Content]
+      summary: البانرات
+      operationId: adminListBanners
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminBanner'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Content]
+      summary: إنشاء بانر
+      operationId: adminCreateBanner
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminBannerInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminBanner'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/banners/sort:
+    put:
+      tags: [Admin Content]
+      summary: ترتيب البانرات
+      operationId: adminSortBanners
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/banners/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Content]
+      summary: تعديل بانر أو إيقافه
+      operationId: adminUpdateBanner
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminBannerInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminBanner'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Content]
+      summary: حذف بانر
+      operationId: adminDeleteBanner
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/pages:
+    get:
+      tags: [Admin Content]
+      summary: الصفحات الثابتة الأربع
+      operationId: adminListPages
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminPage'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/pages/{key}:
+    parameters:
+      - name: key
+        in: path
+        required: true
+        schema: {$ref: '#/components/schemas/PageKey'}
+    get:
+      tags: [Admin Content]
+      summary: صفحة ثابتة
+      operationId: adminGetPage
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminPage'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Content]
+      summary: حفظ صفحة ثابتة (يُنقّى الـ HTML على الخادم)
+      operationId: adminUpdatePage
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminPageInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminPage'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  # ───────────────────────────── الإعدادات ─────────────────────────────
+  /admin/settings/store:
+    get:
+      tags: [Admin Settings]
+      summary: معلومات المتجر
+      operationId: adminGetStoreSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/StoreSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: حفظ معلومات المتجر
+      operationId: adminUpdateStoreSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoreSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/StoreSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/settings/payments:
+    get:
+      tags: [Admin Settings]
+      summary: طرق الدفع المفعّلة
+      operationId: adminGetPaymentSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/PaymentSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: تفعيل أو إيقاف طرق الدفع (واحدة على الأقل مفعّلة)
+      operationId: adminUpdatePaymentSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/PaymentSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/settings/shamcash:
+    get:
+      tags: [Admin Settings]
+      summary: بيانات شام كاش
+      operationId: adminGetShamcashSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ShamcashSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: حفظ بيانات شام كاش
+      operationId: adminUpdateShamcashSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ShamcashSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/ShamcashSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  # ───────────────────────────── الموظفون ─────────────────────────────
+  /admin/staff:
+    get:
+      tags: [Admin Staff]
+      summary: الموظفون
+      operationId: adminListStaff
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/StaffMember'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Staff]
+      summary: إضافة موظف، فيصله رابط تعيين كلمة المرور (صالح 48 ساعة)
+      operationId: adminCreateStaff
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: {type: string, maxLength: 120}
+                email: {type: string, format: email}
+      responses:
+        '201': {$ref: '#/components/responses/StaffMember'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/staff/{id}/disable:
+    post:
+      tags: [Admin Staff]
+      summary: إيقاف موظف (تُلغى رموزه فوراً)
+      operationId: adminDisableStaff
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/StaffMember'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/staff/{id}/enable:
+    post:
+      tags: [Admin Staff]
+      summary: إعادة تفعيل موظف
+      operationId: adminEnableStaff
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/StaffMember'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/staff/{id}/resend-invite:
+    post:
+      tags: [Admin Staff]
+      summary: إعادة إرسال رابط تعيين كلمة المرور
+      description: (إضافة على قائمة ت 3.3 لأن الرابط ينتهي بعد 48 ساعة.)
+      operationId: adminResendStaffInvite
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '202': {$ref: '#/components/responses/Message'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  # ───────────────────────────── سجل التدقيق ─────────────────────────────
+  /admin/audit-logs:
+    get:
+      tags: [Admin Audit]
+      summary: سجل التدقيق للقراءة فقط
+      operationId: adminListAuditLogs
+      x-ability: audit.view
+      security: [{adminToken: []}]
+      parameters:
+        - name: actor
+          in: query
+          description: معرّف المستخدم المنفّذ
+          schema: {type: integer}
+        - name: type
+          in: query
+          schema: {type: string, enum: [order, product, price, trader, customer, coupon, settings, catalog, content, staff, location]}
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AuditLog'}}
+                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+
+components:
+  securitySchemes:
+    storeToken:
+      type: http
+      scheme: bearer
+      description: رمز Sanctum بقدرة `store` من `/auth/login` أو `/auth/register`. بلا انتهاء تلقائي، ويُلغى عند الخروج وتغيير كلمة المرور والحظر.
+    adminToken:
+      type: http
+      scheme: bearer
+      description: رمز Sanctum بقدرة `admin` من `/admin/auth/login`.
+
+  parameters:
+    AcceptLanguage:
+      name: Accept-Language
+      in: header
+      schema: {type: string, enum: [ar, en], default: ar}
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: integer, minimum: 1}
+    Slug:
+      name: slug
+      in: path
+      required: true
+      schema: {type: string, maxLength: 220}
+    OrderNumber:
+      name: number
+      in: path
+      required: true
+      schema: {type: string, pattern: '^SL-\d+$', example: SL-10001}
+    Page:
+      name: page
+      in: query
+      schema: {type: integer, minimum: 1, default: 1}
+    StorePerPage:
+      name: per_page
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 48, default: 24}
+    AdminPerPage:
+      name: per_page
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 25, default: 25}
+    SearchQuery:
+      name: q
+      in: query
+      required: true
+      schema: {type: string, minLength: 2, maxLength: 100}
+    BrandFilter:
+      name: brand[]
+      in: query
+      description: معرّفات الماركات، وأكثر من ماركة تُجمع بـ OR
+      schema:
+        type: array
+        items: {type: integer}
+      style: form
+      explode: true
+    PriceMin:
+      name: price_min
+      in: query
+      description: بالسعر الذي يستحقه الناظر (الجملة للتاجر المقبول)
+      schema: {type: number, minimum: 0}
+    PriceMax:
+      name: price_max
+      in: query
+      schema: {type: number, minimum: 0}
+    AvailableFilter:
+      name: available
+      in: query
+      description: '`1` للمتوفر فقط'
+      schema: {type: boolean}
+    OptionFilter:
+      name: opt
+      in: query
+      description: |
+        قيم الخيارات بالشكل `opt[{typeId}][]={valueId}`، مثل `opt[1][]=5&opt[1][]=6&opt[2][]=9`.
+        قيمتان من النوع نفسه تُجمعان بـ OR، ومن نوعين بـ AND (ت 4.10).
+      style: deepObject
+      explode: true
+      schema:
+        type: object
+        additionalProperties:
+          type: array
+          items: {type: integer}
+    ProductSort:
+      name: sort
+      in: query
+      schema: {type: string, enum: [newest, price_asc, price_desc], default: newest}
+
+  responses:
+    Unauthenticated:
+      description: '`UNAUTHENTICATED`: لا رمز أو رمز ملغى'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: '`FORBIDDEN` أو `ACCOUNT_BLOCKED` أو `TRADER_PENDING`'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: '`NOT_FOUND`'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    ValidationFailed:
+      description: '`VALIDATION_FAILED` (مع أخطاء الحقول في `details`)، أو `COUPON_INVALID` أو `RECEIPT_REQUIRED`'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            validation:
+              value:
+                code: VALIDATION_FAILED
+                message: بعض الحقول غير صحيحة
+                details:
+                  email: [هذا البريد مسجّل، سجّل دخولك أو استعد كلمة المرور]
+            coupon:
+              value:
+                code: COUPON_INVALID
+                message: انتهت صلاحية هذا الكوبون
+                details: {reason: inactive_period}
+    Conflict:
+      description: |
+        `STATE_CONFLICT`، `ITEM_UNAVAILABLE`، `PRICE_CHANGED`، `GOVERNORATE_DISABLED`،
+        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            stateConflict:
+              value:
+                code: STATE_CONFLICT
+                message: تم تحديث هذا الطلب من قبل سارة قبل لحظات
+                details:
+                  current_status: CONFIRMED
+                  changed_by: {id: 7, name: سارة}
+                  changed_at: '2026-12-05T13:20:00Z'
+            itemUnavailable:
+              value:
+                code: ITEM_UNAVAILABLE
+                message: بعض المنتجات لم تعد متوفرة
+                details:
+                  lines: [{variant_id: 42, status: unavailable}]
+            confirmationRequired:
+              value:
+                code: CONFIRMATION_REQUIRED
+                message: تغيير أنواع الخيارات سيؤرشف 9 تركيبات
+                details: {variants_to_archive: 9}
+    Throttled:
+      description: '`LOGIN_THROTTLED` أو `TOO_MANY_REQUESTS`، و`details.retry_after` بالثواني'
+      headers:
+        Retry-After:
+          schema: {type: integer}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Message:
+      description: رسالة مترجمة جاهزة للعرض
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: {type: string}
+    SignedUrl:
+      description: رابط موقّع مؤقت لملف خاص، يُعرض بـ Cache-Control private, no-store
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [url, expires_at]
+                properties:
+                  url: {type: string, format: uri}
+                  expires_at: {type: string, format: date-time}
+    ProductCardList:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, meta]
+            properties:
+              data: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
+              meta: {$ref: '#/components/schemas/PaginationMeta'}
+    Facets:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/Facets'}
+    Cart:
+      description: السلة مسعّرة
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/Cart'}
+    AdminOrder:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminOrderDetail'}
+    AdminProduct:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminProductDetail'}
+    AdminCategory:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminCategory'}
+    AdminBrand:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminBrand'}
+    AdminOptionType:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminOptionType'}
+    AdminCustomer:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminCustomerDetail'}
+    AdminTrader:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminTraderDetail'}
+    Coupon:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/Coupon'}
+    AdminBanner:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminBanner'}
+    AdminPage:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminPage'}
+    StoreSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/StoreSettings'}
+    PaymentSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/PaymentSettings'}
+    ShamcashSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/ShamcashSettings'}
+    StaffMember:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/StaffMember'}
+
+  schemas:
+    # ───────────── عام ─────────────
+    Error:
+      type: object
+      required: [code, message]
+      properties:
+        code: {$ref: '#/components/schemas/ErrorCode'}
+        message: {type: string, description: رسالة مترجمة جاهزة للعرض}
+        details:
+          type: object
+          additionalProperties: true
+          description: |
+            حسب الرمز: أخطاء الحقول لـ VALIDATION_FAILED (`{field: [messages]}`)، و`reason` لـ COUPON_INVALID،
+            و`lines` لـ ITEM_UNAVAILABLE، و`current_status` و`changed_by` و`changed_at` لـ STATE_CONFLICT،
+            و`retry_after` للحدود، و`category` لـ PRODUCT_UNAVAILABLE.
+    ErrorCode:
+      type: string
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - ACCOUNT_BLOCKED
+        - TRADER_PENDING
+        - LOGIN_THROTTLED
+        - TOO_MANY_REQUESTS
+        - NOT_FOUND
+        - PRODUCT_UNAVAILABLE
+        - ITEM_UNAVAILABLE
+        - PRICE_CHANGED
+        - COUPON_INVALID
+        - GOVERNORATE_DISABLED
+        - PAYMENT_METHOD_DISABLED
+        - RECEIPT_REQUIRED
+        - STATE_CONFLICT
+        - IN_USE
+        - CONFIRMATION_REQUIRED
+    CouponInvalidReason:
+      type: string
+      enum: [not_found, inactive_period, exhausted, already_used, no_eligible_items, min_subtotal, traders_not_allowed]
+    PaginationMeta:
+      type: object
+      required: [page, per_page, total]
+      properties:
+        page: {type: integer}
+        per_page: {type: integer}
+        total: {type: integer}
+    Money:
+      type: string
+      pattern: '^-?\d+\.\d{2}$'
+      description: مبلغ بالدولار، نص عشري بخانتين
+      example: '1000.00'
+    Locale:
+      type: string
+      enum: [ar, en]
+    Image:
+      type: object
+      description: ثلاثة مقاسات WebP بالعرض (320 و800 و1600)
+      required: [sm, md, lg]
+      properties:
+        sm: {type: string, format: uri}
+        md: {type: string, format: uri}
+        lg: {type: string, format: uri}
+        width: {type: integer, nullable: true}
+        height: {type: integer, nullable: true}
+    Seo:
+      type: object
+      properties:
+        title: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+    PriceType:
+      type: string
+      enum: [retail, wholesale]
+    PaymentMethod:
+      type: string
+      enum: [cod, shamcash]
+    OrderStatus:
+      type: string
+      enum:
+        - PENDING_RECEIPT_REVIEW
+        - RECEIPT_REJECTED
+        - PENDING_CONFIRMATION
+        - CONFIRMED
+        - PREPARING
+        - OUT_FOR_DELIVERY
+        - DELIVERED
+        - CANCELLED
+    TraderStatus:
+      type: string
+      enum: [pending, approved, rejected, suspended]
+    TraderSource:
+      type: string
+      enum: [signup, upgrade, manual]
+    PageKey:
+      type: string
+      enum: [about, contact, warranty, terms]
+    Ability:
+      type: string
+      enum:
+        - orders.manage
+        - dashboard.sales
+        - products.manage
+        - prices.manage
+        - catalog.manage
+        - customers.view
+        - customers.block
+        - traders.manage
+        - coupons.manage
+        - locations.manage
+        - content.manage
+        - settings.manage
+        - staff.manage
+        - audit.view
+    SortRequest:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: المعرّفات بالترتيب الجديد
+          items: {type: integer}
+    ReasonRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason: {type: string, minLength: 1, maxLength: 1000}
+
+    # ───────────── الكتالوج (المتجر) ─────────────
+    CategorySummary:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: {type: integer}
+        slug: {type: string}
+        name: {type: string}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    BrandSummary:
+      type: object
+      required: [id, slug, name]
+      properties:
+        id: {type: integer}
+        slug: {type: string}
+        name: {type: string}
+        logo: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    CategoryNode:
+      allOf:
+        - {$ref: '#/components/schemas/CategorySummary'}
+        - type: object
+          required: [children]
+          properties:
+            children:
+              type: array
+              items: {$ref: '#/components/schemas/CategorySummary'}
+    CategoryPage:
+      allOf:
+        - {$ref: '#/components/schemas/CategorySummary'}
+        - type: object
+          required: [breadcrumb, children, seo]
+          properties:
+            parent: {allOf: [{$ref: '#/components/schemas/CategorySummary'}], nullable: true}
+            breadcrumb:
+              type: array
+              items: {$ref: '#/components/schemas/CategorySummary'}
+            children:
+              type: array
+              items: {$ref: '#/components/schemas/CategorySummary'}
+            seo: {$ref: '#/components/schemas/Seo'}
+    BrandPage:
+      allOf:
+        - {$ref: '#/components/schemas/BrandSummary'}
+        - type: object
+          required: [seo]
+          properties:
+            seo: {$ref: '#/components/schemas/Seo'}
+    Banner:
+      type: object
+      required: [id, image_desktop, image_mobile, link]
+      properties:
+        id: {type: integer}
+        image_desktop: {$ref: '#/components/schemas/Image'}
+        image_mobile: {$ref: '#/components/schemas/Image'}
+        link: {$ref: '#/components/schemas/BannerLink'}
+    BannerLink:
+      type: object
+      required: [type]
+      properties:
+        type: {type: string, enum: [product, category, brand, url, none]}
+        slug: {type: string, nullable: true, description: للمنتج والتصنيف والماركة}
+        url: {type: string, nullable: true, description: للرابط الحر}
+    Home:
+      type: object
+      required: [banners, categories, brands, featured, latest]
+      properties:
+        banners: {type: array, items: {$ref: '#/components/schemas/Banner'}}
+        categories: {type: array, items: {$ref: '#/components/schemas/CategorySummary'}}
+        brands: {type: array, items: {$ref: '#/components/schemas/BrandSummary'}}
+        featured: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
+        latest: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/ProductCard'}}
+    ProductCard:
+      type: object
+      description: |
+        بطاقة المنتج بسعر الخيار الأول (م 2.5). `compare_at_price` و`discount_pct` لا يُرسلان للتاجر المقبول،
+        ويُرسلان للمفرق فقط إن كان السعر المشطوب أعلى من السعر.
+      required: [id, slug, name, price, price_type, is_available]
+      properties:
+        id: {type: integer}
+        slug: {type: string}
+        name: {type: string}
+        brand: {allOf: [{$ref: '#/components/schemas/BrandSummary'}], nullable: true}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+        price: {$ref: '#/components/schemas/Money'}
+        price_type: {$ref: '#/components/schemas/PriceType'}
+        compare_at_price: {$ref: '#/components/schemas/Money'}
+        discount_pct: {type: integer, description: 'نسبة الخصم مقرّبة لعدد صحيح، مثل 10'}
+        is_available: {type: boolean}
+    OptionTypeView:
+      type: object
+      required: [id, name, display, position, values]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        display: {type: string, enum: [swatch, button]}
+        position: {type: integer, enum: [1, 2]}
+        values:
+          type: array
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id: {type: integer}
+              name: {type: string}
+              color_hex: {type: string, nullable: true, pattern: '^#[0-9A-Fa-f]{6}$'}
+    VariantView:
+      type: object
+      description: التركيبات النشطة فقط. المؤرشفة لا تُرسل أبداً.
+      required: [id, value_ids, label, price, price_type, is_available]
+      properties:
+        id: {type: integer}
+        value_ids:
+          type: array
+          description: معرّفات القيم، وفارغة لتركيبة المنتج بلا خيارات
+          items: {type: integer}
+        label: {type: string, example: أسود / 256GB}
+        price: {$ref: '#/components/schemas/Money'}
+        price_type: {$ref: '#/components/schemas/PriceType'}
+        compare_at_price: {$ref: '#/components/schemas/Money'}
+        discount_pct: {type: integer}
+        is_available: {type: boolean}
+    ProductImage:
+      allOf:
+        - {$ref: '#/components/schemas/Image'}
+        - type: object
+          required: [id]
+          properties:
+            id: {type: integer}
+            option_value_id: {type: integer, nullable: true, description: قيمة اللون، أو null لصورة عامة}
+    ProductDetail:
+      type: object
+      required: [id, slug, name, category, option_types, variants, display_variant_id, images, is_available, similar, seo]
+      properties:
+        id: {type: integer}
+        slug: {type: string}
+        name: {type: string}
+        model_number: {type: string, nullable: true}
+        brand: {allOf: [{$ref: '#/components/schemas/BrandSummary'}], nullable: true}
+        category:
+          allOf:
+            - {$ref: '#/components/schemas/CategorySummary'}
+            - type: object
+              properties:
+                parent: {allOf: [{$ref: '#/components/schemas/CategorySummary'}], nullable: true}
+        description_html: {type: string, nullable: true, description: HTML منقّى، وفيه جدول المواصفات}
+        warranty: {type: string, nullable: true}
+        wholesale_min_qty:
+          type: integer
+          description: حد القطع الفعلي، للتاجر المقبول فقط، ولا يُرسل لغيره
+        option_types: {type: array, maxItems: 2, items: {$ref: '#/components/schemas/OptionTypeView'}}
+        variants: {type: array, items: {$ref: '#/components/schemas/VariantView'}}
+        display_variant_id: {type: integer, description: التركيبة التي تُفتح عليها الصفحة}
+        images: {type: array, maxItems: 15, items: {$ref: '#/components/schemas/ProductImage'}}
+        is_available: {type: boolean}
+        similar: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/ProductCard'}}
+        seo: {$ref: '#/components/schemas/Seo'}
+    Facets:
+      type: object
+      required: [brands, price, options]
+      properties:
+        brands:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/BrandSummary'}
+              - type: object
+                properties:
+                  count: {type: integer}
+        price:
+          type: object
+          properties:
+            min: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+            max: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        options:
+          type: array
+          items:
+            type: object
+            required: [type_id, name, display, values]
+            properties:
+              type_id: {type: integer}
+              name: {type: string}
+              display: {type: string, enum: [swatch, button]}
+              values:
+                type: array
+                items:
+                  type: object
+                  required: [id, name]
+                  properties:
+                    id: {type: integer}
+                    name: {type: string}
+                    color_hex: {type: string, nullable: true}
+                    count: {type: integer}
+    SitemapEntry:
+      type: object
+      required: [slug, updated_at]
+      properties:
+        slug: {type: string}
+        updated_at: {type: string, format: date-time}
+
+    # ───────────── المحتوى والإعدادات العامة ─────────────
+    StaticPage:
+      type: object
+      required: [key, title, content_html, seo]
+      properties:
+        key: {$ref: '#/components/schemas/PageKey'}
+        title: {type: string}
+        content_html: {type: string}
+        seo: {$ref: '#/components/schemas/Seo'}
+    PublicSettings:
+      type: object
+      required: [store, payment_methods]
+      properties:
+        store:
+          type: object
+          required: [name]
+          properties:
+            name: {type: string}
+            logo: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+            whatsapp: {type: string, nullable: true, example: '+963900000000'}
+            phone: {type: string, nullable: true}
+            address: {type: string, nullable: true}
+            email: {type: string, format: email, nullable: true}
+            map: {$ref: '#/components/schemas/LatLng'}
+            social:
+              type: object
+              additionalProperties: {type: string, format: uri}
+              example: {facebook: 'https://facebook.com/...', instagram: 'https://instagram.com/...'}
+        payment_methods:
+          type: array
+          items: {$ref: '#/components/schemas/PaymentMethod'}
+    LatLng:
+      type: object
+      nullable: true
+      properties:
+        lat: {type: number, format: double}
+        lng: {type: number, format: double}
+
+    # ───────────── المناطق ─────────────
+    Governorate:
+      type: object
+      required: [id, name, delivery_enabled]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        delivery_enabled: {type: boolean}
+        center_lat: {type: number, format: double, nullable: true}
+        center_lng: {type: number, format: double, nullable: true}
+    District:
+      type: object
+      required: [id, name]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+
+    # ───────────── الدخول والحساب ─────────────
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: {type: string, format: email}
+        password: {type: string}
+    ResetPasswordRequest:
+      type: object
+      required: [token, email, password]
+      properties:
+        token: {type: string}
+        email: {type: string, format: email}
+        password: {type: string, minLength: 8}
+    ShopInput:
+      type: object
+      description: بيانات المحل. الحي إما `district_id` أو `district_other` نصاً.
+      required: [shop_name, governorate_id, address]
+      properties:
+        shop_name: {type: string, maxLength: 150}
+        governorate_id: {type: integer}
+        district_id: {type: integer, nullable: true}
+        district_other: {type: string, maxLength: 120, nullable: true}
+        address: {type: string, maxLength: 255}
+    RegisterRequest:
+      type: object
+      description: |
+        حقول الزبون: name, email, password, phone اختياري.
+        حقول التاجر: يُضاف phone إلزامياً، وshop_name وgovernorate_id والحي وaddress، وcr_image اختيارية.
+      required: [type, name, email, password]
+      properties:
+        type: {type: string, enum: [customer, trader]}
+        name: {type: string, maxLength: 120}
+        email: {type: string, format: email, maxLength: 190}
+        password: {type: string, minLength: 8}
+        phone: {type: string, maxLength: 20, description: 'بصيغة دولية، +963 افتراضياً'}
+        locale: {$ref: '#/components/schemas/Locale'}
+        shop_name: {type: string, maxLength: 150}
+        governorate_id: {type: integer}
+        district_id: {type: integer}
+        district_other: {type: string, maxLength: 120}
+        address: {type: string, maxLength: 255}
+        cr_image: {type: string, format: binary, description: صورة السجل التجاري}
+    AuthResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [token, user]
+          properties:
+            token: {type: string, description: يحفظه مسار BFF في cookie httpOnly ولا يصل للمتصفح}
+            user: {$ref: '#/components/schemas/StoreUser'}
+    StoreUser:
+      type: object
+      required: [id, name, email, type, locale, pricing_tier, can_checkout]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        email: {type: string, format: email}
+        phone: {type: string, nullable: true}
+        type: {type: string, enum: [customer, trader]}
+        locale: {$ref: '#/components/schemas/Locale'}
+        trader_status:
+          allOf: [{$ref: '#/components/schemas/TraderStatus'}]
+          nullable: true
+          description: null لمن لا ملف تاجر له
+        pricing_tier:
+          allOf: [{$ref: '#/components/schemas/PriceType'}]
+          description: '`wholesale` فقط للتاجر المقبول. منه يضع BFF الـ cookie `sl_tier` (ت 1.1).'
+        can_checkout:
+          type: boolean
+          description: false لمن سجّل كتاجر وما زال pending
+        created_at: {type: string, format: date-time}
+    UpdateMeRequest:
+      type: object
+      properties:
+        name: {type: string, maxLength: 120}
+        phone: {type: string, maxLength: 20, nullable: true}
+        locale: {$ref: '#/components/schemas/Locale'}
+    Address:
+      type: object
+      required: [id, label, governorate, address_line, lat, lng, is_default]
+      properties:
+        id: {type: integer}
+        label: {type: string, example: المنزل}
+        governorate: {$ref: '#/components/schemas/Governorate'}
+        district: {allOf: [{$ref: '#/components/schemas/District'}], nullable: true}
+        district_other: {type: string, nullable: true}
+        address_line: {type: string}
+        lat: {type: number, format: double}
+        lng: {type: number, format: double}
+        is_default: {type: boolean}
+    AddressInput:
+      type: object
+      required: [label, governorate_id, address_line, lat, lng]
+      properties:
+        label: {type: string, maxLength: 60}
+        governorate_id: {type: integer}
+        district_id: {type: integer, nullable: true}
+        district_other: {type: string, maxLength: 120, nullable: true}
+        address_line: {type: string, maxLength: 255, description: الشارع والبناء والطابق وعلامة مميزة}
+        lat: {type: number, format: double, minimum: -90, maximum: 90}
+        lng: {type: number, format: double, minimum: -180, maximum: 180}
+        is_default: {type: boolean}
+    TraderProfile:
+      type: object
+      required: [status, source, shop_name, governorate, address, has_cr_image]
+      properties:
+        status: {$ref: '#/components/schemas/TraderStatus'}
+        source: {$ref: '#/components/schemas/TraderSource'}
+        shop_name: {type: string}
+        governorate: {$ref: '#/components/schemas/Governorate'}
+        district: {allOf: [{$ref: '#/components/schemas/District'}], nullable: true}
+        district_other: {type: string, nullable: true}
+        address: {type: string}
+        has_cr_image: {type: boolean}
+        last_reason: {type: string, nullable: true, description: سبب آخر رفض أو إيقاف}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+    TraderApplicationRequest:
+      allOf:
+        - {$ref: '#/components/schemas/ShopInput'}
+        - type: object
+          properties:
+            phone: {type: string, maxLength: 20, description: إلزامي إن لم يكن في الحساب}
+            cr_image: {type: string, format: binary}
+
+    # ───────────── السلة وإتمام الطلب ─────────────
+    CartItemInput:
+      type: object
+      required: [variant_id, qty]
+      properties:
+        variant_id: {type: integer}
+        qty: {type: integer, minimum: 1, maximum: 999}
+    CartLine:
+      type: object
+      required: [variant_id, qty, product, variant_label, status]
+      properties:
+        id: {type: integer, nullable: true, description: null في سلة الزائر (preview)}
+        variant_id: {type: integer}
+        qty: {type: integer}
+        product:
+          type: object
+          required: [id, slug, name]
+          properties:
+            id: {type: integer}
+            slug: {type: string}
+            name: {type: string}
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+        variant_label: {type: string, nullable: true}
+        status:
+          type: string
+          enum: [ok, price_changed, unavailable, removed]
+          description: '`unavailable` و`removed` (مخفي أو مؤرشف) لا يدخلان الإجمالي ويمنعان الإرسال (م 5.1)'
+        unit_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        price_type: {$ref: '#/components/schemas/PriceType'}
+        line_total: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        previous_unit_price:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: السعر القديم المشطوب حين `status=price_changed`
+        compare_at_price: {$ref: '#/components/schemas/Money'}
+        wholesale_hint:
+          type: object
+          nullable: true
+          description: للتاجر المقبول حين لم يبلغ المنتج حده، «أضف X قطع للحصول على سعر الجملة»
+          properties:
+            qty_needed: {type: integer}
+            wholesale_unit_price: {$ref: '#/components/schemas/Money'}
+    Cart:
+      type: object
+      required: [lines, subtotal, item_count, has_blocking_lines]
+      properties:
+        lines: {type: array, items: {$ref: '#/components/schemas/CartLine'}}
+        subtotal: {$ref: '#/components/schemas/Money'}
+        item_count: {type: integer, description: مجموع القطع، لأيقونة السلة}
+        has_blocking_lines: {type: boolean, description: فيها سطر غير متوفر أو مخفي}
+    PaymentInfo:
+      type: object
+      required: [methods]
+      properties:
+        methods: {type: array, items: {$ref: '#/components/schemas/PaymentMethod'}}
+        shamcash:
+          type: object
+          nullable: true
+          description: null إن كانت شام كاش موقوفة
+          properties:
+            account_number: {type: string}
+            account_name: {type: string}
+            qr: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+            instructions: {type: string, nullable: true}
+    QuoteRequest:
+      type: object
+      required: [governorate_id, payment_method]
+      properties:
+        governorate_id: {type: integer}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        coupon_code: {type: string, maxLength: 40, nullable: true}
+    Quote:
+      type: object
+      required: [lines, subtotal, discount_total, total, quote_hash, payment_method]
+      properties:
+        lines: {type: array, items: {$ref: '#/components/schemas/CartLine'}}
+        subtotal: {$ref: '#/components/schemas/Money'}
+        coupon:
+          type: object
+          nullable: true
+          properties:
+            code: {type: string}
+            pct: {type: string, example: '10.00'}
+        discount_total: {$ref: '#/components/schemas/Money'}
+        total: {$ref: '#/components/schemas/Money'}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        quote_hash: {type: string, description: sha256 يُرسل كما هو مع POST /orders}
+    PlaceOrderRequest:
+      type: object
+      required: [idempotency_key, quote_hash, payment_method, customer_name, customer_phone]
+      properties:
+        idempotency_key: {type: string, format: uuid}
+        quote_hash: {type: string}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        coupon_code: {type: string, maxLength: 40}
+        customer_name: {type: string, maxLength: 120}
+        customer_phone: {type: string, maxLength: 20}
+        address_id: {type: integer, description: عنوان محفوظ، أو تُرسل حقول العنوان التالية}
+        governorate_id: {type: integer}
+        district_id: {type: integer}
+        district_other: {type: string, maxLength: 120}
+        address_line: {type: string, maxLength: 255}
+        lat: {type: number, format: double}
+        lng: {type: number, format: double}
+        save_address: {type: boolean, default: false}
+        address_label: {type: string, maxLength: 60}
+        preferred_place: {type: string, maxLength: 255}
+        notes: {type: string, maxLength: 2000}
+        receipt: {type: string, format: binary, description: إلزامي لشام كاش}
+
+    # ───────────── الطلبات (المتجر) ─────────────
+    OrderSummary:
+      type: object
+      required: [number, submitted_at, total, status, payment_method, item_count]
+      properties:
+        number: {type: string, example: SL-10001}
+        submitted_at: {type: string, format: date-time}
+        total: {$ref: '#/components/schemas/Money'}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        item_count: {type: integer}
+    OrderItem:
+      type: object
+      description: نسخة ثابتة لحظة الإرسال
+      required: [product_name, unit_price, qty, line_total, price_type]
+      properties:
+        product_id: {type: integer, nullable: true}
+        product_slug: {type: string, nullable: true}
+        product_name: {type: string}
+        variant_label: {type: string, nullable: true}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+        price_type: {$ref: '#/components/schemas/PriceType'}
+        unit_price: {$ref: '#/components/schemas/Money'}
+        qty: {type: integer}
+        line_total: {$ref: '#/components/schemas/Money'}
+    OrderDelivery:
+      type: object
+      required: [governorate_name, address_line, lat, lng]
+      properties:
+        governorate_id: {type: integer}
+        governorate_name: {type: string}
+        district_name: {type: string, nullable: true}
+        district_other: {type: boolean}
+        address_line: {type: string}
+        lat: {type: number, format: double}
+        lng: {type: number, format: double}
+        preferred_place: {type: string, nullable: true}
+        notes: {type: string, nullable: true}
+    ReceiptView:
+      type: object
+      required: [id, status, created_at]
+      properties:
+        id: {type: integer}
+        status: {type: string, enum: [pending, accepted, rejected]}
+        reject_reason: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}
+        reviewed_at: {type: string, format: date-time, nullable: true}
+    OrderTimelineEntry:
+      type: object
+      required: [to_status, at]
+      properties:
+        from_status: {allOf: [{$ref: '#/components/schemas/OrderStatus'}], nullable: true}
+        to_status: {$ref: '#/components/schemas/OrderStatus'}
+        reason: {type: string, nullable: true}
+        at: {type: string, format: date-time}
+    Order:
+      type: object
+      required: [number, type, status, payment_method, submitted_at, customer, delivery, items, subtotal, discount_total, total, receipts, timeline, can_cancel, can_upload_receipt]
+      properties:
+        number: {type: string}
+        type: {$ref: '#/components/schemas/PriceType'}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        submitted_at: {type: string, format: date-time}
+        customer:
+          type: object
+          required: [name, phone]
+          properties:
+            name: {type: string}
+            phone: {type: string}
+            email: {type: string, format: email}
+        delivery: {$ref: '#/components/schemas/OrderDelivery'}
+        items: {type: array, items: {$ref: '#/components/schemas/OrderItem'}}
+        subtotal: {$ref: '#/components/schemas/Money'}
+        coupon:
+          type: object
+          nullable: true
+          properties:
+            code: {type: string}
+            pct: {type: string}
+        discount_total: {$ref: '#/components/schemas/Money'}
+        total: {$ref: '#/components/schemas/Money'}
+        receipts: {type: array, items: {$ref: '#/components/schemas/ReceiptView'}}
+        timeline: {type: array, items: {$ref: '#/components/schemas/OrderTimelineEntry'}}
+        cancel_reason: {type: string, nullable: true}
+        cancelled_by: {type: string, enum: [admin, customer], nullable: true}
+        refund_notice: {type: boolean, description: ملغى وكان مدفوعاً بشام كاش وفيه وصل}
+        can_cancel: {type: boolean}
+        can_upload_receipt: {type: boolean}
+
+    # ───────────── اللوحة: الحساب والرئيسية ─────────────
+    AdminUser:
+      type: object
+      required: [id, name, email, type, abilities]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        email: {type: string, format: email}
+        type: {type: string, enum: [owner, staff]}
+        abilities: {type: array, items: {$ref: '#/components/schemas/Ability'}}
+    AdminAuthResponse:
+      type: object
+      required: [data]
+      properties:
+        data:
+          type: object
+          required: [token, user]
+          properties:
+            token: {type: string}
+            user: {$ref: '#/components/schemas/AdminUser'}
+    Dashboard:
+      type: object
+      required: [pending]
+      properties:
+        pending:
+          type: object
+          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, products_pending_pricing]
+          properties:
+            receipts_to_review: {type: integer}
+            cod_to_confirm: {type: integer}
+            confirmed_not_shipped: {type: integer, description: مؤكد أو قيد التجهيز}
+            products_pending_pricing: {type: integer}
+            traders_pending: {type: integer, nullable: true}
+        sales:
+          type: object
+          nullable: true
+          properties:
+            from: {type: string, format: date}
+            to: {type: string, format: date}
+            orders_count: {type: integer}
+            retail_total: {$ref: '#/components/schemas/Money'}
+            wholesale_total: {$ref: '#/components/schemas/Money'}
+            top_products:
+              type: array
+              maxItems: 10
+              items:
+                type: object
+                properties:
+                  product_id: {type: integer, nullable: true}
+                  name: {type: string}
+                  qty: {type: integer}
+    AdminNotification:
+      type: object
+      required: [id, type, subject_type, subject_id, created_at]
+      properties:
+        id: {type: integer}
+        type:
+          type: string
+          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied]
+        subject_type: {type: string, enum: [order, trader]}
+        subject_id: {type: integer}
+        data:
+          type: object
+          additionalProperties: true
+          description: نص جاهز للعرض ومعلومات مختصرة، مثل رقم الطلب واسم الزبون
+        read_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+
+    # ───────────── اللوحة: الطلبات ─────────────
+    AdminOrderListItem:
+      type: object
+      required: [id, number, submitted_at, customer_name, customer_phone, governorate_name, type, payment_method, total, status]
+      properties:
+        id: {type: integer}
+        number: {type: string}
+        submitted_at: {type: string, format: date-time}
+        customer_name: {type: string}
+        customer_phone: {type: string}
+        governorate_name: {type: string}
+        type: {$ref: '#/components/schemas/PriceType'}
+        payment_method: {$ref: '#/components/schemas/PaymentMethod'}
+        total: {$ref: '#/components/schemas/Money'}
+        status: {$ref: '#/components/schemas/OrderStatus'}
+    OrderNote:
+      type: object
+      required: [id, body, author, created_at]
+      properties:
+        id: {type: integer}
+        body: {type: string}
+        author: {$ref: '#/components/schemas/ActorRef'}
+        created_at: {type: string, format: date-time}
+    ActorRef:
+      type: object
+      properties:
+        id: {type: integer, nullable: true}
+        name: {type: string, nullable: true}
+    AdminOrderDetail:
+      allOf:
+        - {$ref: '#/components/schemas/Order'}
+        - type: object
+          required: [id, user_id, available_actions, notes, phone_matches_blocked, is_fraud, map_url]
+          properties:
+            id: {type: integer}
+            user_id: {type: integer}
+            is_fraud: {type: boolean}
+            phone_matches_blocked: {type: boolean, description: الهاتف يطابق حساباً محظوراً آخر (م 4.4)}
+            map_url: {type: string, format: uri, description: رابط Google Maps للإحداثيات}
+            available_actions:
+              type: array
+              description: الإجراءات المسموحة للحالة الحالية ولقدرات المستخدم
+              items: {type: string, enum: [confirm, reject_receipt, advance, cancel, block_customer]}
+            advance_to:
+              type: array
+              description: الحالات التي يمكن التقدم إليها
+              items: {$ref: '#/components/schemas/OrderStatus'}
+            admin_timeline:
+              type: array
+              description: الخط الزمني مع المنفّذ
+              items:
+                allOf:
+                  - {$ref: '#/components/schemas/OrderTimelineEntry'}
+                  - type: object
+                    properties:
+                      actor_type: {type: string, enum: [customer, admin, system]}
+                      actor: {$ref: '#/components/schemas/ActorRef'}
+            notes: {type: array, items: {$ref: '#/components/schemas/OrderNote'}}
+
+    # ───────────── اللوحة: المنتجات ─────────────
+    MissingRequirement:
+      type: string
+      enum: [name_ar, category, image, priced_variant]
+      description: شروط النشر الناقصة (م 2.3)
+    AdminProductListItem:
+      type: object
+      required: [id, name_ar, category, is_visible, is_available, is_publishable, missing_requirements]
+      properties:
+        id: {type: integer}
+        name_ar: {type: string}
+        name_en: {type: string, nullable: true}
+        model_number: {type: string, nullable: true}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+        category: {$ref: '#/components/schemas/AdminRef'}
+        brand: {allOf: [{$ref: '#/components/schemas/AdminRef'}], nullable: true}
+        display_retail_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        is_visible: {type: boolean}
+        is_available: {type: boolean}
+        is_publishable: {type: boolean}
+        missing_requirements: {type: array, items: {$ref: '#/components/schemas/MissingRequirement'}}
+        single_variant_id:
+          type: integer
+          nullable: true
+          description: للمنتج ذي التركيبة النشطة الواحدة، لتبديل توفره من القائمة
+    AdminRef:
+      type: object
+      required: [id, name_ar]
+      properties:
+        id: {type: integer}
+        name_ar: {type: string}
+        name_en: {type: string, nullable: true}
+    AdminProductInput:
+      type: object
+      description: |
+        في الإنشاء: category_id وname_ar إلزاميان. في التعديل كل الحقول اختيارية.
+        `wholesale_excluded` و`wholesale_min_qty` تتطلبان `prices.manage`.
+      properties:
+        category_id: {type: integer, description: من أدنى مستوى}
+        brand_id: {type: integer, nullable: true}
+        name_ar: {type: string, maxLength: 200}
+        name_en: {type: string, maxLength: 200, nullable: true}
+        slug: {type: string, maxLength: 220, description: يُقترح من الاسم الإنجليزي إن تُرك فارغاً}
+        model_number: {type: string, maxLength: 80, nullable: true}
+        description_ar: {type: string, nullable: true}
+        description_en: {type: string, nullable: true}
+        warranty_ar: {type: string, maxLength: 120, nullable: true}
+        warranty_en: {type: string, maxLength: 120, nullable: true}
+        is_featured: {type: boolean}
+        featured_sort: {type: integer}
+        wholesale_excluded: {type: boolean}
+        wholesale_min_qty: {type: integer, minimum: 1, nullable: true}
+        seo_title_ar: {type: string, nullable: true}
+        seo_title_en: {type: string, nullable: true}
+        seo_desc_ar: {type: string, nullable: true}
+        seo_desc_en: {type: string, nullable: true}
+    AdminVariant:
+      type: object
+      description: للموظف يسقط `wholesale_price` و`effective_wholesale_price`، و`retail_price` و`compare_at_price` للقراءة فقط.
+      required: [id, combination_key, values, label_ar, is_available, sort, status]
+      properties:
+        id: {type: integer}
+        combination_key: {type: string, example: 3-12}
+        values:
+          type: array
+          items:
+            type: object
+            properties:
+              option_type_id: {type: integer}
+              option_value_id: {type: integer}
+              name_ar: {type: string}
+        label_ar: {type: string}
+        retail_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        wholesale_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        compare_at_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        effective_wholesale_price:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: سعر الجملة المحسوب فعلياً (يدوي أو من نسبة التصنيف)، للعرض فقط
+        is_available: {type: boolean}
+        sort: {type: integer}
+        status: {type: string, enum: [active, archived]}
+    AdminVariantUpdate:
+      type: object
+      required: [id]
+      properties:
+        id: {type: integer}
+        retail_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        wholesale_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        compare_at_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        is_available: {type: boolean}
+        sort: {type: integer}
+    AdminProductImage:
+      type: object
+      required: [id, sort, processing]
+      properties:
+        id: {type: integer}
+        option_value_id: {type: integer, nullable: true}
+        sort: {type: integer}
+        processing: {type: boolean}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    AdminProductDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminProductInput'}
+        - type: object
+          required: [id, slug, is_visible, is_available, is_publishable, missing_requirements, option_types, variants, images]
+          properties:
+            id: {type: integer}
+            slug: {type: string}
+            is_visible: {type: boolean}
+            is_available: {type: boolean}
+            is_publishable: {type: boolean}
+            published_at: {type: string, format: date-time, nullable: true}
+            has_orders: {type: boolean, description: دخل طلباً، فلا يُحذف}
+            missing_requirements: {type: array, items: {$ref: '#/components/schemas/MissingRequirement'}}
+            category: {$ref: '#/components/schemas/AdminRef'}
+            brand: {allOf: [{$ref: '#/components/schemas/AdminRef'}], nullable: true}
+            option_types:
+              type: array
+              maxItems: 2
+              items:
+                type: object
+                properties:
+                  option_type_id: {type: integer}
+                  position: {type: integer}
+                  value_ids: {type: array, items: {type: integer}}
+            variants:
+              type: array
+              description: النشطة والمؤرشفة
+              items: {$ref: '#/components/schemas/AdminVariant'}
+            images: {type: array, items: {$ref: '#/components/schemas/AdminProductImage'}}
+            created_at: {type: string, format: date-time}
+            updated_at: {type: string, format: date-time}
+
+    # ───────────── اللوحة: الكتالوج ─────────────
+    AdminCategoryInput:
+      type: object
+      properties:
+        parent_id: {type: integer, nullable: true}
+        name_ar: {type: string, maxLength: 120}
+        name_en: {type: string, maxLength: 120, nullable: true}
+        slug: {type: string, maxLength: 140}
+        image_path: {type: string, nullable: true, description: من /admin/uploads}
+        is_visible: {type: boolean}
+        wholesale_discount_pct: {type: string, nullable: true, example: '5.00', description: '0 إلى 90، يتطلب prices.manage'}
+        wholesale_min_qty: {type: integer, minimum: 1, nullable: true, description: يتطلب prices.manage}
+        seo_title_ar: {type: string, nullable: true}
+        seo_title_en: {type: string, nullable: true}
+        seo_desc_ar: {type: string, nullable: true}
+        seo_desc_en: {type: string, nullable: true}
+    AdminCategory:
+      allOf:
+        - {$ref: '#/components/schemas/AdminCategoryInput'}
+        - type: object
+          required: [id, name_ar, slug, sort, is_visible, products_count]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+            products_count: {type: integer}
+            children:
+              type: array
+              items: {$ref: '#/components/schemas/AdminCategory'}
+    AdminBrandInput:
+      type: object
+      properties:
+        name_ar: {type: string, maxLength: 120}
+        name_en: {type: string, maxLength: 120, nullable: true}
+        slug: {type: string, maxLength: 140}
+        logo_path: {type: string, nullable: true}
+        is_visible: {type: boolean}
+        seo_title_ar: {type: string, nullable: true}
+        seo_title_en: {type: string, nullable: true}
+        seo_desc_ar: {type: string, nullable: true}
+        seo_desc_en: {type: string, nullable: true}
+    AdminBrand:
+      allOf:
+        - {$ref: '#/components/schemas/AdminBrandInput'}
+        - type: object
+          required: [id, name_ar, slug, sort, is_visible, products_count]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            logo: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+            products_count: {type: integer}
+    AdminOptionTypeInput:
+      type: object
+      properties:
+        name_ar: {type: string, maxLength: 60}
+        name_en: {type: string, maxLength: 60, nullable: true}
+        display: {type: string, enum: [swatch, button]}
+    AdminOptionValueInput:
+      type: object
+      properties:
+        name_ar: {type: string, maxLength: 60}
+        name_en: {type: string, maxLength: 60, nullable: true}
+        color_hex: {type: string, nullable: true, pattern: '^#[0-9A-Fa-f]{6}$', description: إلزامي للنوع الملوّن}
+        is_hidden: {type: boolean}
+    AdminOptionValue:
+      allOf:
+        - {$ref: '#/components/schemas/AdminOptionValueInput'}
+        - type: object
+          required: [id, name_ar, sort, is_hidden, products_count]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            products_count: {type: integer}
+    AdminOptionType:
+      allOf:
+        - {$ref: '#/components/schemas/AdminOptionTypeInput'}
+        - type: object
+          required: [id, name_ar, display, sort, values]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            values: {type: array, items: {$ref: '#/components/schemas/AdminOptionValue'}}
+
+    # ───────────── اللوحة: الزبائن والتجار ─────────────
+    AdminCustomerListItem:
+      type: object
+      required: [id, name, email, type, status, orders_count, confirmed_total, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        email: {type: string, format: email}
+        phone: {type: string, nullable: true}
+        type: {type: string, enum: [customer, trader]}
+        trader_status: {allOf: [{$ref: '#/components/schemas/TraderStatus'}], nullable: true}
+        status: {type: string, enum: [active, blocked]}
+        orders_count: {type: integer}
+        confirmed_total: {$ref: '#/components/schemas/Money'}
+        created_at: {type: string, format: date-time}
+    AdminCustomerDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminCustomerListItem'}
+        - type: object
+          required: [addresses]
+          properties:
+            locale: {$ref: '#/components/schemas/Locale'}
+            last_login_at: {type: string, format: date-time, nullable: true}
+            addresses: {type: array, items: {$ref: '#/components/schemas/Address'}}
+            trader: {allOf: [{$ref: '#/components/schemas/TraderProfile'}], nullable: true}
+            blocked_reason: {type: string, nullable: true, description: لمن يملك customers.block فقط}
+            blocked_by: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true}
+            blocked_at: {type: string, format: date-time, nullable: true}
+    AdminTraderListItem:
+      type: object
+      required: [id, name, email, shop_name, governorate_name, status, source]
+      properties:
+        id: {type: integer, description: معرّف المستخدم}
+        name: {type: string}
+        email: {type: string, format: email}
+        phone: {type: string, nullable: true}
+        shop_name: {type: string}
+        governorate_name: {type: string}
+        status: {$ref: '#/components/schemas/TraderStatus'}
+        source: {$ref: '#/components/schemas/TraderSource'}
+        submitted_at: {type: string, format: date-time, nullable: true}
+        decided_at: {type: string, format: date-time, nullable: true}
+    AdminTraderDetail:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTraderListItem'}
+        - type: object
+          required: [profile, history, phone_matches_blocked]
+          properties:
+            profile: {$ref: '#/components/schemas/TraderProfile'}
+            cr_image_url:
+              type: string
+              format: uri
+              nullable: true
+              description: رابط موقّع صالح 5 دقائق لصورة السجل التجاري
+            phone_matches_blocked: {type: boolean}
+            user_status: {type: string, enum: [active, blocked]}
+            history:
+              type: array
+              items:
+                type: object
+                properties:
+                  from_status: {allOf: [{$ref: '#/components/schemas/TraderStatus'}], nullable: true}
+                  to_status: {$ref: '#/components/schemas/TraderStatus'}
+                  reason: {type: string, nullable: true}
+                  actor: {$ref: '#/components/schemas/ActorRef'}
+                  created_at: {type: string, format: date-time}
+
+    # ───────────── اللوحة: الكوبونات ─────────────
+    CouponInput:
+      type: object
+      description: الرمز يُخزّن بأحرف كبيرة. التواريخ تُدخل بتوقيت دمشق وتُرسل هنا بصيغة ISO مع المنطقة.
+      properties:
+        code: {type: string, maxLength: 40}
+        pct: {type: string, example: '10.00', description: من 1 إلى 90}
+        starts_at: {type: string, format: date-time, nullable: true}
+        ends_at: {type: string, format: date-time, nullable: true}
+        max_uses: {type: integer, minimum: 1, nullable: true}
+        once_per_customer: {type: boolean, default: true}
+        min_subtotal: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        scope: {type: string, enum: [all, category]}
+        category_id: {type: integer, nullable: true, description: إلزامي مع scope=category، والرئيسي يشمل فروعه}
+        is_active: {type: boolean}
+    Coupon:
+      allOf:
+        - {$ref: '#/components/schemas/CouponInput'}
+        - type: object
+          required: [id, code, pct, scope, is_active, uses_count]
+          properties:
+            id: {type: integer}
+            uses_count: {type: integer, description: الاستخدامات الفعّالة (غير المُرجعة)}
+            category: {allOf: [{$ref: '#/components/schemas/AdminRef'}], nullable: true}
+            created_at: {type: string, format: date-time}
+    CouponUsage:
+      type: object
+      required: [order_id, order_number, user, status, order_status, created_at]
+      properties:
+        order_id: {type: integer}
+        order_number: {type: string}
+        user: {$ref: '#/components/schemas/ActorRef'}
+        status: {type: string, enum: [active, returned]}
+        order_status: {$ref: '#/components/schemas/OrderStatus'}
+        discount_total: {$ref: '#/components/schemas/Money'}
+        created_at: {type: string, format: date-time}
+
+    # ───────────── اللوحة: المناطق ─────────────
+    AdminGovernorate:
+      type: object
+      required: [id, name_ar, sort, delivery_enabled, districts_count]
+      properties:
+        id: {type: integer}
+        name_ar: {type: string}
+        name_en: {type: string, nullable: true}
+        sort: {type: integer}
+        delivery_enabled: {type: boolean}
+        center_lat: {type: number, format: double, nullable: true}
+        center_lng: {type: number, format: double, nullable: true}
+        districts_count: {type: integer}
+    AdminDistrictInput:
+      type: object
+      properties:
+        governorate_id: {type: integer, description: إلزامي في الإنشاء}
+        name_ar: {type: string, maxLength: 120}
+        name_en: {type: string, maxLength: 120, nullable: true}
+        is_visible: {type: boolean}
+    AdminDistrict:
+      allOf:
+        - {$ref: '#/components/schemas/AdminDistrictInput'}
+        - type: object
+          required: [id, governorate_id, name_ar, sort, is_visible]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+    CustomDistrict:
+      type: object
+      required: [governorate_id, governorate_name, text, count]
+      properties:
+        governorate_id: {type: integer}
+        governorate_name: {type: string}
+        text: {type: string}
+        count: {type: integer}
+
+    # ───────────── اللوحة: المحتوى والإعدادات ─────────────
+    UploadedFile:
+      type: object
+      required: [path, url]
+      properties:
+        path: {type: string, description: يُرسل في حقل الصورة بالنموذج التالي}
+        url: {type: string, format: uri}
+    AdminBannerInput:
+      type: object
+      description: صورتا الحاسب والجوال بالعربية إلزاميتان، والإنجليزية اختيارية.
+      properties:
+        image_desktop_ar: {type: string, description: path من /admin/uploads}
+        image_mobile_ar: {type: string}
+        image_desktop_en: {type: string, nullable: true}
+        image_mobile_en: {type: string, nullable: true}
+        link_type: {type: string, enum: [product, category, brand, url, none]}
+        link_target:
+          type: string
+          nullable: true
+          description: معرّف المنتج أو التصنيف أو الماركة، أو الرابط الحر
+        is_active: {type: boolean}
+    AdminBanner:
+      allOf:
+        - {$ref: '#/components/schemas/AdminBannerInput'}
+        - type: object
+          required: [id, sort, is_active, link_type]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            images:
+              type: object
+              properties:
+                desktop_ar: {$ref: '#/components/schemas/Image'}
+                mobile_ar: {$ref: '#/components/schemas/Image'}
+                desktop_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+                mobile_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    AdminPageInput:
+      type: object
+      required: [title_ar, content_ar]
+      properties:
+        title_ar: {type: string, maxLength: 150}
+        title_en: {type: string, maxLength: 150, nullable: true}
+        content_ar: {type: string}
+        content_en: {type: string, nullable: true}
+        seo_title_ar: {type: string, nullable: true}
+        seo_title_en: {type: string, nullable: true}
+        seo_desc_ar: {type: string, nullable: true}
+        seo_desc_en: {type: string, nullable: true}
+    AdminPage:
+      allOf:
+        - {$ref: '#/components/schemas/AdminPageInput'}
+        - type: object
+          required: [key]
+          properties:
+            key: {$ref: '#/components/schemas/PageKey'}
+            updated_at: {type: string, format: date-time}
+    StoreSettings:
+      type: object
+      required: [name_ar]
+      properties:
+        name_ar: {type: string}
+        name_en: {type: string, nullable: true}
+        logo_path: {type: string, nullable: true}
+        logo_url: {type: string, format: uri, nullable: true, readOnly: true}
+        whatsapp: {type: string, nullable: true}
+        phone: {type: string, nullable: true}
+        address_ar: {type: string, nullable: true}
+        address_en: {type: string, nullable: true}
+        map: {$ref: '#/components/schemas/LatLng'}
+        email: {type: string, format: email, nullable: true, description: بريد الردود reply_to}
+        social:
+          type: object
+          additionalProperties: {type: string, format: uri}
+    PaymentSettings:
+      type: object
+      required: [cod, shamcash]
+      properties:
+        cod: {type: boolean}
+        shamcash: {type: boolean}
+    ShamcashSettings:
+      type: object
+      required: [account_number, account_name]
+      properties:
+        account_number: {type: string}
+        account_name: {type: string}
+        qr_path: {type: string, nullable: true}
+        qr_url: {type: string, format: uri, nullable: true, readOnly: true}
+        instructions_ar: {type: string, nullable: true}
+        instructions_en: {type: string, nullable: true}
+    StaffMember:
+      type: object
+      required: [id, name, email, status, created_at]
+      properties:
+        id: {type: integer}
+        name: {type: string}
+        email: {type: string, format: email}
+        status: {type: string, enum: [active, disabled]}
+        has_password: {type: boolean, description: false حتى يعيّن كلمة مروره من الدعوة}
+        last_login_at: {type: string, format: date-time, nullable: true}
+        created_at: {type: string, format: date-time}
+    AuditLog:
+      type: object
+      required: [id, action, subject_type, created_at]
+      properties:
+        id: {type: integer}
+        actor: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true}
+        action: {type: string, example: product.updated}
+        subject_type: {type: string}
+        subject_id: {type: integer, nullable: true}
+        before: {type: object, additionalProperties: true, nullable: true}
+        after: {type: object, additionalProperties: true, nullable: true}
+        ip: {type: string, nullable: true}
+        created_at: {type: string, format: date-time}

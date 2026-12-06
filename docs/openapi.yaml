@@ -90,6 +90,19 @@ x-implementation-notes:
       - جرمانا في محافظة ريف دمشق لا دمشق (وصف المهمة يذكرها مع أحياء دمشق). أُضيف من أحياء دمشق باب شرقي والشاغور.
       - إعادة تشغيل البذرة تحدّث الأسماء والإحداثيات فقط، ولا تغيّر sort وdelivery_enabled وis_visible التي يضبطها المدير.
       - center_lat وcenter_lng ترجع أرقاماً (number) أو null كما في العقد.
+  T02:
+    title: الترحيلات والنماذج لكل الجداول
+    date: '2026-12-06'
+    notes:
+      - users.password صار nullable لأن العقد (StaffMember.has_password) يذكر موظفاً مدعواً بلا كلمة مرور حتى يعيّنها. وصف المهمة كان يجعله إلزامياً.
+      - حُذف من users العمودان email_verified_at وremember_token (المصادقة برموز Sanctum ولا تحقق من البريد في الوصف). بقي جدول sessions القياسي لأن SESSION_DRIVER=database.
+      - product_images.width وheight صارا nullable لأن Image في العقد يسمح بـ null أثناء المعالجة (AdminProductImage.processing). طريقة حفظ حالة المعالجة تُحسم في مهمة رفع الصور.
+      - مفتاح products.display_variant_id الأجنبي (nullOnDelete) يُضاف في ترحيل الكتالوج نفسه بعد إنشاء variants، لا في ترحيل منفصل.
+      - شرط المالك الواحد في User::saving لا creating فقط، فيمنع إنشاء مالك ثانٍ وترقية مستخدم إلى مالك. يرمي LogicException.
+      - order_notes وpayment_receipts وadmin_notifications وaudit_logs وجدولا السجل (trader_status_history وorder_status_history) فيها created_at فقط بلا updated_at.
+      - orders.customer_email إلزامي (لكل مستخدم بريد)، مع أن customer.email اختياري في استجابة Order.
+      - أُضيف Enumان PageKey وEmailStatus. الصلاحيات (Ability) لا عمود لها، وتُحسم مصفوفتها في T07.
+      - Product::factory()->published() يضبط أعمدة display_* مباشرة إلى أن يُبنى ProductDisplayService في T10.
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────

@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
+use App\Http\Controllers\Api\V1\Admin\VariantController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -75,4 +76,11 @@ Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller
         Route::delete('{product}', 'destroy')->whereNumber('product')->name('destroy');
         Route::post('{product}/duplicate', 'duplicate')->whereNumber('product')->name('duplicate');
         Route::patch('{product}/visibility', 'visibility')->whereNumber('product')->name('visibility');
+        Route::put('{product}/options', 'options')->whereNumber('product')->name('options');
+        Route::put('{product}/variants', 'variants')->whereNumber('product')->name('variants');
     });
+
+Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])
+    ->patch('variants/{variant}/availability', [VariantController::class, 'availability'])
+    ->whereNumber('variant')
+    ->name('variants.availability');

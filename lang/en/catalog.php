@@ -7,4 +7,9 @@ return [
     'swatch_needs_colors' => 'Give every value of this option a color before showing it as swatches.',
     'sort_ids_mismatch' => 'Send every item of the same group in the new order.',
     'category_not_leaf' => 'Choose a lowest-level category: a subcategory, or a main category without subcategories.',
+    'variant_not_active' => 'This variant is not an active variant of the product.',
+    'compare_at_above_retail' => 'The compare-at price must be greater than the retail price.',
+    'wholesale_not_above_retail' => 'The wholesale price cannot be above the retail price.',
+    'value_not_in_type' => 'Each value must belong to the option type sent with it.',
+    'value_hidden' => 'This value is hidden and cannot be added to new variants.',
 ];

@@ -1,0 +1,43 @@
+<?php
+
+namespace App\Http\Requests\Admin\Catalog;
+
+use App\Auth\Abilities;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+
+/**
+ * {variants: AdminVariantUpdate[]} with only the changed fields of each variant. Any price field
+ * needs prices.manage: a staff member who sends one is FORBIDDEN for the whole request, even
+ * when the value did not change.
+ */
+class VariantsUpdateRequest extends FormRequest
+{
+    private const PRICE_FIELDS = ['retail_price', 'wholesale_price', 'compare_at_price'];
+
+    private const MONEY = ['sometimes', 'nullable', 'string', 'regex:/^\d{1,8}\.\d{2}$/', 'not_regex:/^0+\.00$/'];
+
+    public function authorize(): bool
+    {
+        $sendsPrice = collect($this->input('variants', []))
+            ->contains(fn ($variant) => is_array($variant) && array_intersect_key($variant, array_flip(self::PRICE_FIELDS)) !== []);
+
+        return ! $sendsPrice || $this->user()->can(Abilities::PRICES_MANAGE);
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        return [
+            'variants' => ['required', 'array', 'min:1'],
+            'variants.*.id' => ['required', 'integer', 'distinct'],
+            'variants.*.retail_price' => self::MONEY,
+            'variants.*.wholesale_price' => self::MONEY,
+            'variants.*.compare_at_price' => self::MONEY,
+            'variants.*.is_available' => ['sometimes', 'boolean'],
+            'variants.*.sort' => ['sometimes', 'integer', 'min:0'],
+        ];
+    }
+}

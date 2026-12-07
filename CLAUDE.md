@@ -10,6 +10,8 @@ and record anything that differed from the description under `x-implementation-n
 
 - The app lives at the repo root (not `api/`). PHP 8.3 (no `bcround`; use `App\Support\Money`). MySQL 8, `utf8mb4_unicode_ci`.
   Dev DB `smart_life`, test DB `smartlife_test` (see phpunit.xml). Sanctum tokens. Pest tests.
+- Docker: `compose.yaml` (dev, API on :8010, MySQL on :3310; run commands with `docker compose exec app ...`) and
+  `compose.prod.yaml` (prod, targets `prod`/`web` of the `Dockerfile`). Laragon still works with the same `.env`.
 - All routes under `/api/v1` (`routes/api.php` = store). Admin panel under `/api/v1/admin` (`routes/admin.php`, route names `admin.*`).
 - Single response `{data}`; lists `{data, meta:{page, per_page, total}}` via `App\Http\Resources\Concerns\PaginatesResponse`
   and `App\Support\PerPage::store()` (max 48) / `::admin()` (max 25); defaults 24 store / 25 admin, as in the contract. Models with *_ar/*_en use `App\Models\Concerns\Translatable::localized()`.

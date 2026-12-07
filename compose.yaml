@@ -1,0 +1,65 @@
+name: smartlife
+
+# Development: docker compose up -d
+# The code is bind-mounted; vendor lives in a named volume so the Windows/macOS host's
+# vendor folder (and its symlink to modules/locations) never leaks into the Linux container.
+
+x-app: &app
+  build:
+    context: .
+    target: dev
+  image: smartlife-api:dev
+  working_dir: /var/www/html
+  volumes:
+    - .:/var/www/html
+    - vendor:/var/www/html/vendor
+  environment:
+    DB_HOST: mysql
+    DB_PORT: 3306
+    DB_USERNAME: root
+    DB_PASSWORD: ""
+  depends_on:
+    mysql:
+      condition: service_healthy
+
+services:
+  app:
+    <<: *app
+
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "${APP_PORT:-8010}:80"
+    volumes:
+      - ./public:/var/www/html/public:ro
+      - ./docker/nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - app
+
+  queue:
+    <<: *app
+    command: php artisan queue:work --tries=3 --sleep=3
+
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+
+  mysql:
+    image: mysql:8.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    ports:
+      - "${FORWARD_DB_PORT:-3310}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docker/mysql/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  vendor:
+  mysql-data:

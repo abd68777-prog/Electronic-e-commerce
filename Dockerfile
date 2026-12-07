@@ -1,0 +1,58 @@
+# syntax=docker/dockerfile:1
+
+# Smart Life API — one Dockerfile, several targets:
+#   dev    PHP-FPM with the code bind-mounted (compose.yaml)
+#   prod   PHP-FPM with the code and production dependencies baked in (compose.prod.yaml)
+#   web    Nginx serving public/ and proxying PHP to the app container (compose.prod.yaml)
+
+ARG PHP_VERSION=8.3
+
+# ─── base: PHP-FPM and the extensions the app needs ───────────────────────────
+FROM php:${PHP_VERSION}-fpm-alpine AS base
+
+RUN apk add --no-cache icu-libs libzip mysql-client \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev linux-headers \
+    && docker-php-ext-install bcmath intl pdo_mysql opcache pcntl zip \
+    && apk del .build-deps
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+WORKDIR /var/www/html
+
+# ─── dev: code comes from a bind mount, vendor from a named volume ────────────
+FROM base AS dev
+
+RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
+COPY docker/php/dev.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+# ─── vendor: production dependencies only ─────────────────────────────────────
+FROM base AS vendor
+
+COPY composer.json composer.lock ./
+COPY modules ./modules
+RUN composer install --no-dev --no-scripts --no-autoloader --no-interaction --prefer-dist
+
+# ─── prod: the application image ──────────────────────────────────────────────
+FROM base AS prod
+
+RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"
+COPY docker/php/prod.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+COPY --from=vendor /var/www/html/vendor ./vendor
+COPY . .
+RUN composer dump-autoload --optimize --no-dev --no-interaction \
+    && php artisan package:discover --ansi \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+COPY docker/php/entrypoint.sh /usr/local/bin/app-entrypoint
+RUN chmod +x /usr/local/bin/app-entrypoint
+
+USER www-data
+ENTRYPOINT ["app-entrypoint"]
+CMD ["php-fpm"]
+
+# ─── web: Nginx with the public assets ────────────────────────────────────────
+FROM nginx:1.27-alpine AS web
+
+COPY docker/nginx/default.conf /etc/nginx/conf.d/default.conf
+COPY public /var/www/html/public

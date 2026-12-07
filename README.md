@@ -61,6 +61,42 @@ curl http://localhost:8000/api/v1/__ping
 # {"data":{"pong":true}}
 ```
 
+## التشغيل عبر Docker
+
+صورة واحدة (`Dockerfile`) بأهداف: `dev` للتطوير، و`prod` و`web` للإنتاج. فيها PHP 8.3-FPM مع `bcmath` و`intl` و`pdo_mysql`، وNginx، وMySQL 8.4، وعامل الطابور (`queue:work`) والمجدول (`schedule:work`).
+
+### التطوير (`compose.yaml`)
+
+```bash
+cp .env.example .env
+docker compose up -d
+docker compose exec app composer install
+docker compose exec app php artisan key:generate
+docker compose exec app php artisan migrate --seed
+docker compose restart queue scheduler
+
+curl http://localhost:8010/api/v1/__ping
+docker compose exec app php artisan test
+```
+
+- الكود مربوط من المجلد مباشرة، و`vendor` في volume خاص بالحاوية (لذلك `composer install` يُشغّل داخلها).
+- الحاوية تأخذ `DB_HOST=mysql` بنفسها، فلا داعي لتعديل `.env` المستعمل مع Laragon.
+- قاعدتا `smart_life` و`smartlife_test` تُنشآن تلقائياً أول مرة (`docker/mysql/init`)، ومستخدم root بلا كلمة مرور.
+- المنافذ: الواجهة `8010` وMySQL `3310` من الجهاز، وتُغيّر بـ `APP_PORT` و`FORWARD_DB_PORT`.
+
+### الإنتاج (`compose.prod.yaml`)
+
+على الخادم، بعد ضبط `.env` (`APP_KEY`، `DB_DATABASE`، `DB_USERNAME` غير root، `DB_PASSWORD`، `DB_ROOT_PASSWORD`، `MAIL_*`، `OWNER_*`):
+
+```bash
+docker compose -f compose.prod.yaml up -d --build
+docker compose -f compose.prod.yaml exec app php artisan db:seed --force   # أول مرة فقط: ProductionSeeder
+```
+
+- الحاوية تخزّن الإعدادات والمسارات مؤقتاً (`config:cache`، `route:cache`) وتشغّل الترحيلات عند كل تشغيل. لإيقاف الترحيل التلقائي: `RUN_MIGRATIONS=false`.
+- `storage/app` و`storage/logs` وبيانات MySQL في volumes دائمة.
+- `DemoSeeder` لا يعمل في production.
+
 ## متغيرات البيئة
 
 إلى جانب متغيرات Laravel المعتادة:
@@ -191,6 +227,7 @@ app/
 └── Support/                    Money, PerPage
 bootstrap/app.php               المسارات وتحويل الاستثناءات
 docs/openapi.yaml               عقد الواجهة البرمجية
+docker/                         إعدادات PHP وNginx وMySQL للحاويات (Dockerfile وcompose*.yaml في الجذر)
 modules/locations/              وحدة المناطق (دول، محافظات، أحياء) كحزمة Composer محلية
 lang/{ar,en}/                   errors.php وملفات Laravel
 routes/api.php                  مسارات المتجر

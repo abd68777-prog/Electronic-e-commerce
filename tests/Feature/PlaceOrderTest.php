@@ -109,6 +109,7 @@ it('places a cash on delivery order with a fixed copy of the address and empties
     $order = Order::sole();
     expect($response->json('data.number'))->toBe('SL-'.(10000 + $order->id))
         ->and($this->user->cart->items()->count())->toBe(0)
+        ->and($order->district_id)->toBe($this->district->id)
         ->and($order->statusHistory()->first()->actor_type->value)->toBe('customer')
         ->and($response->getContent())->not->toContain('80.00');
     Event::assertDispatched(OrderPlaced::class, fn (OrderPlaced $event) => $event->order->is($order));

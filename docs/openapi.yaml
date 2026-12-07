@@ -339,6 +339,21 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T23:
+    title: 'اللوحة: المناطق والأحياء التي كتبها الزبائن'
+    date: '2026-12-07'
+    notes:
+      - مسارات اللوحة في التطبيق (routes/admin.php وLocationAdminService وLocationController) لا في وحدة modules/locations، لأن فحص الاستعمال يحتاج جداول الطلبات والعناوين والتجار. الوحدة بقيت للنماذج والمسارات العامة، وحُذف منها admin_middleware وHttp/Admin.
+      - أُضيف orders.district_id (nullable، restrictOnDelete) ويملؤه CheckoutService للحي الرسمي. الطلبات القديمة رُبطت في الـ migration بمطابقة district_name مع name_ar ضمن المحافظة حين district_other=false. الطلب يبقى ينسخ الاسم كما في T19.
+      - الحي مستعمل إن ربطه طلب أو عنوان أو ملف تاجر عبر district_id. الحذف أو النقل لمحافظة أخرى حينها 409 IN_USE مع details {orders_count, addresses_count, traders_count}.
+      - الاسم فريد داخل المحافظة بالتحقق (Rule::unique مع الـ collation، فلا فرق بين الأحرف الكبيرة والصغيرة)، وعند النقل يُفحص في المحافظة الجديدة. لا فهرس فريد في القاعدة.
+      - الحي الجديد أو المنقول يوضع آخر محافظته (sort = الأكبر + 1).
+      - ترتيب الأحياء - المحافظة من أول id، والـ ids يجب أن تكون كل أحيائها بالضبط وإلا 422 على ids.
+      - custom - النص في orders.district_name حين district_other=true (لا عمود district_other نصي في الطلب). التجميع REGEXP_REPLACE(TRIM()) والأحرف عبر الـ collation بدل LOWER. النص الذي يطابق name_ar أو name_en لحي رسمي في المحافظة نفسها لا يظهر (بقرار من المالك، لتبقى القائمة لما لم يُضف بعد).
+      - المحافظات لا تُنشأ ولا تُحذف - لا مسارات لها (405).
+      - قوائم المناطق العامة غير مخزّنة في الكاش حالياً، فلا شيء يُمسح. يُضاف مع الكاش في T29. التدقيق (type=location) مؤجل إلى T28 - TODO في الخدمة.
+      - الموظف عنده locations.manage، فلا يوجد مستخدم لوحة بلاها. الاختبار يغطي رمز المتجر (403).
+
   T22:
     title: 'اللوحة: الزبائن والتجار والحظر'
     date: '2026-12-07'
@@ -3069,6 +3084,7 @@ paths:
     get:
       tags: [Admin Locations]
       summary: «أحياء كتبها الزبائن» بعدد تكرار كل منها
+      description: من الطلبات ذات district_other، مجمّعة حسب المحافظة والنص بعد trim وتوحيد المسافات (والأحرف عبر الـ collation)، الأكثر أولاً. النص الذي صار اسماً لحي رسمي في المحافظة نفسها لا يظهر (T23).
       operationId: adminListCustomDistricts
       x-ability: locations.manage
       security: [{adminToken: []}]
@@ -3136,7 +3152,7 @@ paths:
     delete:
       tags: [Admin Locations]
       summary: حذف حي لم يُستعمل في عنوان أو طلب أو ملف تاجر
-      description: المستعمل يُرجع 409 `IN_USE`، ويُخفى بدل الحذف (م 1.4).
+      description: المستعمل يُرجع 409 `IN_USE` مع details.orders_count وaddresses_count وtraders_count، ويُخفى بدل الحذف (م 1.4، T23). نقله لمحافظة أخرى بـ PATCH كذلك.
       operationId: adminDeleteDistrict
       x-ability: locations.manage
       security: [{adminToken: []}]

@@ -9,9 +9,4 @@ return [
 
     'route_middleware' => ['api'],
 
-    /*
-    | Middleware for the admin routes (built later in T23).
-    */
-    'admin_middleware' => ['api', 'auth:sanctum'],
-
 ];

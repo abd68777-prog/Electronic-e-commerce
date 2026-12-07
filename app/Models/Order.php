@@ -43,6 +43,7 @@ class Order extends Model
         'customer_email',
         'governorate_id',
         'governorate_name',
+        'district_id',
         'district_name',
         'district_other',
         'address_line',

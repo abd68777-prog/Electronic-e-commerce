@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
+use App\Http\Controllers\Api\V1\Admin\LocationController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\OrderController;
@@ -151,3 +152,18 @@ Route::middleware(['admin.auth', 'can:'.Abilities::TRADERS_MANAGE])->controller(
         Route::post('{id}/suspend', 'suspend')->name('suspend');
         Route::post('{id}/reactivate', 'reactivate')->name('reactivate');
     });
+
+// Locations: governorates and districts.
+Route::middleware(['admin.auth', 'can:'.Abilities::LOCATIONS_MANAGE])->controller(LocationController::class)->group(function () {
+    Route::get('governorates', 'governorates')->name('governorates.index');
+    Route::patch('governorates/{governorate}', 'updateGovernorate')->whereNumber('governorate')->name('governorates.update');
+
+    Route::prefix('districts')->name('districts.')->group(function () {
+        Route::get('/', 'districts')->name('index');
+        Route::post('/', 'storeDistrict')->name('store');
+        Route::get('custom', 'customDistricts')->name('custom');
+        Route::put('sort', 'sortDistricts')->name('sort');
+        Route::patch('{district}', 'updateDistrict')->whereNumber('district')->name('update');
+        Route::delete('{district}', 'destroyDistrict')->whereNumber('district')->name('destroy');
+    });
+});

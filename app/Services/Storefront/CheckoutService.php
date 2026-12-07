@@ -317,6 +317,7 @@ class CheckoutService
             'customer_email' => $user->email,
             'governorate_id' => $address['governorate']->id,
             'governorate_name' => $address['governorate']->name_ar,
+            'district_id' => $address['district']?->id,
             'district_name' => $address['district']?->name_ar ?? $address['district_other'],
             'district_other' => $address['district'] === null && $address['district_other'] !== null,
             'address_line' => $address['address_line'],

@@ -16,9 +16,11 @@
     ],
     "require": {
         "php": "^8.3",
+        "intervention/image": "*",
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
+        "mews/purifier": "*",
         "smartlife/locations": "^1.0"
     },
     "require-dev": {

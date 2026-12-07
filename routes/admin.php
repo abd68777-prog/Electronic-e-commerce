@@ -7,6 +7,8 @@ use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
+use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
 use Illuminate\Support\Facades\Route;
 
@@ -84,3 +86,15 @@ Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])
     ->patch('variants/{variant}/availability', [VariantController::class, 'availability'])
     ->whereNumber('variant')
     ->name('variants.availability');
+
+Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller(ProductImageController::class)
+    ->prefix('products/{product}/images')->whereNumber('product')->name('products.images.')->scopeBindings()
+    ->group(function () {
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::patch('{image}', 'update')->whereNumber('image')->name('update');
+        Route::delete('{image}', 'destroy')->whereNumber('image')->name('destroy');
+    });
+
+// The ability depends on the purpose (see UploadRequest).
+Route::middleware('admin.auth')->post('uploads', [UploadController::class, 'store'])->name('uploads.store');

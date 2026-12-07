@@ -219,6 +219,19 @@ x-implementation-notes:
       - 'PATCH /admin/variants/{id}/availability يقبل التركيبة المؤرشفة أيضاً (لا تأثير لها على العرض)، ويرجع AdminVariant بنفس قواعد إخفاء حقول الجملة.'
       - 'إبطال تخزين المتجر (T29) بقي TODO.'
 
+  T12:
+    title: 'الصور والملفات: الرفع والمعالجة والمحرّر'
+    date: '2026-12-07'
+    notes:
+      - 'حالة المعالجة تُحفظ في عمود جديد product_images.original_path (مسار الأصل على القرص الخاص). processing = original_path ليس null. هذا يحسم ملاحظة T02 عن طريقة حفظ الحالة. path_base يُحدَّد عند الرفع (products/{product_id}/{uuid}) فلا يتغيّر بعد المعالجة.'
+      - 'الصورة التي ما زالت قيد المعالجة لا تُحسب صورةً للمنتج: لا تجعله قابلاً للنشر، ولا تظهر صورةً مصغّرة في قائمة اللوحة، ولا تُنسخ مع "تكرار المنتج". لكنها تُحسب ضمن حد الـ 15 صورة. تظهر في AdminProductDetail.images بـ processing=true وimage=null.'
+      - 'خطأ تجاوز الـ 15 صورة على الحقل images، وخطأ القيمة التي لا تتبع أنواع المنتج على option_value_id. الملف المخالف (نوع أو حجم) على images.N.'
+      - 'المعالجة في ProcessProductImage (الطابور). EXIF يُطبَّق اتجاهه ثم يُحذف كله (intervention/image 4 مع GD، strip). صورة حُذفت أثناء معالجتها لا تترك ملفات. لا يوجد عمود لصورة العرض: صورة العرض (أول صورة أو صورة لون تركيبة العرض) تختارها استجابات المتجر في T13، والمعالجة والحذف والترتيب وتغيير اللون تعيد حساب display_* (قابلية النشر). إبطال تخزين المتجر (T29) بقي TODO.'
+      - 'مسار الصورة في /products/{id}/images/{imageId} مربوط بالمنتج (scoped binding)، فصورة منتج آخر تعطي 404.'
+      - 'أُضيف للعقد المسار GET /files/{type}/{id} (type = receipt أو trader-doc) محمياً بـ middleware signed. الرابط تولّده PrivateFileService::temporaryUrl بالشكل {url, expires_at}، والمهام T20 وT21 وT22 تقرر من يحصل عليه. الملفات على القرص local (storage/app/private)، والمسارات التي تحفظها T06 وT08 (trader-docs/...) تعمل به.'
+      - 'HtmlSanitizer يستعمل mews/purifier بملف config/purifier.php (ملف المشروع، بلا تعريفات HTML5 العامة التي يضيفها الإعداد الافتراضي للحزمة). الناتج بصيغة XHTML (مثل <img ... /> و<hr />). الرابط الخارجي = أي مضيف غير مضيف المتجر (smartlife.store_url) ومضيف الواجهة والتخزين العام. صورة المحرر تُقبل فقط إذا بدأ src برابط القرص العام كاملاً (أضيق من شرط النطاق)، وإلا تُحذف الصورة.'
+      - 'Dockerfile صار يثبّت gd (jpeg وpng وwebp) وexif. post_max_size في php وclient_max_body_size في nginx صارا 80M ليتسع طلب واحد لـ 15 صورة × 5MB.'
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:
@@ -622,6 +635,28 @@ paths:
               schema: {$ref: '#/components/schemas/AuthResponse'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
         '429': {$ref: '#/components/responses/Throttled'}
+
+  /files/{type}/{id}:
+    get:
+      tags: [Content]
+      summary: ملف خاص (إيصال دفع أو صورة سجل تجاري) عبر رابط موقّع
+      description: |
+        لا يُبنى هذا الرابط يدوياً. تعطيه المسارات التي تملك الملف (T20 وT21 وT22) بالشكل `{data: {url, expires_at}}`،
+        وهو صالح 5 دقائق. يُفحص التوقيع على الرابط كاملاً، فأي تعديل عليه أو انتهاء مدته يعطي 403.
+      operationId: getPrivateFile
+      parameters:
+        - {name: type, in: path, required: true, schema: {type: string, enum: [receipt, trader-doc]}}
+        - {name: id, in: path, required: true, schema: {type: integer}}
+        - {name: expires, in: query, required: true, schema: {type: integer}}
+        - {name: signature, in: query, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: محتوى الملف
+          content:
+            image/*:
+              schema: {type: string, format: binary}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
 
   /auth/login:
     post:

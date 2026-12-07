@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Controllers\Api\V1\FileController;
 use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
+use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -42,3 +44,10 @@ Route::middleware('store.auth')->prefix('me')->name('store.me.')->group(function
         Route::delete('{address}', 'destroy')->whereNumber('address')->name('destroy');
     });
 });
+
+// Private files (receipts, trader documents) behind a five-minute signed link.
+Route::get('files/{type}/{id}', [FileController::class, 'show'])
+    ->middleware('signed')
+    ->where('type', implode('|', PrivateFileService::TYPES))
+    ->whereNumber('id')
+    ->name('files.show');

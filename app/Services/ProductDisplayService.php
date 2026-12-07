@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Collection;
 /**
  * The only writer of a product's derived columns: display variant and prices, availability,
  * publishability, first publication time and search text. Call recompute() after any change to
- * the product, its variants or its images.
+ * the product, its variants or its images. Images still processing do not count.
  */
 class ProductDisplayService
 {
@@ -39,7 +39,7 @@ class ProductDisplayService
             'display_compare_at_price' => $display?->compare_at_price,
             'display_wholesale_price' => $display ? $this->pricing->wholesaleFor($display) : null,
             'is_available' => $priced->contains('is_available', true),
-            'is_publishable' => $this->missingFor($product, $product->images()->exists(), $priced->isNotEmpty()) === [],
+            'is_publishable' => $this->missingFor($product, $product->images()->processed()->exists(), $priced->isNotEmpty()) === [],
             'search_text' => SearchNormalizer::normalize("{$product->name_ar} {$product->name_en} {$product->model_number}"),
         ]);
 
@@ -63,7 +63,7 @@ class ProductDisplayService
     {
         $hasImage = $product->getAttribute('images_count') !== null
             ? $product->getAttribute('images_count') > 0
-            : $product->images()->exists();
+            : $product->images()->processed()->exists();
         $hasPricedVariant = $product->getAttribute('priced_variants_count') !== null
             ? $product->getAttribute('priced_variants_count') > 0
             : $this->pricedVariants($product)->isNotEmpty();

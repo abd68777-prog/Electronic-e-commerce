@@ -40,9 +40,9 @@ class ProductService
     public function listQuery(array $filters): Builder
     {
         return Product::query()
-            ->with(['category:id,name_ar,name_en', 'brand:id,name_ar,name_en', 'images' => fn ($query) => $query->limit(1)])
+            ->with(['category:id,name_ar,name_en', 'brand:id,name_ar,name_en', 'images' => fn ($query) => $query->processed()->limit(1)])
             ->withCount([
-                'images',
+                'images' => fn ($query) => $query->processed(),
                 'activeVariants as active_variants_count',
                 'activeVariants as priced_variants_count' => fn ($query) => $query->whereNotNull('retail_price'),
             ])
@@ -141,22 +141,26 @@ class ProductService
             throw ApiException::make('IN_USE', 409);
         }
 
-        $pathBases = $product->images()->pluck('path_base')->all();
+        $images = $product->images()->get(['path_base', 'original_path']);
 
         DB::transaction(fn () => $product->delete());
 
-        foreach ($pathBases as $pathBase) {
-            $this->deleteImageFiles($pathBase);
+        foreach ($images as $image) {
+            $this->deleteImageFiles($image->path_base);
+
+            if ($image->original_path !== null) {
+                Storage::disk('local')->delete($image->original_path);
+            }
         }
     }
 
     /**
-     * Copies the product with every field, option type, variant (with prices) and image (the
-     * files too). The copy is hidden and named "… (نسخة)" / "… (copy)" with a "-copy" slug.
+     * Copies the product with every field, option type, variant (with prices) and processed image
+     * (the files too). The copy is hidden and named "… (نسخة)" / "… (copy)" with a "-copy" slug.
      */
     public function duplicate(Product $source): Product
     {
-        $source->load(['variants.values', 'images']);
+        $source->load(['variants.values', 'images' => fn ($query) => $query->processed()]);
         $copiedFiles = [];
 
         try {

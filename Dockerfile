@@ -10,9 +10,11 @@ ARG PHP_VERSION=8.3
 # ─── base: PHP-FPM and the extensions the app needs ───────────────────────────
 FROM php:${PHP_VERSION}-fpm-alpine AS base
 
-RUN apk add --no-cache icu-libs libzip mysql-client \
-    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev linux-headers \
-    && docker-php-ext-install bcmath intl pdo_mysql opcache pcntl zip \
+# gd (jpeg, png, webp) and exif: product images and uploads are converted to WebP (T12).
+RUN apk add --no-cache icu-libs libzip mysql-client libpng libjpeg-turbo libwebp \
+    && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev linux-headers libpng-dev libjpeg-turbo-dev libwebp-dev \
+    && docker-php-ext-configure gd --with-jpeg --with-webp \
+    && docker-php-ext-install bcmath intl pdo_mysql opcache pcntl zip gd exif \
     && apk del .build-deps
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

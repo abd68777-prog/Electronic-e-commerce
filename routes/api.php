@@ -1,5 +1,7 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Store\AccountController;
+use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
 use Illuminate\Support\Facades\Route;
 
@@ -21,4 +23,22 @@ Route::prefix('auth')->name('store.auth.')->controller(AuthController::class)->g
     Route::post('reset-password', 'resetPassword')->middleware('throttle:store-auth')->name('reset-password');
 
     Route::post('logout', 'logout')->middleware('store.auth')->name('logout');
+});
+
+Route::middleware('store.auth')->prefix('me')->name('store.me.')->group(function () {
+    Route::controller(AccountController::class)->group(function () {
+        Route::get('/', 'show')->name('show');
+        Route::patch('/', 'update')->name('update');
+        Route::put('password', 'changePassword')->name('password');
+        Route::get('trader', 'trader')->name('trader');
+        Route::post('trader-application', 'applyAsTrader')->name('trader-application');
+    });
+
+    Route::controller(AddressController::class)->prefix('addresses')->name('addresses.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('{address}', 'show')->whereNumber('address')->name('show');
+        Route::patch('{address}', 'update')->whereNumber('address')->name('update');
+        Route::delete('{address}', 'destroy')->whereNumber('address')->name('destroy');
+    });
 });

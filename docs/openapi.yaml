@@ -156,6 +156,21 @@ x-implementation-notes:
       - 'اختبار رفض رمز اللوحة على مسارات المتجر استعمل POST /auth/logout، لأن /me للمتجر في T08.'
       - 'تنظيم الملفات حسب صفحة المشروع - المتحكمات في app/Http/Controllers/Api/V1/{Store,Admin}. LoginRequest وForgotPasswordRequest وResetPasswordRequest انتقلت إلى app/Http/Requests/Auth لأن المتجر واللوحة يشتركان فيها. منطق قفل الدخول مشترك في App\Services\Auth\LoginThrottle.'
 
+  T08:
+    title: 'حسابي: البيانات والعناوين وطلب التاجر'
+    date: '2026-12-07'
+    notes:
+      - 'PATCH /me/addresses/{id} يقبل أي جزء من AddressInput (لا كل الحقول الإلزامية)، فـ {is_default: true} وحده يجعل العنوان افتراضياً كما في وصف المسار. إن أُرسل governorate_id أو district_id أو district_other فالحي إلزامي ويجب أن يتبع المحافظة (المرسلة أو المحفوظة). is_default=false لا يلغي الافتراضي - يتغير الافتراضي فقط بجعل عنوان آخر افتراضياً أو بحذفه.'
+      - 'اختيار district_id يمسح district_other والعكس، في العناوين وفي ملف التاجر.'
+      - 'قائمة العناوين - الافتراضي أولاً ثم الأحدث. عند حذف الافتراضي يصير الأحدث افتراضياً.'
+      - 'PATCH /me يتجاهل email وأي حقل غير name وphone وlocale. الهاتف يُطبّع كما في التسجيل، ومن له ملف تاجر (ولو قيد الانتظار) لا يستطيع مسحه (422).'
+      - 'PUT /me/password - كلمة حالية خاطئة ← 422 على current_password. تُحذف كل رموز المستخدم إلا رمز الطلب الحالي.'
+      - 'TraderStatusService أُنشئت بـ submitApplication وapply وreapply وrecordTransition وstoreCrImage. التسجيل في المتجر (T06) صار يستعمل recordTransition وstoreCrImage منها. إعادة التقديم تحديث مشروط where status = rejected، وإن لم يتأثر صف ← 409 STATE_CONFLICT. إعادة التقديم تحفظ مصدر الملف الأصلي (signup أو upgrade) ولا تمسح last_reason، والصورة القديمة تبقى إن لم تُرسل جديدة.'
+      - 'STATE_CONFLICT من /me/trader-application يحمل details.status بالحالة الحالية.'
+      - 'POST /me/trader-application يرجع 200 دائماً كما في العقد، حتى عند إنشاء ملف جديد.'
+      - 'TraderProfile في المتجر لا يكشف مسار صورة السجل، فقط has_cr_image.'
+      - 'اختبار رفض رمز اللوحة على /me أُضيف هنا (كان مؤجلاً من T07).'
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:

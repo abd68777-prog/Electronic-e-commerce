@@ -9,12 +9,12 @@ use App\Enums\UserType;
 use App\Events\TraderApplied;
 use App\Exceptions\ApiException;
 use App\Models\User;
+use App\Services\TraderStatusService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -26,7 +26,10 @@ class StoreAuthService
 
     public const TOKEN_ABILITY = 'store';
 
-    public function __construct(private readonly LoginThrottle $throttle) {}
+    public function __construct(
+        private readonly LoginThrottle $throttle,
+        private readonly TraderStatusService $traderStatus,
+    ) {}
 
     /**
      * Creates a customer, or a trader with a pending application, and returns a store token.
@@ -56,17 +59,13 @@ class StoreAuthService
                     'district_id' => $data['district_id'] ?? null,
                     'district_other' => isset($data['district_id']) ? null : ($data['district_other'] ?? null),
                     'address' => $data['address'],
-                    'cr_image_path' => $crImage ? $this->storeCrImage($user, $crImage) : null,
+                    'cr_image_path' => $crImage ? $this->traderStatus->storeCrImage($user, $crImage) : null,
                     'status' => TraderStatus::Pending,
                     'source' => TraderSource::Signup,
                     'submitted_at' => now(),
                 ]);
 
-                $profile->statusHistory()->create([
-                    'from_status' => null,
-                    'to_status' => TraderStatus::Pending,
-                    'actor_id' => $user->id,
-                ]);
+                $this->traderStatus->recordTransition($profile, null, TraderStatus::Pending, $user);
 
                 TraderApplied::dispatch($profile, false);
             }
@@ -160,12 +159,5 @@ class StoreAuthService
     private function issueToken(User $user): string
     {
         return $user->createToken(self::TOKEN_NAME, [self::TOKEN_ABILITY])->plainTextToken;
-    }
-
-    private function storeCrImage(User $user, UploadedFile $image): string
-    {
-        $extension = $image->guessExtension() ?? $image->getClientOriginalExtension();
-
-        return $image->storeAs("trader-docs/{$user->id}", Str::uuid().'.'.$extension, ['disk' => 'local']);
     }
 }

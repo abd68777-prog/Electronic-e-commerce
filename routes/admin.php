@@ -4,6 +4,7 @@ use App\Auth\Abilities;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
 use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
+use App\Http\Controllers\Api\V1\Admin\CouponController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
@@ -98,3 +99,14 @@ Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller
 
 // The ability depends on the purpose (see UploadRequest).
 Route::middleware('admin.auth')->post('uploads', [UploadController::class, 'store'])->name('uploads.store');
+
+// Coupons.
+Route::middleware(['admin.auth', 'can:'.Abilities::COUPONS_MANAGE])->controller(CouponController::class)
+    ->prefix('coupons')->name('coupons.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('{coupon}', 'show')->whereNumber('coupon')->name('show');
+        Route::patch('{coupon}', 'update')->whereNumber('coupon')->name('update');
+        Route::delete('{coupon}', 'destroy')->whereNumber('coupon')->name('destroy');
+        Route::get('{coupon}/usages', 'usages')->whereNumber('coupon')->name('usages');
+    });

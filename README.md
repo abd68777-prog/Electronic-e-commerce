@@ -44,9 +44,15 @@ CREATE DATABASE smartlife_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ```bash
 php artisan migrate
-php artisan db:seed            # سوريا ومحافظاتها الـ14 وأحياء دمشق
+php artisan db:seed            # المناطق، المالك، الإعدادات، الصفحات (+ بيانات تجريبية في local/staging)
 php artisan serve
 ```
+
+البذور:
+
+- `ProductionSeeder` (كل البيئات، يُعاد تشغيله بأمان): سوريا ومحافظاتها وأحياء دمشق، وحساب المالك من `OWNER_*`، والإعدادات الافتراضية، والصفحات الأربع.
+- `DemoSeeder` (في `local` و`staging` فقط): تصنيفات وماركات ونحو 10 منتجات، وكوبون `WELCOME10`، ومستخدمون بكلمة المرور `password`:
+  `customer@smartlife.test`، `trader@smartlife.test`، `pending-trader@smartlife.test`، `staff@smartlife.test`.
 
 تحقق أن الخادم يعمل:
 

@@ -103,6 +103,17 @@ x-implementation-notes:
       - orders.customer_email إلزامي (لكل مستخدم بريد)، مع أن customer.email اختياري في استجابة Order.
       - أُضيف Enumان PageKey وEmailStatus. الصلاحيات (Ability) لا عمود لها، وتُحسم مصفوفتها في T07.
       - Product::factory()->published() يضبط أعمدة display_* مباشرة إلى أن يُبنى ProductDisplayService في T10.
+  T04:
+    title: 'البذور: المالك والإعدادات والبيانات التجريبية'
+    date: '2026-12-07'
+    notes:
+      - متغيرات المالك OWNER_NAME وOWNER_EMAIL وOWNER_PASSWORD تُقرأ عبر config/smartlife.php (smartlife.owner) لا env() مباشرة، حتى تعمل بعد config:cache. إن نقص أحدها يُتخطى إنشاء المالك مع تحذير.
+      - ProductionSeeder يستعمل firstOrCreate للإعدادات والصفحات بالمفتاح، فإعادة تشغيله لا تكتب فوق تعديلات المدير.
+      - محتوى الصفحات الأربع نص فارغ لأن content_ar لا يقبل NULL.
+      - DatabaseSeeder لم يعد يستعمل WithoutModelEvents، لأنه يعطّل شرط المالك الواحد وترقيم الطلبات.
+      - DemoSeeder يضبط display_* وis_available وis_publishable مباشرة (أرخص تركيبة متوفرة) مع TODO لاستبدالها بـ ProductDisplayService::recompute في T10. سعر الجملة المعروض هو اليدوي فقط إلى أن تُبنى خدمة التسعير في T05.
+      - DemoSeeder يتخطى نفسه إن وُجدت الماركة apple، فلا يفشل عند إعادة تشغيله. نوع الخيار «المقاس» مستعمل في شاشة مراقبة ضمن «كاميرات» لعدم وجود تصنيف شاشات.
+      - مستخدمو التجربة بكلمة المرور password - customer@smartlife.test وtrader@smartlife.test وpending-trader@smartlife.test وstaff@smartlife.test.
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────

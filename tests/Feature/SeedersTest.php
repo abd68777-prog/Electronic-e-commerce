@@ -30,20 +30,20 @@ describe('ProductionSeeder', function () {
         expect($owner->email)->toBe('owner@smartlife.test')
             ->and(Hash::check('owner-secret', $owner->password))->toBeTrue()
             ->and(Setting::pluck('key')->sort()->values()->all())->toBe(['payments.methods', 'payments.shamcash', 'store.info'])
-            ->and(Setting::find('payments.methods')->value)->toBe(['cod' => true, 'shamcash' => true])
+            ->and(Setting::find('payments.methods')->value)->toBe(['cod' => true, 'shamcash' => false])
             ->and(Page::pluck('key')->map->value->sort()->values()->all())->toBe(['about', 'contact', 'terms', 'warranty']);
     });
 
     it('does not duplicate anything or overwrite admin changes when run twice', function () {
         $this->seed(ProductionSeeder::class);
-        Setting::find('payments.methods')->update(['value' => ['cod' => true, 'shamcash' => false]]);
+        Setting::find('payments.methods')->update(['value' => ['cod' => false, 'shamcash' => true]]);
 
         $this->seed(ProductionSeeder::class);
 
         expect(User::where('type', UserType::Owner)->count())->toBe(1)
             ->and(Setting::count())->toBe(3)
             ->and(Page::count())->toBe(4)
-            ->and(Setting::find('payments.methods')->value)->toBe(['cod' => true, 'shamcash' => false]);
+            ->and(Setting::find('payments.methods')->value)->toBe(['cod' => false, 'shamcash' => true]);
     });
 
     it('does not create an owner when one already exists', function () {

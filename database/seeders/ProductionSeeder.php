@@ -67,7 +67,8 @@ class ProductionSeeder extends Seeder
             ],
             'payments.methods' => [
                 'cod' => true,
-                'shamcash' => true,
+                // Off until an admin enters the ShamCash account (T15).
+                'shamcash' => false,
             ],
             'payments.shamcash' => [
                 'account_number' => '',
@@ -85,15 +86,10 @@ class ProductionSeeder extends Seeder
 
     private function seedPages(): void
     {
-        $titles = [
-            PageKey::About->value => ['من نحن', 'About us'],
-            PageKey::Contact->value => ['تواصل معنا', 'Contact us'],
-            PageKey::Warranty->value => ['سياسة الضمان والاستبدال', 'Warranty and exchange policy'],
-            PageKey::Terms->value => ['الشروط والخصوصية', 'Terms and privacy'],
-        ];
+        foreach (PageKey::cases() as $key) {
+            [$titleAr, $titleEn] = $key->defaultTitles();
 
-        foreach ($titles as $key => [$titleAr, $titleEn]) {
-            Page::query()->firstOrCreate(['key' => $key], [
+            Page::query()->firstOrCreate(['key' => $key->value], [
                 'title_ar' => $titleAr,
                 'title_en' => $titleEn,
                 'content_ar' => '',

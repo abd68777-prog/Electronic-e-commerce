@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
 use App\Http\Controllers\Api\V1\Store\CatalogController;
+use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
@@ -38,6 +39,13 @@ Route::middleware('store.optional')->controller(SearchController::class)->prefix
     Route::get('/', 'index')->middleware('throttle:store-search')->name('index');
     Route::get('facets', 'facets')->middleware('throttle:store-search')->name('facets');
     Route::get('suggest', 'suggest')->middleware('throttle:store-suggest')->name('suggest');
+});
+
+// Public content: static pages, store settings and the sitemap.
+Route::controller(ContentController::class)->name('store.')->group(function () {
+    Route::get('pages/{key}', 'page')->name('pages.show');
+    Route::get('settings/public', 'settings')->name('settings.public');
+    Route::get('sitemap', 'sitemap')->name('sitemap');
 });
 
 Route::prefix('auth')->name('store.auth.')->controller(AuthController::class)->group(function () {

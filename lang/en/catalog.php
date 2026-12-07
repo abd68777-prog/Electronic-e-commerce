@@ -13,4 +13,5 @@ return [
     'value_not_in_type' => 'Each value must belong to the option type sent with it.',
     'value_hidden' => 'This value is hidden and cannot be added to new variants.',
     'default_variant' => 'Default',
+    'cart_full' => 'Your cart is full: :max different items at most.',
 ];

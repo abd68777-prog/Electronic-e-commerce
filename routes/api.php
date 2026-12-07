@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\FileController;
 use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
+use App\Http\Controllers\Api\V1\Store\CartController;
 use App\Http\Controllers\Api\V1\Store\CatalogController;
 use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
@@ -72,6 +73,20 @@ Route::middleware('store.auth')->prefix('me')->name('store.me.')->group(function
         Route::get('{address}', 'show')->whereNumber('address')->name('show');
         Route::patch('{address}', 'update')->whereNumber('address')->name('update');
         Route::delete('{address}', 'destroy')->whereNumber('address')->name('destroy');
+    });
+});
+
+// Cart: the guest preview is public (priced at retail); the account cart needs a store token.
+Route::controller(CartController::class)->prefix('cart')->name('store.cart.')->group(function () {
+    Route::post('preview', 'preview')->middleware('throttle:store-search')->name('preview');
+
+    Route::middleware('store.auth')->group(function () {
+        Route::get('/', 'show')->name('show');
+        Route::post('items', 'add')->name('items.store');
+        Route::patch('items/{id}', 'update')->whereNumber('id')->name('items.update');
+        Route::delete('items/{id}', 'destroy')->whereNumber('id')->name('items.destroy');
+        Route::delete('unavailable', 'destroyUnavailable')->name('unavailable');
+        Route::post('merge', 'merge')->name('merge');
     });
 });
 

@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\PriceType;
 use Database\Factories\CartItemFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -20,6 +21,7 @@ class CartItem extends Model
         'variant_id',
         'qty',
         'last_seen_unit_price',
+        'last_seen_price_type',
     ];
 
     /**
@@ -30,6 +32,7 @@ class CartItem extends Model
         return [
             'qty' => 'integer',
             'last_seen_unit_price' => 'decimal:2',
+            'last_seen_price_type' => PriceType::class,
         ];
     }
 

@@ -3,28 +3,26 @@
 namespace App\Http\Resources\Store;
 
 use App\Enums\OrderStatus;
-use App\Enums\PaymentMethod;
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\PaymentReceipt;
+use App\Services\Orders\OrderStateMachine;
 use App\Support\ImageUrls;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * Order, for its customer. Everything comes from the order's own copy, never from the products as
- * they are now. The timeline carries no staff names (م 5.5) and receipts no file links.
+ * they are now. The timeline carries no actor or staff names (م 5.5), and a reason only for a
+ * rejected receipt or a cancellation; receipts carry no file links.
  *
  * @mixin Order
  */
 class OrderResource extends JsonResource
 {
     use LocalizedName;
-
-    /** The customer may cancel in these statuses only. */
-    public const CANCELLABLE = [OrderStatus::PendingReceiptReview, OrderStatus::ReceiptRejected, OrderStatus::PendingConfirmation];
 
     /**
      * @return array<string, mixed>
@@ -80,15 +78,13 @@ class OrderResource extends JsonResource
             'timeline' => $this->statusHistory->map(fn (OrderStatusHistory $entry) => [
                 'from_status' => $entry->from_status?->value,
                 'to_status' => $entry->to_status->value,
-                'reason' => $entry->reason,
+                'reason' => in_array($entry->to_status, [OrderStatus::ReceiptRejected, OrderStatus::Cancelled], true) ? $entry->reason : null,
                 'at' => $entry->created_at?->toIso8601ZuluString(),
             ])->all(),
             'cancel_reason' => $this->cancel_reason,
             'cancelled_by' => $this->cancelled_by,
-            'refund_notice' => $this->status === OrderStatus::Cancelled
-                && $this->payment_method === PaymentMethod::Shamcash
-                && $this->receipts->isNotEmpty(),
-            'can_cancel' => in_array($this->status, self::CANCELLABLE, true),
+            'refund_notice' => OrderStateMachine::needsRefundNotice($this->resource),
+            'can_cancel' => in_array($this->status, OrderStateMachine::CUSTOMER_CANCELLABLE, true),
             'can_upload_receipt' => $this->status === OrderStatus::ReceiptRejected,
         ];
     }

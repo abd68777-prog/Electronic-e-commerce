@@ -1,0 +1,177 @@
+<?php
+
+namespace App\Services\Orders;
+
+use App\Enums\ActorType;
+use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
+use App\Enums\ReceiptStatus;
+use App\Events\OrderStatusChanged;
+use App\Exceptions\ApiException;
+use App\Models\Order;
+use App\Models\User;
+use App\Services\CouponService;
+use App\Services\Media\PrivateFileService;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
+
+/**
+ * Every order transition, with its effects. A transition is one conditional update
+ * (`WHERE status IN (:from)`), never a read then a write: when no row changes, someone else got
+ * there first and it is 409 STATE_CONFLICT with the current status. The update, its effects and
+ * the history row share one transaction; OrderStatusChanged goes out after the commit.
+ */
+class OrderStateMachine
+{
+    /** The customer may cancel in these statuses only. */
+    public const CUSTOMER_CANCELLABLE = [OrderStatus::PendingReceiptReview, OrderStatus::ReceiptRejected, OrderStatus::PendingConfirmation];
+
+    /** The delivery steps, in order; advance() moves forward only, and may skip a step. */
+    public const DELIVERY_STEPS = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
+
+    public function __construct(
+        private readonly CouponService $coupons,
+        private readonly PrivateFileService $files,
+    ) {}
+
+    /**
+     * Confirms a cash order, or a ShamCash order whose pending receipt becomes accepted.
+     */
+    public function confirm(Order $order, User $admin): Order
+    {
+        // TODO(T28): audit order.confirm.
+        return $this->transition($order, [OrderStatus::PendingReceiptReview, OrderStatus::PendingConfirmation], OrderStatus::Confirmed, ActorType::Admin, $admin, null, function (Order $order) use ($admin): void {
+            $order->receipts()->where('status', ReceiptStatus::Pending)->update([
+                'status' => ReceiptStatus::Accepted, 'reviewed_by' => $admin->id, 'reviewed_at' => now(),
+            ]);
+        });
+    }
+
+    public function rejectReceipt(Order $order, User $admin, string $reason): Order
+    {
+        // TODO(T28): audit order.reject_receipt.
+        return $this->transition($order, [OrderStatus::PendingReceiptReview], OrderStatus::ReceiptRejected, ActorType::Admin, $admin, $reason, function (Order $order) use ($admin, $reason): void {
+            $order->receipts()->where('status', ReceiptStatus::Pending)->update([
+                'status' => ReceiptStatus::Rejected, 'reject_reason' => $reason, 'reviewed_by' => $admin->id, 'reviewed_at' => now(),
+            ]);
+        });
+    }
+
+    /**
+     * A new receipt after a rejected one. The file is deleted when the order is in another status.
+     */
+    public function uploadReceipt(Order $order, User $customer, UploadedFile $file): Order
+    {
+        $path = $this->files->storeReceipt($customer, $file);
+
+        try {
+            return $this->transition($order, [OrderStatus::ReceiptRejected], OrderStatus::PendingReceiptReview, ActorType::Customer, $customer, null, function (Order $order) use ($path): void {
+                $order->receipts()->create(['path' => $path, 'status' => ReceiptStatus::Pending]);
+            });
+        } catch (Throwable $exception) {
+            Storage::disk('local')->delete($path);
+
+            throw $exception;
+        }
+    }
+
+    /**
+     * Moves a confirmed order forward in the delivery steps; skipping a step is allowed, going
+     * back or staying is STATE_CONFLICT.
+     */
+    public function advance(Order $order, User $admin, OrderStatus $to): Order
+    {
+        $index = array_search($to, self::DELIVERY_STEPS, true);
+        $from = $index === false || $index === 0 ? [] : array_slice(self::DELIVERY_STEPS, 0, $index);
+
+        // TODO(T28): audit order.advance.
+        return $this->transition($order, $from, $to, ActorType::Admin, $admin);
+    }
+
+    /**
+     * Cancels the order and returns its coupon use. The customer may cancel before confirmation
+     * only; the panel may cancel any order that is not delivered or cancelled, and mark it as fraud.
+     * Blocking the customer along with it is T21/T22.
+     */
+    public function cancel(Order $order, ActorType $actorType, User $actor, string $reason, bool $fraud = false): Order
+    {
+        $from = $actorType === ActorType::Customer
+            ? self::CUSTOMER_CANCELLABLE
+            : array_values(array_filter(OrderStatus::cases(), fn (OrderStatus $status) => ! in_array($status, [OrderStatus::Delivered, OrderStatus::Cancelled], true)));
+
+        $attributes = [
+            'cancelled_by' => $actorType === ActorType::Customer ? 'customer' : 'admin',
+            'cancel_reason' => $reason,
+            ...($actorType === ActorType::Admin && $fraud ? ['is_fraud' => true] : []),
+        ];
+
+        // TODO(T28): audit order.cancel when the panel cancels.
+        return $this->transition($order, $from, OrderStatus::Cancelled, $actorType, $actor, $reason, function (Order $order): void {
+            $this->coupons->release($order);
+        }, $attributes);
+    }
+
+    /**
+     * Whether the order shows the "we will contact you for a refund" line: cancelled, paid by
+     * ShamCash, with an accepted receipt.
+     */
+    public static function needsRefundNotice(Order $order): bool
+    {
+        return $order->status === OrderStatus::Cancelled
+            && $order->payment_method === PaymentMethod::Shamcash
+            && $order->receipts->contains('status', ReceiptStatus::Accepted);
+    }
+
+    /**
+     * @param  list<OrderStatus>  $from
+     * @param  (callable(Order): void)|null  $effects
+     * @param  array<string, mixed>  $attributes  more order columns to set with the status
+     */
+    private function transition(Order $order, array $from, OrderStatus $to, ActorType $actorType, User $actor, ?string $reason = null, ?callable $effects = null, array $attributes = []): Order
+    {
+        DB::transaction(function () use ($order, $from, $to, $actorType, $actor, $reason, $effects, $attributes): void {
+            // Locks the row so the history records the status this update actually replaced.
+            $previous = Order::query()->whereKey($order->id)->lockForUpdate()->value('status');
+            $changed = $from === [] ? 0 : Order::query()
+                ->whereKey($order->id)
+                ->whereIn('status', array_map(fn (OrderStatus $status) => $status->value, $from))
+                ->update(['status' => $to->value, ...$attributes, 'updated_at' => now()]);
+
+            if ($changed === 0) {
+                throw $this->conflict($order);
+            }
+
+            $order->refresh();
+            $fromStatus = $previous;
+
+            if ($effects !== null) {
+                $effects($order);
+            }
+
+            $order->statusHistory()->create([
+                'from_status' => $fromStatus,
+                'to_status' => $to,
+                'reason' => $reason,
+                'actor_type' => $actorType,
+                'actor_id' => $actor->id,
+            ]);
+
+            OrderStatusChanged::dispatch($order, $fromStatus, $to, $actorType, $reason);
+        });
+
+        return $order->refresh()->load(['items', 'receipts', 'statusHistory']);
+    }
+
+    private function conflict(Order $order): ApiException
+    {
+        $last = $order->statusHistory()->reorder()->latest('id')->first();
+
+        return ApiException::make('STATE_CONFLICT', 409, [
+            'current_status' => Order::query()->whereKey($order->id)->value('status')?->value,
+            'changed_by' => $last?->actor_type->value,
+            'changed_at' => $last?->created_at?->toIso8601ZuluString(),
+        ]);
+    }
+}

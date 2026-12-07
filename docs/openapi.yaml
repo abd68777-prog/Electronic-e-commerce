@@ -339,6 +339,21 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T20:
+    title: 'آلة حالات الطلب وطلباتي في المتجر'
+    date: '2026-12-07'
+    notes:
+      - OrderStateMachine في app/Services/Orders - confirm وrejectReceipt وuploadReceipt وadvance وcancel. كل انتقال UPDATE شرطي WHERE status IN (:from) داخل معاملة مع آثاره وسطر order_status_history، وإن لم يتأثر صف فـ 409 STATE_CONFLICT مع details.current_status وchanged_by (actor_type لآخر انتقال) وchanged_at.
+      - البريد (T27) والتنبيهات (T26) لم تُنفّذ بعد - يُطلق حدث واحد OrderStatusChanged(order, from, to, actor_type, reason) بـ ShouldDispatchAfterCommit لكل انتقال، فيخرج مرة واحدة وبعد commit فقط، ولا يخرج مع 409. المهمتان تضيفان المستمعين (البريد حسب to، والتنبيه order.receipt_uploaded وorder.cancelled_by_customer).
+      - advance للأمام فقط في CONFIRMED ثم PREPARING ثم OUT_FOR_DELIVERY ثم DELIVERED، ويُسمح بتخطي خطوة. الرجوع أو البقاء 409.
+      - الإلغاء من الزبون في PENDING_RECEIPT_REVIEW وRECEIPT_REJECTED وPENDING_CONFIRMATION فقط، ومن الإدارة من أي حالة غير DELIVERED وCANCELLED مع is_fraud اختيارياً. يُرجع استخدام الكوبون بـ CouponService::release. حظر الزبون (block) مع الإلغاء يأتي في T21 وT22، والتدقيق order.{action} في T28.
+      - refund_notice = ملغى، وشام كاش، وله وصل مقبول (كما في وصف المهمة). العقد كان يقول «فيه وصل»، وT19 بناه كذلك، وصُحّح الآن.
+      - timeline للزبون بلا actor ولا أسماء، وreason يظهر فقط لرفض الوصل وللإلغاء.
+      - رفع وصل جديد بالتحقق نفسه كما في T19 (PrivateFileService::RECEIPT_TYPES وstoreReceipt). في غير RECEIPT_REJECTED فـ 409 ويُحذف الملف المرفوع.
+      - رابط الوصل من PrivateFileService::temporaryUrl (5 دقائق) مع Cache-Control private, no-store. طلب أو وصل لمستخدم آخر 404 NOT_FOUND.
+      - item_count في OrderSummary مجموع الكميات (withSum على order_items.qty).
+      - اختبار «تأكيد متزامن» تسلسلي بنسخة قديمة من الطلب - الثاني 409. الـ UPDATE الشرطي مع lockForUpdate هو الضامن في الإنتاج.
+
   T19B:
     title: 'الباركود للتركيبات (ميزة v1.1)'
     date: '2026-12-07'
@@ -4503,7 +4518,7 @@ components:
       properties:
         from_status: {allOf: [{$ref: '#/components/schemas/OrderStatus'}], nullable: true}
         to_status: {$ref: '#/components/schemas/OrderStatus'}
-        reason: {type: string, nullable: true}
+        reason: {type: string, nullable: true, description: لرفض الوصل وللإلغاء فقط، وإلا null (T20)}
         at: {type: string, format: date-time}
     Order:
       type: object
@@ -4536,7 +4551,7 @@ components:
         timeline: {type: array, items: {$ref: '#/components/schemas/OrderTimelineEntry'}}
         cancel_reason: {type: string, nullable: true}
         cancelled_by: {type: string, enum: [admin, customer], nullable: true}
-        refund_notice: {type: boolean, description: ملغى وكان مدفوعاً بشام كاش وفيه وصل}
+        refund_notice: {type: boolean, description: ملغى وكان مدفوعاً بشام كاش ووصله مقبول (T20)}
         can_cancel: {type: boolean}
         can_upload_receipt: {type: boolean}
 

@@ -18,13 +18,13 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\AddressService;
 use App\Services\CouponService;
+use App\Services\Media\PrivateFileService;
 use App\Services\Pricing\CouponResult;
 use App\Services\Pricing\PricedCart;
 use App\Services\SettingsService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Smartlife\Locations\Models\District;
 use Smartlife\Locations\Models\Governorate;
@@ -42,6 +42,7 @@ class CheckoutService
         private readonly CouponService $coupons,
         private readonly SettingsService $settings,
         private readonly AddressService $addresses,
+        private readonly PrivateFileService $files,
     ) {}
 
     /**
@@ -125,7 +126,7 @@ class CheckoutService
             throw $this->priceChanged($quote);
         }
 
-        $receiptPath = $receipt?->storeAs("receipts/{$user->id}", Str::uuid().'.'.($receipt->guessExtension() ?? $receipt->getClientOriginalExtension()), ['disk' => 'local']);
+        $receiptPath = $receipt === null ? null : $this->files->storeReceipt($user, $receipt);
 
         try {
             $order = DB::transaction(function () use ($user, $data, $method, $couponCode, $address, $cart, $receiptPath): Order {

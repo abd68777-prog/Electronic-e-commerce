@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Store\Checkout;
 
 use App\Enums\PaymentMethod;
+use App\Services\Media\PrivateFileService;
 use App\Support\Phone;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -56,7 +57,7 @@ class PlaceOrderRequest extends FormRequest
             'address_label' => ['sometimes', 'nullable', 'string', 'max:60'],
             'preferred_place' => ['sometimes', 'nullable', 'string', 'max:255'],
             'notes' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'receipt' => ['sometimes', 'nullable', File::types(['jpg', 'jpeg', 'png', 'webp'])->max(5 * 1024)],
+            'receipt' => ['sometimes', 'nullable', File::types(PrivateFileService::RECEIPT_TYPES)->max(PrivateFileService::RECEIPT_MAX_KB)],
         ];
     }
 }

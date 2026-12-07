@@ -4,8 +4,11 @@ namespace App\Services\Media;
 
 use App\Models\PaymentReceipt;
 use App\Models\TraderProfile;
+use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -22,6 +25,21 @@ class PrivateFileService
     public const TYPE_TRADER_DOC = 'trader-doc';
 
     public const TYPES = [self::TYPE_RECEIPT, self::TYPE_TRADER_DOC];
+
+    /** Payment receipts: JPG, PNG or WebP up to 5 MB (as the contract says). */
+    public const RECEIPT_TYPES = ['jpg', 'jpeg', 'png', 'webp'];
+
+    public const RECEIPT_MAX_KB = 5 * 1024;
+
+    /**
+     * Stores a payment receipt on the private disk as receipts/{user_id}/{uuid}.{ext}.
+     */
+    public function storeReceipt(User $user, UploadedFile $file): string
+    {
+        $extension = $file->guessExtension() ?? $file->getClientOriginalExtension();
+
+        return $file->storeAs("receipts/{$user->id}", Str::uuid().'.'.$extension, ['disk' => 'local']);
+    }
 
     /**
      * @return array{url: string, expires_at: string}

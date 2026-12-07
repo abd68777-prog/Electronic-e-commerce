@@ -103,7 +103,12 @@ Route::middleware('store.auth')->controller(CheckoutController::class)->prefix('
 
 // Orders: placing one is limited to 10 a minute per user.
 Route::middleware('store.auth')->controller(OrderController::class)->prefix('orders')->name('store.orders.')->group(function () {
+    Route::get('/', 'index')->name('index');
     Route::post('/', 'store')->middleware('throttle:place-order')->name('store');
+    Route::get('{number}', 'show')->name('show');
+    Route::post('{number}/receipts', 'uploadReceipt')->name('receipts.store');
+    Route::post('{number}/cancel', 'cancel')->name('cancel');
+    Route::get('{number}/receipts/{id}', 'receiptUrl')->whereNumber('id')->name('receipts.show');
 });
 
 // Private files (receipts, trader documents) behind a five-minute signed link.

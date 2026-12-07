@@ -1,7 +1,9 @@
 <?php
 
 use App\Exceptions\ApiException;
+use App\Http\Middleware\EnsureAdminUser;
 use App\Http\Middleware\EnsureNotBlocked;
+use App\Http\Middleware\EnsureStaffActive;
 use App\Http\Middleware\EnsureStoreUser;
 use App\Http\Middleware\OptionalStoreAuth;
 use App\Http\Middleware\SetLocale;
@@ -46,6 +48,14 @@ return Application::configure(basePath: dirname(__DIR__))
             CheckAbilities::class.':store',
             EnsureStoreUser::class,
             EnsureNotBlocked::class,
+        ]);
+
+        // Protected admin routes: an admin token of the owner or an active staff member.
+        $middleware->group('admin.auth', [
+            'auth:sanctum',
+            CheckAbilities::class.':admin',
+            EnsureAdminUser::class,
+            EnsureStaffActive::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

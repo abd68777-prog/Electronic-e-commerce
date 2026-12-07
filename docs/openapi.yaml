@@ -143,6 +143,19 @@ x-implementation-notes:
       - 'TraderApplied يُطلق بعد الالتزام (ShouldDispatchAfterCommit)، ولا مستمعين له بعد: التنبيه والبريد في مهامهما.'
       - 'Middleware: مجموعة store.auth = auth:sanctum + abilities:store + EnsureStoreUser + EnsureNotBlocked، وstore.optional = OptionalStoreAuth للمسارات العامة. سُجّل aliasا Sanctum abilities وability.'
 
+  T07:
+    title: دخول اللوحة ومصفوفة الصلاحيات
+    date: '2026-12-07'
+    notes:
+      - 'مصفوفة الصلاحيات في App\Auth\Abilities - المالك كل الـ14، والموظف orders.manage وproducts.manage وcatalog.manage وcustomers.view وlocations.manage وcontent.manage. لكل صلاحية Gate بنفس الاسم، والمسارات تستعمل can:<ability>، والرفض 403 FORBIDDEN.'
+      - 'Middleware: مجموعة admin.auth = auth:sanctum + abilities:admin + EnsureAdminUser (مالك أو موظف) + EnsureStaffActive (الموظف المعطّل تُحذف كل رموزه ويأخذ 403 FORBIDDEN).'
+      - 'دخول اللوحة يقفل البريد بعد 5 محاولات خاطئة لـ15 دقيقة مثل المتجر، لكن بعدّاد مستقل (admin-login:{email}). الزبون والتاجر يأخذان 422 بيانات خاطئة. الموظف المعطّل يأخذ 403 FORBIDDEN فقط بعد كلمة مرور صحيحة.'
+      - 'forgot-password وreset-password للوحة تحت محدد admin-auth - 10 طلبات في الدقيقة لكل IP. forgot-password يتجاهل بصمت حسابات المتجر والموظف المعطّل (الاستجابة نفسها 202).'
+      - 'رابط الاستعادة لحسابات الإدارة {ADMIN_URL}/reset-password?token=…&email=…، صالح 60 دقيقة (auth.passwords.users.expire).'
+      - 'صلاحية دعوة الموظف 48 ساعة (كما في وصف /admin/auth/reset-password) لم تُنفّذ هنا. reset-password يقبل الآن رموز الوسيط الافتراضي (60 دقيقة) فقط، ومدة الدعوة تُضاف مع مهمة إدارة الموظفين.'
+      - 'اختبار رفض رمز اللوحة على مسارات المتجر استعمل POST /auth/logout، لأن /me للمتجر في T08.'
+      - 'تنظيم الملفات حسب صفحة المشروع - المتحكمات في app/Http/Controllers/Api/V1/{Store,Admin}. LoginRequest وForgotPasswordRequest وResetPasswordRequest انتقلت إلى app/Http/Requests/Auth لأن المتجر واللوحة يشتركان فيها. منطق قفل الدخول مشترك في App\Services\Auth\LoginThrottle.'
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:

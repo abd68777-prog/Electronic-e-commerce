@@ -103,6 +103,18 @@ class User extends Authenticatable implements HasLocalePreference
         return $this->status === UserStatus::Blocked;
     }
 
+    /** Owner or staff: an admin panel account. */
+    public function isAdminUser(): bool
+    {
+        return in_array($this->type, [UserType::Owner, UserType::Staff], true);
+    }
+
+    /** A staff member whose panel access was turned off. */
+    public function isDisabled(): bool
+    {
+        return $this->status === UserStatus::Disabled;
+    }
+
     /**
      * Emails and notifications go out in the user's own language.
      */

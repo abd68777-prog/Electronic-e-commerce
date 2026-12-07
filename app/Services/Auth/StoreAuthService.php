@@ -14,7 +14,6 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -27,11 +26,7 @@ class StoreAuthService
 
     public const TOKEN_ABILITY = 'store';
 
-    /** Failed logins allowed per email before it is locked. */
-    public const MAX_LOGIN_ATTEMPTS = 5;
-
-    /** How long an email stays locked after too many failed logins, in seconds. */
-    public const LOGIN_LOCK_SECONDS = 15 * 60;
+    public function __construct(private readonly LoginThrottle $throttle) {}
 
     /**
      * Creates a customer, or a trader with a pending application, and returns a store token.
@@ -94,21 +89,17 @@ class StoreAuthService
         $email = mb_strtolower(trim($email));
         $throttleKey = 'store-login:'.$email;
 
-        if (RateLimiter::tooManyAttempts($throttleKey, self::MAX_LOGIN_ATTEMPTS)) {
-            $retryAfter = RateLimiter::availableIn($throttleKey);
-
-            throw ApiException::make('LOGIN_THROTTLED', 429, ['retry_after' => $retryAfter], ['Retry-After' => $retryAfter]);
-        }
+        $this->throttle->ensureNotLocked($throttleKey);
 
         $user = User::query()->where('email', $email)->first();
 
         if ($user === null || ! $user->isStoreUser() || $user->password === null || ! Hash::check($password, $user->password)) {
-            RateLimiter::hit($throttleKey, self::LOGIN_LOCK_SECONDS);
+            $this->throttle->recordFailure($throttleKey);
 
             throw ValidationException::withMessages(['email' => __('auth.failed')]);
         }
 
-        RateLimiter::clear($throttleKey);
+        $this->throttle->clear($throttleKey);
 
         if ($user->isBlocked()) {
             throw ApiException::make('ACCOUNT_BLOCKED', 403);

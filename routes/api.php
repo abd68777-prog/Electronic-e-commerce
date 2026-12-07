@@ -1,6 +1,6 @@
 <?php
 
-use App\Http\Controllers\Store\AuthController;
+use App\Http\Controllers\Api\V1\Store\AuthController;
 use Illuminate\Support\Facades\Route;
 
 /*

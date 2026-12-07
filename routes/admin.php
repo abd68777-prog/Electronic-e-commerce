@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
+use App\Http\Controllers\Api\V1\Admin\OrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
@@ -109,4 +110,17 @@ Route::middleware(['admin.auth', 'can:'.Abilities::COUPONS_MANAGE])->controller(
         Route::patch('{coupon}', 'update')->whereNumber('coupon')->name('update');
         Route::delete('{coupon}', 'destroy')->whereNumber('coupon')->name('destroy');
         Route::get('{coupon}/usages', 'usages')->whereNumber('coupon')->name('usages');
+    });
+
+// Orders.
+Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(OrderController::class)
+    ->prefix('orders')->name('orders.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('{order}', 'show')->whereNumber('order')->name('show');
+        Route::post('{order}/confirm', 'confirm')->whereNumber('order')->name('confirm');
+        Route::post('{order}/reject-receipt', 'rejectReceipt')->whereNumber('order')->name('reject-receipt');
+        Route::post('{order}/advance', 'advance')->whereNumber('order')->name('advance');
+        Route::post('{order}/cancel', 'cancel')->whereNumber('order')->name('cancel');
+        Route::post('{order}/notes', 'addNote')->whereNumber('order')->name('notes.store');
+        Route::get('{order}/receipts/{receiptId}', 'receiptUrl')->whereNumber(['order', 'receiptId'])->name('receipts.show');
     });

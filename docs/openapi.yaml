@@ -339,6 +339,21 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T21:
+    title: 'اللوحة: إدارة الطلبات'
+    date: '2026-12-07'
+    notes:
+      - كل الأفعال عبر OrderStateMachine (T20)، والقائمة والأفعال المتاحة والإلغاء مع الحظر والملاحظات في AdminOrderService (app/Services/Orders).
+      - from وto تواريخ بتوقيت دمشق - from من بداية اليوم وto حتى نهايته، محوّلة إلى UTC على submitted_at. to قبل from يعطي 422.
+      - q - إن بدأ بـ SL- فمطابقة تامة للرقم (بأحرف كبيرة)، وإلا LIKE على الاسم، وعلى الهاتف بصيغته المطبّعة +963… وبأرقامه فقط حين يكون q رقماً.
+      - available_actions - confirm في PENDING_RECEIPT_REVIEW وPENDING_CONFIRMATION، reject_receipt في PENDING_RECEIPT_REVIEW، advance حين advance_to غير فارغ، cancel في غير DELIVERED وCANCELLED، block_customer حين الزبون غير محظور وللمستخدم customers.block (للموظف لا).
+      - الإلغاء مع block=true بلا customers.block يعطي 403 FORBIDDEN من الـ FormRequest قبل أي تغيير. الحظر والإلغاء في معاملة واحدة.
+      - T22 لم تُنفّذ بعد - بُنيت UserBlockService::block الآن بالشكل الذي تطلبه T22 (status=blocked، blocked_reason/by/at، حذف كل الرموز، وحسابات اللوحة 422). T22 تضيف unblock ومسارات الزبائن.
+      - phone_matches_blocked - حساب محظور بنفس الهاتف المطبّع، صاحب الطلب نفسه ضمناً (كما في وصف المهمة؛ العقد كان يقول «آخر» وصُحّح).
+      - التدقيق (type=order مع before/after، وorder.note_added) مؤجل إلى T28 كبقية المهام - TODO في الخدمة وآلة الحالات.
+      - notes في AdminOrderDetail هي الملاحظات الداخلية (علاقة order_notes)، الأقدم أولاً، ولا تظهر في مسارات المتجر. delivery.notes ملاحظة الزبون على التوصيل.
+      - الموظف عنده orders.manage، فلا يوجد مستخدم لوحة بلا هذه القدرة الآن. رمز المتجر على مسارات اللوحة 403 كما في admin.auth.
+
   T20:
     title: 'آلة حالات الطلب وطلباتي في المتجر'
     date: '2026-12-07'
@@ -1672,7 +1687,7 @@ paths:
           schema: {type: integer}
         - name: q
           in: query
-          description: رقم الطلب أو اسم الزبون أو هاتفه
+          description: رقم الطلب (يبدأ بـ SL-، مطابقة تامة بأي حالة أحرف)، أو جزء من اسم الزبون أو هاتفه (المحلي يُطبّع إلى +963)
           schema: {type: string}
         - {$ref: '#/components/parameters/Page'}
         - {$ref: '#/components/parameters/AdminPerPage'}
@@ -4660,7 +4675,7 @@ components:
             id: {type: integer}
             user_id: {type: integer}
             is_fraud: {type: boolean}
-            phone_matches_blocked: {type: boolean, description: الهاتف يطابق حساباً محظوراً آخر (م 4.4)}
+            phone_matches_blocked: {type: boolean, description: الهاتف يطابق حساباً محظوراً، صاحب الطلب نفسه ضمناً (م 4.4، T21)}
             map_url: {type: string, format: uri, description: رابط Google Maps للإحداثيات}
             available_actions:
               type: array

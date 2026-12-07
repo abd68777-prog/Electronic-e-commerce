@@ -158,9 +158,27 @@ describe('categories', function () {
     });
 });
 
+describe('owner-only deletes', function () {
+    it('refuses every catalog delete to staff', function (string $route, Closure $parameters) {
+        actingAsStaff();
+
+        $this->deleteJson(route($route, $parameters()))->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+    })->with([
+        'category' => ['admin.categories.destroy', fn () => Category::factory()->create()],
+        'brand' => ['admin.brands.destroy', fn () => Brand::factory()->create()],
+        'option type' => ['admin.option-types.destroy', fn () => OptionType::factory()->create()],
+        'option value' => ['admin.option-types.values.destroy', function () {
+            $value = OptionValue::factory()->create();
+
+            return [$value->option_type_id, $value];
+        }],
+        'product' => ['admin.products.destroy', fn () => Product::factory()->create()],
+    ]);
+});
+
 describe('brands', function () {
     it('deletes an unused brand and refuses one linked to a product', function () {
-        actingAsStaff();
+        actingAsOwner();
         $used = Brand::factory()->create();
         Product::factory()->create(['brand_id' => $used->id]);
         $unused = Brand::factory()->create();
@@ -235,7 +253,7 @@ describe('option types and values', function () {
     });
 
     it('refuses to delete a used value, which can be hidden instead', function () {
-        actingAsStaff();
+        actingAsOwner();
         $value = OptionValue::factory()->create();
         Variant::factory()->create()->values()->attach($value);
 
@@ -249,7 +267,7 @@ describe('option types and values', function () {
     });
 
     it('deletes an unused value', function () {
-        actingAsStaff();
+        actingAsOwner();
         $value = OptionValue::factory()->create();
 
         $this->deleteJson(route('admin.option-types.values.destroy', [$value->option_type_id, $value]))->assertNoContent();
@@ -266,7 +284,7 @@ describe('option types and values', function () {
     });
 
     it('refuses to delete a type used by a product', function () {
-        actingAsStaff();
+        actingAsOwner();
         $type = OptionType::factory()->create();
         Product::factory()->create()->optionTypes()->attach($type, ['position' => 1]);
 

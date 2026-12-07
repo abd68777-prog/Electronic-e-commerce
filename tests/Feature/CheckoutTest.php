@@ -6,6 +6,7 @@ use App\Enums\VariantStatus;
 use App\Models\Cart;
 use App\Models\Coupon;
 use App\Models\Product;
+use App\Models\TraderStatusHistory;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\SettingsService;
@@ -198,6 +199,19 @@ describe('quote', function () {
         fillCart($pending, [checkoutVariant()->id => 1]);
 
         quote()->assertForbidden()->assertJsonPath('code', 'TRADER_PENDING');
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_checkout', false);
+    });
+
+    it('lets a signup trader who was rejected and applied again order at retail meanwhile', function () {
+        $returning = User::factory()->trader(TraderStatus::Pending)->create();
+        $profile = $returning->traderProfile;
+        $profile->update(['source' => TraderSource::Signup]);
+        TraderStatusHistory::factory()->for($profile)->create(['from_status' => TraderStatus::Pending, 'to_status' => TraderStatus::Rejected]);
+        TraderStatusHistory::factory()->for($profile)->create(['from_status' => TraderStatus::Rejected, 'to_status' => TraderStatus::Pending]);
+        fillCart($returning, [checkoutVariant()->id => 1]);
+
+        quote()->assertOk()->assertJsonPath('data.lines.0.price_type', 'retail');
+        $this->getJson('/api/v1/me')->assertOk()->assertJsonPath('data.can_checkout', true);
     });
 
     it('refuses with each conflict', function (Closure $setup, int $status, string $code) {

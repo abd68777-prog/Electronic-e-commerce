@@ -21,6 +21,9 @@ final class Abilities
 
     public const CATALOG_MANAGE = 'catalog.manage';
 
+    /** Deleting products, categories, brands, option types and values: the owner only (T18R). */
+    public const CATALOG_DELETE = 'catalog.delete';
+
     public const CUSTOMERS_VIEW = 'customers.view';
 
     public const CUSTOMERS_BLOCK = 'customers.block';
@@ -46,6 +49,7 @@ final class Abilities
         self::PRODUCTS_MANAGE,
         self::PRICES_MANAGE,
         self::CATALOG_MANAGE,
+        self::CATALOG_DELETE,
         self::CUSTOMERS_VIEW,
         self::CUSTOMERS_BLOCK,
         self::TRADERS_MANAGE,

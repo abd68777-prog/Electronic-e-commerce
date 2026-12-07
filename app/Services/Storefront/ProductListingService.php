@@ -47,14 +47,21 @@ class ProductListingService
     }
 
     /**
-     * The eager loads a ProductCard needs.
+     * The eager loads and computed columns a ProductCard needs.
      *
      * @param  Builder<Product>  $query
      * @return Builder<Product>
      */
     public function withCardRelations(Builder $query): Builder
     {
-        return $query->with([
+        // quick_add_variant_id: the only active variant with a retail price, when it is available.
+        $quickAdd = DB::table('variants')
+            ->selectRaw('case when count(*) = 1 then max(case when variants.is_available = 1 then variants.id end) end')
+            ->whereColumn('variants.product_id', 'products.id')
+            ->where('variants.status', VariantStatus::Active->value)
+            ->whereNotNull('variants.retail_price');
+
+        return $query->addSelect(['quick_add_variant_id' => $quickAdd])->with([
             'brand',
             'images' => fn ($images) => $images->processed(),
             'displayVariant.values',

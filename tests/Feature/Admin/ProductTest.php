@@ -101,7 +101,7 @@ describe('create and edit', function () {
 
 describe('delete', function () {
     it('refuses to delete a product that is in an order', function () {
-        adminAs('staff');
+        adminAs('owner');
         $product = Product::factory()->published()->create();
         OrderItem::factory()->create(['product_id' => $product->id, 'variant_id' => $product->variants()->value('id')]);
 
@@ -114,7 +114,7 @@ describe('delete', function () {
 
     it('deletes a product with its variants, images and image files', function () {
         Storage::fake('public');
-        adminAs('staff');
+        adminAs('owner');
         $product = Product::factory()->published()->create();
         $pathBase = $product->images()->value('path_base');
         Storage::disk('public')->put("{$pathBase}-md.webp", 'x');

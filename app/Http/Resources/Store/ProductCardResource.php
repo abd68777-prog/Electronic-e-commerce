@@ -36,6 +36,7 @@ class ProductCardResource extends JsonResource
             'image' => $image ? ImageUrls::fromBase($image->path_base, $image->width, $image->height) : null,
             ...app(PricingService::class)->displayPriceFor($this->resource, StoreViewer::isApprovedTrader($request)),
             'is_available' => $this->is_available,
+            'quick_add_variant_id' => isset($this->quick_add_variant_id) ? (int) $this->quick_add_variant_id : null,
         ];
     }
 

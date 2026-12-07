@@ -40,7 +40,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(funct
         Route::put('sort', 'sort')->name('sort');
         Route::get('{category}', 'show')->whereNumber('category')->name('show');
         Route::patch('{category}', 'update')->whereNumber('category')->name('update');
-        Route::delete('{category}', 'destroy')->whereNumber('category')->name('destroy');
+        Route::delete('{category}', 'destroy')->whereNumber('category')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');
     });
 
     Route::controller(BrandController::class)->prefix('brands')->name('brands.')->group(function () {
@@ -49,7 +49,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(funct
         Route::put('sort', 'sort')->name('sort');
         Route::get('{brand}', 'show')->whereNumber('brand')->name('show');
         Route::patch('{brand}', 'update')->whereNumber('brand')->name('update');
-        Route::delete('{brand}', 'destroy')->whereNumber('brand')->name('destroy');
+        Route::delete('{brand}', 'destroy')->whereNumber('brand')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');
     });
 
     Route::controller(OptionTypeController::class)->prefix('option-types')->name('option-types.')->group(function () {
@@ -57,7 +57,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(funct
         Route::post('/', 'store')->name('store');
         Route::put('sort', 'sort')->name('sort');
         Route::patch('{optionType}', 'update')->whereNumber('optionType')->name('update');
-        Route::delete('{optionType}', 'destroy')->whereNumber('optionType')->name('destroy');
+        Route::delete('{optionType}', 'destroy')->whereNumber('optionType')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');
     });
 
     Route::controller(OptionValueController::class)->prefix('option-types/{optionType}/values')->name('option-types.values.')
@@ -65,7 +65,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(funct
             Route::post('/', 'store')->name('store');
             Route::put('sort', 'sort')->name('sort');
             Route::patch('{value}', 'update')->whereNumber('value')->name('update');
-            Route::delete('{value}', 'destroy')->whereNumber('value')->name('destroy');
+            Route::delete('{value}', 'destroy')->whereNumber('value')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');
         });
 });
 
@@ -76,7 +76,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller
         Route::post('/', 'store')->name('store');
         Route::get('{product}', 'show')->whereNumber('product')->name('show');
         Route::patch('{product}', 'update')->whereNumber('product')->name('update');
-        Route::delete('{product}', 'destroy')->whereNumber('product')->name('destroy');
+        Route::delete('{product}', 'destroy')->whereNumber('product')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');
         Route::post('{product}/duplicate', 'duplicate')->whereNumber('product')->name('duplicate');
         Route::patch('{product}/visibility', 'visibility')->whereNumber('product')->name('visibility');
         Route::put('{product}/options', 'options')->whereNumber('product')->name('options');

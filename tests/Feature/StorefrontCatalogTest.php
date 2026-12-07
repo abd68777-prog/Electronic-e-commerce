@@ -217,6 +217,22 @@ describe('product listings', function () {
     });
 });
 
+describe('quick add', function () {
+    it('gives a card the variant to add straight to the cart only when there is one to choose', function (array $variants, ?int $quickAddIndex) {
+        $product = storeProduct([], $variants);
+        $expected = $quickAddIndex === null ? null : $product->variants()->orderBy('id')->pluck('id')[$quickAddIndex];
+
+        $this->getJson('/api/v1/categories/phones/products')->assertOk()->assertJsonPath('data.0.quick_add_variant_id', $expected);
+        $this->getJson('/api/v1/home')->assertOk()->assertJsonPath('data.latest.0.quick_add_variant_id', $expected);
+    })->with([
+        'one active variant' => [[[[]]], 0],
+        'two active variants' => [[[['combination_key' => 'a']], [['combination_key' => 'b']]], null],
+        'an archived and an active variant' => [[[['combination_key' => 'a', 'status' => 'archived']], [['combination_key' => 'b']]], 1],
+        'an unpriced and a priced variant' => [[[['combination_key' => 'a', 'retail_price' => null]], [['combination_key' => 'b']]], 1],
+        'one unavailable variant' => [[[['is_available' => false]]], null],
+    ]);
+});
+
 describe('product page', function () {
     it('answers PRODUCT_UNAVAILABLE with the category for a draft, NOT_FOUND for an unknown slug', function () {
         Product::factory()->for($this->category)->create(['slug' => 'draft']);

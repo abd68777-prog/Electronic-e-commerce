@@ -107,15 +107,22 @@ class User extends Authenticatable implements HasLocalePreference
 
     /**
      * Everyone but a trader who signed up as a trader and is still pending review. A customer who
-     * applied for an upgrade keeps ordering at retail meanwhile.
+     * applied for an upgrade keeps ordering at retail meanwhile, and so does a signup trader who was
+     * rejected and applied again (only the first application blocks checkout).
      */
     public function canCheckout(): bool
     {
         $profile = $this->traderProfile;
 
-        return ! ($this->type === UserType::Trader
+        if (! ($this->type === UserType::Trader
             && $profile?->source === TraderSource::Signup
-            && $profile->status === TraderStatus::Pending);
+            && $profile->status === TraderStatus::Pending)) {
+            return true;
+        }
+
+        return $profile->statusHistory()
+            ->where(fn ($history) => $history->where('to_status', TraderStatus::Rejected)->orWhere('from_status', TraderStatus::Rejected))
+            ->exists();
     }
 
     /** Owner or staff: an admin panel account. */

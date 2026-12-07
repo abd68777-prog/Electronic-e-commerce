@@ -147,7 +147,7 @@ x-implementation-notes:
     title: دخول اللوحة ومصفوفة الصلاحيات
     date: '2026-12-07'
     notes:
-      - 'مصفوفة الصلاحيات في App\Auth\Abilities - المالك كل الـ14، والموظف orders.manage وproducts.manage وcatalog.manage وcustomers.view وlocations.manage وcontent.manage. لكل صلاحية Gate بنفس الاسم، والمسارات تستعمل can:<ability>، والرفض 403 FORBIDDEN.'
+      - 'مصفوفة الصلاحيات في App\Auth\Abilities - المالك كل الـ14 (صارت 15 مع catalog.delete في T18R)، والموظف orders.manage وproducts.manage وcatalog.manage وcustomers.view وlocations.manage وcontent.manage. لكل صلاحية Gate بنفس الاسم، والمسارات تستعمل can:<ability>، والرفض 403 FORBIDDEN.'
       - 'Middleware: مجموعة admin.auth = auth:sanctum + abilities:admin + EnsureAdminUser (مالك أو موظف) + EnsureStaffActive (الموظف المعطّل تُحذف كل رموزه ويأخذ 403 FORBIDDEN).'
       - 'دخول اللوحة يقفل البريد بعد 5 محاولات خاطئة لـ15 دقيقة مثل المتجر، لكن بعدّاد مستقل (admin-login:{email}). الزبون والتاجر يأخذان 422 بيانات خاطئة. الموظف المعطّل يأخذ 403 FORBIDDEN فقط بعد كلمة مرور صحيحة.'
       - 'forgot-password وreset-password للوحة تحت محدد admin-auth - 10 طلبات في الدقيقة لكل IP. forgot-password يتجاهل بصمت حسابات المتجر والموظف المعطّل (الاستجابة نفسها 202).'
@@ -322,6 +322,22 @@ x-implementation-notes:
       - الكوبون يُفحص فقط (CouponService::evaluate) ولا يُحجز. الكوبون الفارغ يُعامل كغياب الكوبون.
       - QuoteHasher في app/Services/Storefront - sha256 لـ JSON مرتب المفاتيح، والأسطر [variant_id, qty, price_type, unit_price] مرتبة بـ variant_id، والكود بأحرف كبيرة. المحافظة ليست جزءاً من الـ hash (كما في الوصف).
       - حد quote 30 طلباً في الدقيقة لكل مستخدم (المحدد checkout-quote).
+
+  T18R:
+    title: 'حسم التعارضات العشرة من مراجعة الوثائق (SmartLife-Docs-Review)'
+    date: '2026-12-07'
+    notes:
+      - (قرار المستخدم 1) ترتيب «الأحدث» = published_at تنازلياً (أول ظهور في المتجر)، كما في الكود منذ T13. وصف ProductSort حُدّث.
+      - (قرار المستخدم 2) زر «أضف» على البطاقة والنافذة الجانبية معتمدان. ProductCard.quick_add_variant_id = التركيبة النشطة الوحيدة بسعر مفرق إن كانت متوفرة، وإلا null (subselect في ProductListingService::withCardRelations يغطي القوائم والبحث والاقتراحات والرئيسية والمشابهة). النافذة الجانبية شغل الواجهة.
+      - (قرار المستخدم 3) تغيير كلمة المرور يُنهي الجلسات الأخرى ويُبقي الحالية، كما في T08. لا تغيير.
+      - (قرار المستخدم 4) ترتيب البحث - المتوفر أولاً، ثم التطابق، ثم الأحدث، كما في T14. لا تغيير.
+      - (قرار المستخدم 5) الحذف للمالك فقط - صلاحية جديدة catalog.delete (للمالك فقط، ليست في STAFF) على حذف المنتج والتصنيف والماركة ونوع الخيار وقيمته. حذف صورة المنتج يبقى products.manage لأنه جزء من تعديل المنتج. صار للمالك 15 صلاحية.
+      - (قرار المستخدم 6) البريد الفاشل - 4 محاولات - الأولى ثم بعد 1 و10 و30 دقيقة، ثم failed. يُنفَّذ في T27.
+      - (قرار المستخدم 7) حساب الجملة بالـ float - محسوم، الحساب بـ bcmath على نصوص منذ T05 (App\Support\Money).
+      - (قرار المستخدم 8) باركود التركيبة المؤرشفة ينتقل إلى تركيبة جديدة في المنتج نفسه ويُزال من المؤرشفة. الباركود غير موجود بعد - مهمة جديدة T19B.
+      - (قرار المستخدم 9) نسخ منتج له باركود - النسخة بلا باركود (الباركود فريد). ضمن T19B.
+      - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
+      - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
@@ -1856,9 +1872,9 @@ paths:
     delete:
       tags: [Admin Products]
       summary: حذف منتج لم يدخل أي طلب
-      description: المنتج الذي دخل طلباً يُرجع 409 `IN_USE`، ويُخفى بدل الحذف.
+      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN. المنتج الذي دخل طلباً يُرجع 409 `IN_USE`، ويُخفى بدل الحذف.'
       operationId: adminDeleteProduct
-      x-ability: products.manage
+      x-ability: catalog.delete
       security: [{adminToken: []}]
       responses:
         '204': {description: تم}
@@ -2205,9 +2221,9 @@ paths:
     delete:
       tags: [Admin Catalog]
       summary: حذف تصنيف فارغ من المنتجات والفروع
-      description: غير الفارغ يُرجع 409 `IN_USE`.
+      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN. غير الفارغ يُرجع 409 `IN_USE`.'
       operationId: adminDeleteCategory
-      x-ability: catalog.manage
+      x-ability: catalog.delete
       security: [{adminToken: []}]
       responses:
         '204': {description: تم}
@@ -2303,9 +2319,9 @@ paths:
     delete:
       tags: [Admin Catalog]
       summary: حذف ماركة غير مربوطة بمنتج
-      description: المربوطة تُرجع 409 `IN_USE`.
+      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN. المربوطة تُرجع 409 `IN_USE`.'
       operationId: adminDeleteBrand
-      x-ability: catalog.manage
+      x-ability: catalog.delete
       security: [{adminToken: []}]
       responses:
         '204': {description: تم}
@@ -2389,8 +2405,9 @@ paths:
     delete:
       tags: [Admin Catalog]
       summary: حذف نوع غير مستعمل في أي منتج
+      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN.'
       operationId: adminDeleteOptionType
-      x-ability: catalog.manage
+      x-ability: catalog.delete
       security: [{adminToken: []}]
       responses:
         '204': {description: تم}
@@ -2480,9 +2497,9 @@ paths:
     delete:
       tags: [Admin Catalog]
       summary: حذف قيمة غير مستعملة
-      description: المستعملة في منتج تُرجع 409 `IN_USE`، وتُخفى بدل الحذف.
+      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN. المستعملة في منتج تُرجع 409 `IN_USE`، وتُخفى بدل الحذف.'
       operationId: adminDeleteOptionValue
-      x-ability: catalog.manage
+      x-ability: catalog.delete
       security: [{adminToken: []}]
       responses:
         '204': {description: تم}
@@ -3491,6 +3508,7 @@ components:
     ProductSort:
       name: sort
       in: query
+      description: '`newest` = تاريخ أول نشر `published_at` تنازلياً (قرار T18R)، لا تاريخ الإنشاء.'
       schema: {type: string, enum: [newest, price_asc, price_desc], default: newest}
 
   responses:
@@ -3848,6 +3866,7 @@ components:
         - products.manage
         - prices.manage
         - catalog.manage
+        - catalog.delete
         - customers.view
         - customers.block
         - traders.manage
@@ -3959,6 +3978,12 @@ components:
         compare_at_price: {$ref: '#/components/schemas/Money'}
         discount_pct: {type: integer, description: 'نسبة الخصم مقرّبة لعدد صحيح، مثل 10'}
         is_available: {type: boolean}
+        quick_add_variant_id:
+          type: integer
+          nullable: true
+          description: |
+            معرّف التركيبة لزر «أضف» على البطاقة (قرار T18R): للمنتج الذي له تركيبة نشطة واحدة فقط بسعر مفرق
+            وهي متوفرة. غير ذلك null، والواجهة تفتح النافذة الجانبية لاختيار التركيبة.
     OptionTypeView:
       type: object
       required: [id, name, display, position, values]
@@ -4197,7 +4222,7 @@ components:
           description: '`wholesale` فقط للتاجر المقبول. منه يضع BFF الـ cookie `sl_tier` (ت 1.1).'
         can_checkout:
           type: boolean
-          description: false لمن سجّل كتاجر وما زال pending
+          description: false فقط لمن سجّل كتاجر وطلبه الأول قيد المراجعة (pending). التاجر المرفوض الذي أعاد التقديم يطلب بالمفرق (قرار T18R).
         created_at: {type: string, format: date-time}
     UpdateMeRequest:
       type: object

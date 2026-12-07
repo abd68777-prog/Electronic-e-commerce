@@ -71,7 +71,7 @@ describe('admin.auth middleware', function () {
             ->assertJsonPath('data.email', $user->email)
             ->assertJsonCount($count, 'data.abilities');
     })->with([
-        'owner' => [UserType::Owner, 14],
+        'owner' => [UserType::Owner, 15],
         'staff' => [UserType::Staff, 6],
     ]);
 

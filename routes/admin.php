@@ -1,6 +1,11 @@
 <?php
 
+use App\Auth\Abilities;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
+use App\Http\Controllers\Api\V1\Admin\BrandController;
+use App\Http\Controllers\Api\V1\Admin\CategoryController;
+use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
+use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -20,4 +25,41 @@ Route::prefix('auth')->name('auth.')->controller(AuthController::class)->group(f
 // except auth, me and notifications.
 Route::middleware('admin.auth')->group(function () {
     Route::get('me', [AuthController::class, 'me'])->name('me');
+});
+
+// Catalog: categories, brands, option types and values.
+Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(function () {
+    Route::controller(CategoryController::class)->prefix('categories')->name('categories.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::get('{category}', 'show')->whereNumber('category')->name('show');
+        Route::patch('{category}', 'update')->whereNumber('category')->name('update');
+        Route::delete('{category}', 'destroy')->whereNumber('category')->name('destroy');
+    });
+
+    Route::controller(BrandController::class)->prefix('brands')->name('brands.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::get('{brand}', 'show')->whereNumber('brand')->name('show');
+        Route::patch('{brand}', 'update')->whereNumber('brand')->name('update');
+        Route::delete('{brand}', 'destroy')->whereNumber('brand')->name('destroy');
+    });
+
+    Route::controller(OptionTypeController::class)->prefix('option-types')->name('option-types.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::patch('{optionType}', 'update')->whereNumber('optionType')->name('update');
+        Route::delete('{optionType}', 'destroy')->whereNumber('optionType')->name('destroy');
+    });
+
+    Route::controller(OptionValueController::class)->prefix('option-types/{optionType}/values')->name('option-types.values.')
+        ->whereNumber('optionType')->scopeBindings()->group(function () {
+            Route::post('/', 'store')->name('store');
+            Route::put('sort', 'sort')->name('sort');
+            Route::patch('{value}', 'update')->whereNumber('value')->name('update');
+            Route::delete('{value}', 'destroy')->whereNumber('value')->name('destroy');
+        });
 });

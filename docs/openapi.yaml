@@ -171,6 +171,22 @@ x-implementation-notes:
       - 'TraderProfile في المتجر لا يكشف مسار صورة السجل، فقط has_cr_image.'
       - 'اختبار رفض رمز اللوحة على /me أُضيف هنا (كان مؤجلاً من T07).'
 
+  T09:
+    title: 'اللوحة: التصنيفات والماركات وأنواع الخيارات'
+    date: '2026-12-07'
+    notes:
+      - 'حقول الجملة في التصنيف (wholesale_discount_pct وwholesale_min_qty) - إرسال أي منها بلا prices.manage يرفض الطلب كله بـ 403 FORBIDDEN (من authorize في الطلب). AdminCategory لا يرجعها لمن لا يملك القدرة (المفتاحان غائبان، لا null).'
+      - 'قواعد المستويين في CategoryService - parent_id لتصنيف فرعي أو للتصنيف نفسه ← 422 max_depth. لا يصير تصنيف له فروع فرعاً لغيره (422 على parent_id) حتى لا ينشأ مستوى ثالث. رئيسي يحمل منتجات لا يقبل فروعاً (422 بالرسالة المطلوبة).'
+      - 'slug يُولَّد بـ Str::slug من name_en ثم name_ar، ومع التكرار لاحقة -2، -3… وإن لم يبقَ منه شيء يصير category-1 أو brand-1. slug المرسل يُقبل بأحرف لاتينية وأرقام و- و_ فقط (alpha_dash:ascii). إرسال slug = null في التعديل يعيد توليده.'
+      - 'الترتيب - ids يجب أن تكون كل عناصر المجموعة بالضبط (كل تصنيفات المستوى نفسه، أو كل الماركات، أو كل الأنواع، أو كل قيم النوع)، وإلا 422 على ids. sort يبدأ من 0 بحسب الموضع. مستوى التصنيفات يُحدَّد من أب أول id. العنصر الجديد يوضع آخر مجموعته.'
+      - 'products_count للتصنيف الرئيسي = منتجاته المباشرة + منتجات فروعه. GET /admin/categories/{id} لرئيسي يرجع children أيضاً. AdminCategory يحمل parent_id دائماً.'
+      - 'image وlogo - الرفع العام (/admin/uploads في T12) يحفظ ملف WebP واحداً، فـ sm وmd وlg هي نفس رابط القرص العام، وwidth وheight تكون null (App\Support\ImageUrls::fromUpload).'
+      - 'RecomputeCategoryProducts يوضع في الطابور بعد الالتزام فقط إن تغيّرت النسبة أو الحد فعلاً. يمر على منتجات التصنيف وفروعه بـ chunkById، والاستدعاء الفعلي لـ ProductDisplayService بقي TODO(T10).'
+      - 'القيمة المستعملة في variant_values أو في صورة منتج (product_images.option_value_id) لا تُحذف (409 IN_USE). النوع لا يُحذف إن كان مربوطاً بمنتج أو كانت إحدى قيمه مستعملة، وحذف النوع غير المستعمل يحذف قيمه معه.'
+      - 'display في إنشاء نوع الخيار اختياري وافتراضيه button. تحويل نوع إلى swatch وفيه قيم بلا لون ← 422 على display. قيمة swatch تحتاج color_hex عند الإنشاء، وفي التعديل إن لم يكن لها لون محفوظ، ولا يُقبل null لقيمة swatch.'
+      - 'قيمة من نوع آخر في /admin/option-types/{id}/values/{valueId} ← 404 (scoped binding).'
+      - 'التدقيق (Auditable، T28) وإبطال تخزين المتجر (StorefrontInvalidator، T29) لم يُنفّذا بعد - مكانهما TODO في الخدمات.'
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:

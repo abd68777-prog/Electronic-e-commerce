@@ -1,0 +1,34 @@
+<?php
+
+namespace App\Http\Requests\Admin\Catalog;
+
+use App\Enums\OptionDisplay;
+use App\Models\OptionType;
+use Illuminate\Contracts\Validation\ValidationRule;
+use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
+
+/**
+ * AdminOptionTypeInput: name_ar is required on create; display defaults to button.
+ */
+class OptionTypeRequest extends FormRequest
+{
+    public function authorize(): bool
+    {
+        return true;
+    }
+
+    /**
+     * @return array<string, ValidationRule|array<mixed>|string>
+     */
+    public function rules(): array
+    {
+        $present = $this->route('optionType') instanceof OptionType ? ['sometimes', 'required'] : ['required'];
+
+        return [
+            'name_ar' => [...$present, 'string', 'max:60'],
+            'name_en' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'display' => ['sometimes', 'required', Rule::enum(OptionDisplay::class)],
+        ];
+    }
+}

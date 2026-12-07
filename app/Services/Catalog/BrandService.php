@@ -1,0 +1,79 @@
+<?php
+
+namespace App\Services\Catalog;
+
+use App\Exceptions\ApiException;
+use App\Models\Brand;
+use App\Support\Slug;
+use Illuminate\Database\Eloquent\Collection;
+
+/**
+ * Admin brands. A brand is optional on a product; a brand that products use cannot be deleted.
+ */
+class BrandService
+{
+    public function __construct(private readonly SortService $sorter) {}
+
+    /**
+     * @return Collection<int, Brand>
+     */
+    public function list(): Collection
+    {
+        return Brand::query()->withCount('products')->orderBy('sort')->orderBy('id')->get();
+    }
+
+    public function present(Brand $brand): Brand
+    {
+        return $brand->loadCount('products');
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validated AdminBrandInput
+     */
+    public function create(array $data): Brand
+    {
+        $brand = new Brand($data);
+        $brand->slug = $data['slug'] ?? Slug::unique('brands', [$data['name_en'] ?? null, $data['name_ar']], 'brand');
+        $brand->sort = (int) Brand::query()->max('sort') + 1;
+        $brand->save();
+
+        // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.
+
+        return $this->present($brand);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validated AdminBrandInput (any subset)
+     */
+    public function update(Brand $brand, array $data): Brand
+    {
+        $brand->fill($data);
+
+        if (array_key_exists('slug', $data) && $data['slug'] === null) {
+            $brand->slug = Slug::unique('brands', [$brand->name_en, $brand->name_ar], 'brand', $brand->id);
+        }
+
+        $brand->save();
+
+        // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.
+
+        return $this->present($brand);
+    }
+
+    public function delete(Brand $brand): void
+    {
+        if ($brand->products()->exists()) {
+            throw ApiException::make('IN_USE', 409);
+        }
+
+        $brand->delete();
+    }
+
+    /**
+     * @param  list<int>  $ids
+     */
+    public function sort(array $ids): void
+    {
+        $this->sorter->apply(Brand::query(), $ids);
+    }
+}

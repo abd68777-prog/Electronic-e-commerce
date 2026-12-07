@@ -1,0 +1,150 @@
+<?php
+
+namespace App\Services\Catalog;
+
+use App\Exceptions\ApiException;
+use App\Jobs\RecomputeCategoryProducts;
+use App\Models\Category;
+use App\Support\Slug;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Admin categories: two levels only. A product sits on the lowest level, so a main category
+ * either holds products or has subcategories, never both.
+ */
+class CategoryService
+{
+    private const WHOLESALE_FIELDS = ['wholesale_discount_pct', 'wholesale_min_qty'];
+
+    public function __construct(private readonly SortService $sorter) {}
+
+    /**
+     * Main categories in order, each with its ordered subcategories and product counts
+     * (a main category counts its subcategories' products too).
+     *
+     * @return Collection<int, Category>
+     */
+    public function tree(): Collection
+    {
+        return Category::query()
+            ->whereNull('parent_id')
+            ->withCount('products')
+            ->with(['children' => fn ($query) => $query->withCount('products')->orderBy('sort')->orderBy('id')])
+            ->orderBy('sort')
+            ->orderBy('id')
+            ->get()
+            ->each(fn (Category $category) => $this->addChildrenCount($category));
+    }
+
+    /**
+     * Loads the counts (and subcategories of a main category) for the admin resource.
+     */
+    public function present(Category $category): Category
+    {
+        $category->loadCount('products');
+
+        if ($category->parent_id === null) {
+            $category->load(['children' => fn ($query) => $query->withCount('products')->orderBy('sort')->orderBy('id')]);
+            $this->addChildrenCount($category);
+        }
+
+        return $category;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validated AdminCategoryInput
+     */
+    public function create(array $data): Category
+    {
+        $this->assertParentAllowed(null, $data['parent_id'] ?? null);
+
+        $category = new Category($data);
+        $category->slug = $data['slug'] ?? Slug::unique('categories', [$data['name_en'] ?? null, $data['name_ar']], 'category');
+        $category->sort = (int) Category::query()->where('parent_id', $category->parent_id)->max('sort') + 1;
+        $category->save();
+
+        // TODO(T28): audit. TODO(T29): invalidate the store cache tags category:{id} and home.
+
+        return $this->present($category);
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validated AdminCategoryInput (any subset)
+     */
+    public function update(Category $category, array $data): Category
+    {
+        if (array_key_exists('parent_id', $data) && $data['parent_id'] !== $category->parent_id) {
+            $this->assertParentAllowed($category, $data['parent_id']);
+        }
+
+        DB::transaction(function () use ($category, $data): void {
+            $category->fill($data);
+
+            if (array_key_exists('slug', $data) && $data['slug'] === null) {
+                $category->slug = Slug::unique('categories', [$category->name_en, $category->name_ar], 'category', $category->id);
+            }
+
+            $category->save();
+
+            if ($category->wasChanged(self::WHOLESALE_FIELDS)) {
+                RecomputeCategoryProducts::dispatch($category->id)->afterCommit();
+            }
+        });
+
+        // TODO(T28): audit. TODO(T29): invalidate the store cache tags category:{id} and home.
+
+        return $this->present($category);
+    }
+
+    /**
+     * Only an empty category (no products, no subcategories) can be deleted; hide it instead.
+     */
+    public function delete(Category $category): void
+    {
+        if ($category->products()->exists() || $category->children()->exists()) {
+            throw ApiException::make('IN_USE', 409);
+        }
+
+        $category->delete();
+    }
+
+    /**
+     * Orders the categories of one level: the main categories, or the subcategories of one parent.
+     *
+     * @param  list<int>  $ids
+     */
+    public function sort(array $ids): void
+    {
+        $parentId = Category::query()->whereKey($ids[0] ?? 0)->value('parent_id');
+
+        $this->sorter->apply(Category::query()->where('parent_id', $parentId), $ids);
+    }
+
+    private function assertParentAllowed(?Category $category, ?int $parentId): void
+    {
+        if ($parentId === null) {
+            return;
+        }
+
+        $parent = Category::query()->findOrFail($parentId);
+
+        $error = match (true) {
+            $category !== null && $parent->id === $category->id,
+            $parent->parent_id !== null => 'catalog.max_depth',
+            $category !== null && $category->children()->exists() => 'catalog.parent_has_children',
+            $parent->products()->exists() => 'catalog.parent_has_products',
+            default => null,
+        };
+
+        if ($error !== null) {
+            throw ValidationException::withMessages(['parent_id' => __($error)]);
+        }
+    }
+
+    private function addChildrenCount(Category $category): void
+    {
+        $category->products_count = (int) $category->products_count + (int) $category->children->sum('products_count');
+    }
+}

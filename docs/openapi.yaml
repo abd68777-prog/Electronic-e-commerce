@@ -339,6 +339,23 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T19:
+    title: 'إنشاء الطلب POST /orders (CheckoutService::placeOrder)'
+    date: '2026-12-07'
+    notes:
+      - فرادة idempotency_key صارت لكل مستخدم unique(user_id, idempotency_key) بـ migration (كانت فريدة على الجدول كله، فمستخدم آخر بالمفتاح نفسه يأخذ 500).
+      - order_items.product_slug عمود جديد (نسخة ثابتة كما في OrderItem بالعقد). line_discount في وصف المهمة ليس في العقد ولا في الجدول، فلا يُضاف - الخصم على مستوى الطلب، وcoupon_eligible يُحفظ لكل سطر.
+      - الإيصال JPG أو PNG أو WebP حتى 5 ميغابايت كما في العقد (الوصف يذكر PDF أيضاً). يُخزن على القرص الخاص receipts/{user_id}/{uuid}، ويُحذف إن فشل أي شيء بعده.
+      - التحقق من الحقول (FormRequest) يسبق فحص التكرار، فالمفتاح المكرر يرجع 200 بالطلب نفسه حين تكون الحقول صحيحة (المحاولة المكررة ترسل الحقول نفسها). بعدها لا يُفحص شيء آخر، ولا حتى quote_hash.
+      - الترتيب بعد التكرار - RECEIPT_REQUIRED، ثم فحوص الـ quote نفسها (TRADER_PENDING، السلة الفارغة، المحافظة، طريقة الدفع، ITEM_UNAVAILABLE) بالدالة نفسها، ثم مقارنة quote_hash. عند عدم المطابقة تُحفظ الأسعار المعروضة و409 PRICE_CHANGED مع details.quote. داخل المعاملة تُقفل التركيبات lockForUpdate ويُعاد الفحص والـ hash، ثم يُحجز الكوبون بـ CouponService::reserve.
+      - البريد (T27) والتنبيه (T26) لم يُنفّذا بعد - يُطلق حدث OrderPlaced بـ ShouldDispatchAfterCommit من داخل المعاملة، فلا يخرج إن فشلت. المهمتان تضيفان المستمعين.
+      - الإحداثيات ضمن حدود سوريا التقريبية (lat من 32 إلى 37.5، lng من 35.5 إلى 42.5) كما في الوصف.
+      - الطلب ينسخ أسماء المحافظة والمنطقة بالعربية. district_other=true حين المنطقة نص حر، والنص في district_name. customer_email من حساب المستخدم.
+      - save_address مع حقول العنوان فقط (لا مع address_id)، عبر AddressService::create، والاسم address_label أو اسم المحافظة.
+      - OrderResource للمتجر جاهز لـ T20 - can_cancel في PENDING_RECEIPT_REVIEW وRECEIPT_REJECTED وPENDING_CONFIRMATION، وcan_upload_receipt في RECEIPT_REJECTED. الصورة من image_path (path_base للصورة لحظة الطلب).
+      - Variant::optionLabel() وdisplayImage() صارتا على الموديل، ويستعملهما CartResource ونسخة أسطر الطلب.
+      - رقم الطلب SL-(10000 + id). الاختبارات تتحقق من الصيغة لا من SL-10001 حرفياً، لأن العدّاد في MySQL لا يعود مع rollback الاختبارات.
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:
@@ -1248,6 +1265,10 @@ paths:
         `TRADER_PENDING`، `ITEM_UNAVAILABLE` (مع `details.lines`)، `PRICE_CHANGED`، `COUPON_INVALID`،
         `GOVERNORATE_DISABLED`، `PAYMENT_METHOD_DISABLED`، `RECEIPT_REQUIRED`.
 
+        `PRICE_CHANGED` هنا (الـ quote_hash لا يطابق) يحمل `details.quote` = العرض الجديد كاملاً بشكل `Quote`،
+        فتعرضه الواجهة وتعيد الإرسال بـ `details.quote.quote_hash` بعد التأكيد (T19).
+        الحد 10 طلبات في الدقيقة لكل مستخدم، وبعده 429 `TOO_MANY_REQUESTS`.
+
         `idempotency_key` تولّده الواجهة مرة لكل فتح لصفحة الملخص. إن تكرر للمستخدم نفسه يُرجع الطلب
         نفسه بحالة 200 بدل 201.
 
@@ -1285,6 +1306,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
   /orders/{number}:
     get:
@@ -4373,20 +4395,20 @@ components:
         quote_hash: {type: string}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
         coupon_code: {type: string, maxLength: 40}
-        customer_name: {type: string, maxLength: 120}
-        customer_phone: {type: string, maxLength: 20}
-        address_id: {type: integer, description: عنوان محفوظ، أو تُرسل حقول العنوان التالية}
+        customer_name: {type: string, minLength: 2, maxLength: 120}
+        customer_phone: {type: string, maxLength: 20, description: 'محلي سوري أو دولي، يُخزن بصيغة +963…'}
+        address_id: {type: integer, description: عنوان محفوظ للمستخدم نفسه (وإلا 422)، أو تُرسل حقول العنوان التالية}
         governorate_id: {type: integer}
         district_id: {type: integer}
-        district_other: {type: string, maxLength: 120}
-        address_line: {type: string, maxLength: 255}
-        lat: {type: number, format: double}
-        lng: {type: number, format: double}
+        district_other: {type: string, minLength: 2, maxLength: 120}
+        address_line: {type: string, minLength: 5, maxLength: 255}
+        lat: {type: number, format: double, minimum: 32, maximum: 37.5, description: حدود سوريا التقريبية}
+        lng: {type: number, format: double, minimum: 35.5, maximum: 42.5, description: حدود سوريا التقريبية}
         save_address: {type: boolean, default: false}
-        address_label: {type: string, maxLength: 60}
+        address_label: {type: string, maxLength: 60, description: 'مع save_address، وبدونه يُسمّى العنوان باسم المحافظة'}
         preferred_place: {type: string, maxLength: 255}
         notes: {type: string, maxLength: 2000}
-        receipt: {type: string, format: binary, description: إلزامي لشام كاش}
+        receipt: {type: string, format: binary, description: 'إلزامي لشام كاش (وإلا 422 RECEIPT_REQUIRED). JPG أو PNG أو WebP، حتى 5 ميغابايت'}
 
     # ───────────── الطلبات (المتجر) ─────────────
     OrderSummary:

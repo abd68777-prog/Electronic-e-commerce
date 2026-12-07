@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Store\CartController;
 use App\Http\Controllers\Api\V1\Store\CatalogController;
 use App\Http\Controllers\Api\V1\Store\CheckoutController;
 use App\Http\Controllers\Api\V1\Store\ContentController;
+use App\Http\Controllers\Api\V1\Store\OrderController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
@@ -95,6 +96,11 @@ Route::controller(CartController::class)->prefix('cart')->name('store.cart.')->g
 Route::middleware('store.auth')->controller(CheckoutController::class)->prefix('checkout')->name('store.checkout.')->group(function () {
     Route::get('payment-info', 'paymentInfo')->name('payment-info');
     Route::post('quote', 'quote')->middleware('throttle:checkout-quote')->name('quote');
+});
+
+// Orders: placing one is limited to 10 a minute per user.
+Route::middleware('store.auth')->controller(OrderController::class)->prefix('orders')->name('store.orders.')->group(function () {
+    Route::post('/', 'store')->middleware('throttle:place-order')->name('store');
 });
 
 // Private files (receipts, trader documents) behind a five-minute signed link.

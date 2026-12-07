@@ -58,4 +58,37 @@ class Variant extends Model
     {
         return $this->belongsToMany(OptionValue::class, 'variant_values');
     }
+
+    /**
+     * The value names in the order of their option type on the product, e.g. «أسود / 128GB», or
+     * null without options. In English, a value without an English name keeps its Arabic one.
+     * Needs values and product.optionTypes loaded.
+     */
+    public function optionLabel(string $locale): ?string
+    {
+        if ($this->values->isEmpty()) {
+            return null;
+        }
+
+        $positions = $this->product->optionTypes->mapWithKeys(fn (OptionType $type) => [$type->id => (int) $type->pivot->position])->all();
+
+        return $this->values
+            ->sortBy(fn (OptionValue $value) => [$positions[$value->option_type_id] ?? PHP_INT_MAX, $value->option_type_id])
+            ->map(fn (OptionValue $value) => $locale === 'en' && filled($value->name_en) ? $value->name_en : $value->name_ar)
+            ->implode(' / ');
+    }
+
+    /**
+     * The image of the variant's colour, else the first general image, else the first one.
+     * Needs values and product.images loaded.
+     */
+    public function displayImage(): ?ProductImage
+    {
+        $images = $this->product->images;
+        $valueIds = $this->values->modelKeys();
+
+        return $images->first(fn (ProductImage $image) => in_array($image->option_value_id, $valueIds, true))
+            ?? $images->firstWhere('option_value_id', null)
+            ?? $images->first();
+    }
 }

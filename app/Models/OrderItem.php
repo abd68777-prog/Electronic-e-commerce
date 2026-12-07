@@ -23,6 +23,7 @@ class OrderItem extends Model
         'product_id',
         'product_name_ar',
         'product_name_en',
+        'product_slug',
         'variant_label_ar',
         'variant_label_en',
         'image_path',

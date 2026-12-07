@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\FileController;
 use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
+use App\Http\Controllers\Api\V1\Store\CatalogController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
 
@@ -17,6 +18,19 @@ use Illuminate\Support\Facades\Route;
 
 // Temporary health check for T01; remove once real store routes exist.
 Route::get('__ping', fn () => response()->json(['data' => ['pong' => true]]))->name('ping');
+
+// Public catalog. A store token is optional: an approved trader sees wholesale prices.
+Route::middleware('store.optional')->controller(CatalogController::class)->group(function () {
+    Route::get('home', 'home')->name('store.home');
+    Route::get('categories', 'categories')->name('store.categories.index');
+    Route::get('categories/{slug}', 'category')->name('store.categories.show');
+    Route::get('categories/{slug}/products', 'categoryProducts')->name('store.categories.products');
+    Route::get('categories/{slug}/facets', 'categoryFacets')->name('store.categories.facets');
+    Route::get('brands/{slug}', 'brand')->name('store.brands.show');
+    Route::get('brands/{slug}/products', 'brandProducts')->name('store.brands.products');
+    Route::get('brands/{slug}/facets', 'brandFacets')->name('store.brands.facets');
+    Route::get('products/{slug}', 'product')->name('store.products.show');
+});
 
 Route::prefix('auth')->name('store.auth.')->controller(AuthController::class)->group(function () {
     Route::post('register', 'register')->middleware('throttle:store-auth')->name('register');

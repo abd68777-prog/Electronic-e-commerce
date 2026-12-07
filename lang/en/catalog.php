@@ -12,4 +12,5 @@ return [
     'wholesale_not_above_retail' => 'The wholesale price cannot be above the retail price.',
     'value_not_in_type' => 'Each value must belong to the option type sent with it.',
     'value_hidden' => 'This value is hidden and cannot be added to new variants.',
+    'default_variant' => 'Default',
 ];

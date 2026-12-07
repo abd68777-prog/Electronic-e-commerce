@@ -89,7 +89,17 @@ class PricingService
      */
     public function priceForViewer(Variant $variant, ?User $user): array
     {
-        if ($this->isApprovedTrader($user)) {
+        return $this->priceForVariant($variant, $this->isApprovedTrader($user));
+    }
+
+    /**
+     * priceForViewer() when the caller already knows whether the viewer is an approved trader.
+     *
+     * @return array{price: ?string, price_type: string, compare_at_price?: string, discount_pct?: int, wholesale_min_qty?: int}
+     */
+    public function priceForVariant(Variant $variant, bool $approvedTrader): array
+    {
+        if ($approvedTrader) {
             $wholesale = $this->wholesaleFor($variant);
 
             return [
@@ -99,19 +109,37 @@ class PricingService
             ];
         }
 
-        $view = [
-            'price' => $variant->retail_price,
-            'price_type' => PriceType::Retail->value,
-        ];
+        return $this->retailView($variant->retail_price, $variant->compare_at_price);
+    }
 
-        $compareAt = $variant->compare_at_price;
+    /**
+     * The card price of a product, read from its precomputed display_* columns (no pricing per
+     * request): the display wholesale price for an approved trader when there is one, else retail.
+     *
+     * @return array{price: ?string, price_type: string, compare_at_price?: string, discount_pct?: int}
+     */
+    public function displayPriceFor(Product $product, bool $approvedTrader): array
+    {
+        if ($approvedTrader) {
+            $wholesale = $product->display_wholesale_price;
 
-        if ($compareAt !== null && $variant->retail_price !== null && bccomp($compareAt, $variant->retail_price, 2) > 0) {
-            $view['compare_at_price'] = $compareAt;
-            $view['discount_pct'] = $this->discountPct($compareAt, $variant->retail_price);
+            return [
+                'price' => $wholesale ?? $product->display_retail_price,
+                'price_type' => ($wholesale !== null ? PriceType::Wholesale : PriceType::Retail)->value,
+            ];
         }
 
-        return $view;
+        return $this->retailView($product->display_retail_price, $product->display_compare_at_price);
+    }
+
+    /**
+     * The SQL expression of the card price a viewer sees, for price filters, facets and sorting.
+     */
+    public function displayPriceColumn(bool $approvedTrader): string
+    {
+        return $approvedTrader
+            ? 'COALESCE(products.display_wholesale_price, products.display_retail_price)'
+            : 'products.display_retail_price';
     }
 
     /**
@@ -211,6 +239,21 @@ class PricingService
     private function categoryValue(Category $category, string $attribute): mixed
     {
         return $category->{$attribute} ?? $category->parent?->{$attribute};
+    }
+
+    /**
+     * @return array{price: ?string, price_type: string, compare_at_price?: string, discount_pct?: int}
+     */
+    private function retailView(?string $price, ?string $compareAt): array
+    {
+        $view = ['price' => $price, 'price_type' => PriceType::Retail->value];
+
+        if ($compareAt !== null && $price !== null && bccomp($compareAt, $price, 2) > 0) {
+            $view['compare_at_price'] = $compareAt;
+            $view['discount_pct'] = $this->discountPct($compareAt, $price);
+        }
+
+        return $view;
     }
 
     private function discountPct(string $compareAt, string $price): int

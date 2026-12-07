@@ -24,4 +24,17 @@ trait LocalizedName
     {
         return $this->localized($this->resource->{$field.'_ar'} ?? null, $this->resource->{$field.'_en'} ?? null);
     }
+
+    /**
+     * The contract's Seo object from seo_title_* and seo_desc_*.
+     *
+     * @return array{title: ?string, description: ?string}
+     */
+    protected function seo(): array
+    {
+        return [
+            'title' => $this->localizedField('seo_title'),
+            'description' => $this->localizedField('seo_desc'),
+        ];
+    }
 }

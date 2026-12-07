@@ -1,0 +1,26 @@
+<?php
+
+namespace App\Http\Resources\Store;
+
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * Home. Wraps the array of CatalogPageService::home().
+ */
+class HomeResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'banners' => BannerResource::collection($this->resource['banners'])->resolve($request),
+            'categories' => CategorySummaryResource::collection($this->resource['categories'])->resolve($request),
+            'brands' => BrandSummaryResource::collection($this->resource['brands'])->resolve($request),
+            'featured' => ProductCardResource::collection($this->resource['featured'])->resolve($request),
+            'latest' => ProductCardResource::collection($this->resource['latest'])->resolve($request),
+        ];
+    }
+}

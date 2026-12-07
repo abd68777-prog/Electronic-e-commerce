@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * Rebuilds the search text (with the other derived columns) of the products whose variants use
+ * Rebuilds the search text of the products whose variants use
  * an option value, after the value was renamed.
  */
 class RecomputeOptionValueProducts implements ShouldQueue
@@ -20,12 +20,6 @@ class RecomputeOptionValueProducts implements ShouldQueue
 
     public function handle(ProductDisplayService $display): void
     {
-        Product::query()
-            ->whereHas('variants.values', fn (Builder $values) => $values->whereKey($this->optionValueId))
-            ->chunkById(200, function ($products) use ($display): void {
-                foreach ($products as $product) {
-                    $display->recompute($product);
-                }
-            });
+        $display->refreshSearchText(Product::query()->whereHas('variants.values', fn (Builder $values) => $values->whereKey($this->optionValueId)));
     }
 }

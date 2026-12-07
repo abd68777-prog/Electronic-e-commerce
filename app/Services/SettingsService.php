@@ -23,10 +23,17 @@ class SettingsService
 
     public const SHAMCASH = 'payments.shamcash';
 
+    /**
+     * Settings already read in this request or job (the service is scoped: see AppServiceProvider).
+     *
+     * @var array<string, array{value?: mixed}>
+     */
+    private array $read = [];
+
     public function get(string $key, mixed $default = null): mixed
     {
         // Wrapped in an array so a missing key is cached too (the cache never stores null).
-        $stored = Cache::rememberForever(self::cacheKey($key), function () use ($key): array {
+        $stored = $this->read[$key] ??= Cache::rememberForever(self::cacheKey($key), function () use ($key): array {
             $setting = Setting::query()->find($key);
 
             return $setting === null ? [] : ['value' => $setting->value];
@@ -39,6 +46,7 @@ class SettingsService
     {
         Setting::query()->updateOrCreate(['key' => $key], ['value' => $value]);
         Cache::forget(self::cacheKey($key));
+        unset($this->read[$key]);
 
         // TODO(T29): revalidate the store cache with the `settings` tag.
     }

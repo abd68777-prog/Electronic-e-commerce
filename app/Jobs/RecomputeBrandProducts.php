@@ -8,7 +8,7 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
 /**
- * Rebuilds the search text (with the other derived columns) of a brand's products after the
+ * Rebuilds the search text of a brand's products after the
  * brand was renamed.
  */
 class RecomputeBrandProducts implements ShouldQueue
@@ -19,10 +19,6 @@ class RecomputeBrandProducts implements ShouldQueue
 
     public function handle(ProductDisplayService $display): void
     {
-        Product::query()->where('brand_id', $this->brandId)->chunkById(200, function ($products) use ($display): void {
-            foreach ($products as $product) {
-                $display->recompute($product);
-            }
-        });
+        $display->refreshSearchText(Product::query()->where('brand_id', $this->brandId));
     }
 }

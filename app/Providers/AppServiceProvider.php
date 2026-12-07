@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Auth\Abilities;
 use App\Models\User;
+use App\Services\SettingsService;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
@@ -18,7 +19,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One instance per request or queued job, so a setting is read from the cache once.
+        $this->app->scoped(SettingsService::class);
     }
 
     /**

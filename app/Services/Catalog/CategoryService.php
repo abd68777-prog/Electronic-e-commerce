@@ -90,7 +90,7 @@ class CategoryService
 
             // The wholesale fields change prices; the names are part of the products' search text.
             if ($category->wasChanged([...self::WHOLESALE_FIELDS, 'name_ar', 'name_en'])) {
-                RecomputeCategoryProducts::dispatch($category->id)->afterCommit();
+                RecomputeCategoryProducts::dispatch($category->id, $category->wasChanged(self::WHOLESALE_FIELDS))->afterCommit();
             }
         });
 

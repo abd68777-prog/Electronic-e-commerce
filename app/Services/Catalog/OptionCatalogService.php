@@ -112,7 +112,7 @@ class OptionCatalogService
 
         // Value names are part of the search text of the products that use them.
         if ($value->wasChanged(['name_ar', 'name_en'])) {
-            RecomputeOptionValueProducts::dispatch($value->id);
+            RecomputeOptionValueProducts::dispatch($value->id)->afterCommit();
         }
 
         return $this->presentValue($value);

@@ -119,6 +119,18 @@ describe('requests', function () {
         $this->getJson('/api/v1/search/suggest?q=كابل')->assertOk()->assertJsonCount(8, 'data');
     });
 
+    it('answers from the cache in the same order, without a product hidden since', function () {
+        $first = searchable(['name_ar' => 'كابل شحن', 'name_en' => null]);
+        $second = searchable(['name_ar' => 'كابل بيانات', 'name_en' => null]);
+
+        $fresh = $this->getJson('/api/v1/search/suggest?q=كابل')->assertOk()->json('data.*.id');
+        $cached = $this->getJson('/api/v1/search/suggest?q=كابل')->assertOk()->json('data.*.id');
+        expect($cached)->toBe($fresh)->and($fresh)->toHaveCount(2);
+
+        $first->update(['is_visible' => false]);
+        $this->getJson('/api/v1/search/suggest?q=كابل')->assertOk()->assertJsonPath('data.*.id', [$second->id]);
+    });
+
     it('limits search to 60 requests a minute', function () {
         foreach (range(1, 60) as $i) {
             $this->getJson('/api/v1/search?q=xx')->assertOk();

@@ -70,9 +70,17 @@ class SearchService
             return $load();
         }
 
-        $key = 'search-suggest:'.app()->getLocale().':'.md5(SearchNormalizer::normalize($query));
+        // The cache keeps only the ids in order: it does not unserialize objects (cache.serializable_classes).
+        $key = 'search-suggest-ids:'.app()->getLocale().':'.md5(SearchNormalizer::normalize($query));
+        $ids = Cache::remember($key, self::SUGGEST_CACHE_SECONDS, fn (): array => $load()->modelKeys());
 
-        return Cache::remember($key, self::SUGGEST_CACHE_SECONDS, $load);
+        if ($ids === []) {
+            return new Collection;
+        }
+
+        $products = $this->listing->withCardRelations(Product::query()->visibleInStore()->whereKey($ids))->get()->keyBy('id');
+
+        return new Collection(array_values(array_filter(array_map(fn (int $id) => $products->get($id), $ids))));
     }
 
     /**

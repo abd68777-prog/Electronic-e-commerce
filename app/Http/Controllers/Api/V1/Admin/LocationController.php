@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\Locations\DistrictRequest;
 use App\Http\Requests\Admin\Locations\GovernorateRequest;
 use App\Http\Resources\Admin\AdminDistrictResource;
 use App\Http\Resources\Admin\AdminGovernorateResource;
+use App\Http\Resources\Admin\CustomDistrictResource;
 use App\Services\LocationAdminService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -65,8 +66,8 @@ class LocationController extends Controller
     /**
      * CustomDistrict rows, unpaginated.
      */
-    public function customDistricts(DistrictIndexRequest $request): JsonResponse
+    public function customDistricts(DistrictIndexRequest $request): AnonymousResourceCollection
     {
-        return response()->json(['data' => $this->locations->customDistricts($request->governorateId())]);
+        return CustomDistrictResource::collection($this->locations->customDistricts($request->governorateId()));
     }
 }

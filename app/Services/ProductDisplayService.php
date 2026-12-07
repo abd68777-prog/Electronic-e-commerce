@@ -3,11 +3,12 @@
 namespace App\Services;
 
 use App\Enums\VariantStatus;
-use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\Variant;
 use App\Support\SearchNormalizer;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Collection as SupportCollection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -58,28 +59,72 @@ class ProductDisplayService
     /**
      * The normalized text the store searches: both names, the model number, the brand's and the
      * category's (and its parent's) names, and the names of the values its active variants use.
-     * Rebuilt by recompute(), and for every affected product when a brand, category or option
-     * value is renamed (RecomputeBrandProducts, RecomputeCategoryProducts, RecomputeOptionValueProducts).
+     * Rebuilt by recompute(), and by refreshSearchText() for every affected product when a brand,
+     * category or option value is renamed (RecomputeBrandProducts, RecomputeCategoryProducts,
+     * RecomputeOptionValueProducts).
      */
     public function searchText(Product $product): string
     {
         $product->load(['brand', 'category.parent']);
 
-        $values = OptionValue::query()
-            ->whereIn('id', DB::table('variant_values')
-                ->join('variants', 'variants.id', '=', 'variant_values.variant_id')
-                ->where('variants.product_id', $product->id)
-                ->where('variants.status', VariantStatus::Active->value)
-                ->select('variant_values.option_value_id'))
-            ->orderBy('id')
-            ->get(['name_ar', 'name_en']);
+        return $this->composeSearchText($product, $this->activeValueNames([$product->id])->get($product->id, collect()));
+    }
 
+    /**
+     * Rebuilds only the search text of many products, 200 at a time with a fixed number of queries
+     * per chunk: a rename changes nothing else.
+     *
+     * @param  Builder<Product>  $products
+     */
+    public function refreshSearchText(Builder $products): void
+    {
+        $products->with(['brand', 'category.parent'])->chunkById(200, function (Collection $chunk): void {
+            $values = $this->activeValueNames($chunk->modelKeys());
+            $cases = [];
+            $bindings = [];
+
+            foreach ($chunk as $product) {
+                $cases[] = 'WHEN ? THEN ?';
+                array_push($bindings, $product->id, $this->composeSearchText($product, $values->get($product->id, collect())));
+            }
+
+            DB::update(
+                'UPDATE products SET search_text = CASE id '.implode(' ', $cases).' END, updated_at = ? WHERE id IN ('.implode(',', array_fill(0, $chunk->count(), '?')).')',
+                [...$bindings, now(), ...$chunk->modelKeys()],
+            );
+        });
+    }
+
+    /**
+     * The names of the option values the products' active variants use, per product id, in value order.
+     *
+     * @param  list<int>  $productIds
+     * @return SupportCollection<int, SupportCollection<int, object{name_ar: string, name_en: ?string}>>
+     */
+    private function activeValueNames(array $productIds): SupportCollection
+    {
+        return DB::table('variant_values')
+            ->join('variants', 'variants.id', '=', 'variant_values.variant_id')
+            ->join('option_values', 'option_values.id', '=', 'variant_values.option_value_id')
+            ->whereIn('variants.product_id', $productIds)
+            ->where('variants.status', VariantStatus::Active->value)
+            ->distinct()
+            ->orderBy('option_values.id')
+            ->get(['variants.product_id', 'option_values.id', 'option_values.name_ar', 'option_values.name_en'])
+            ->groupBy('product_id');
+    }
+
+    /**
+     * @param  SupportCollection<int, object{name_ar: string, name_en: ?string}>  $values
+     */
+    private function composeSearchText(Product $product, SupportCollection $values): string
+    {
         $parts = [
             $product->name_ar, $product->name_en, $product->model_number,
             $product->brand?->name_ar, $product->brand?->name_en,
             $product->category?->name_ar, $product->category?->name_en,
             $product->category?->parent?->name_ar, $product->category?->parent?->name_en,
-            ...$values->flatMap(fn (OptionValue $value) => [$value->name_ar, $value->name_en])->all(),
+            ...$values->flatMap(fn (object $value) => [$value->name_ar, $value->name_en])->all(),
         ];
 
         $words = explode(' ', SearchNormalizer::normalize(implode(' ', array_filter($parts, fn ($part) => filled($part)))));

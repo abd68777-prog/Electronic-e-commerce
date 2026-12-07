@@ -58,7 +58,7 @@ class BrandService
 
         // The brand's names are part of its products' search text.
         if ($brand->wasChanged(['name_ar', 'name_en'])) {
-            RecomputeBrandProducts::dispatch($brand->id);
+            RecomputeBrandProducts::dispatch($brand->id)->afterCommit();
         }
 
         // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.

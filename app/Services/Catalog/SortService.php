@@ -28,10 +28,12 @@ class SortService
             throw ValidationException::withMessages(['ids' => __('catalog.sort_ids_mismatch')]);
         }
 
-        DB::transaction(function () use ($group, $ids): void {
-            foreach (array_values($ids) as $position => $id) {
-                (clone $group)->whereKey($id)->update(['sort' => $position]);
-            }
-        });
+        // One statement for the whole group. The ids are integers that matched the group.
+        $ids = array_map('intval', array_values($ids));
+        $cases = implode(' ', array_map(fn (int $id, int $position) => "WHEN {$id} THEN {$position}", $ids, array_keys($ids)));
+
+        (clone $group)->whereKey($ids)->update([
+            'sort' => DB::raw('CASE '.$group->getModel()->getQualifiedKeyName().' '.$cases.' END'),
+        ]);
     }
 }

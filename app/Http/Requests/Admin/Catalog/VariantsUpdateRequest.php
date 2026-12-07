@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin\Catalog;
 
 use App\Auth\Abilities;
+use App\Services\Catalog\VariantService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -38,6 +39,7 @@ class VariantsUpdateRequest extends FormRequest
             'variants.*.compare_at_price' => self::MONEY,
             'variants.*.is_available' => ['sometimes', 'boolean'],
             'variants.*.sort' => ['sometimes', 'integer', 'min:0'],
+            'variants.*.barcode' => ['sometimes', 'nullable', 'string', 'regex:'.VariantService::BARCODE_PATTERN, 'distinct'],
         ];
     }
 }

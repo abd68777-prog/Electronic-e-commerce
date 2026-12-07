@@ -213,3 +213,16 @@ it('requires products.manage', function () {
         ->getJson(route('admin.products.index'))
         ->assertForbidden();
 });
+
+it('drops the barcodes in a duplicated product', function () {
+    adminAs('owner');
+    $source = Product::factory()->published()->create();
+    $source->variants()->first()->update(['barcode' => '6281234567890']);
+
+    $response = $this->postJson(route('admin.products.duplicate', $source))
+        ->assertCreated()
+        ->assertJsonPath('data.variants.0.barcode', null);
+
+    expect($source->variants()->value('barcode'))->toBe('6281234567890')
+        ->and(Variant::where('product_id', $response->json('data.id'))->value('barcode'))->toBeNull();
+});

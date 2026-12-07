@@ -60,10 +60,20 @@ class ProductService
             ->when($filters['pending_pricing'] ?? false, fn ($query) => $query->whereHas('activeVariants', fn ($variant) => $variant->whereNull('retail_price')))
             ->when($filters['incomplete'] ?? false, fn ($query) => $query->where('is_publishable', false))
             ->when(filled($filters['q'] ?? null), function ($query) use ($filters): void {
-                // Every word of the normalized query (including a model number's joined form) must appear.
-                foreach (explode(' ', SearchNormalizer::normalize($filters['q'])) as $word) {
-                    $query->where('search_text', 'like', '%'.$word.'%');
-                }
+                $query->where(function ($match) use ($filters): void {
+                    // Every word of the normalized query (including a model number's joined form) must appear.
+                    $match->where(function ($text) use ($filters): void {
+                        foreach (explode(' ', SearchNormalizer::normalize($filters['q'])) as $word) {
+                            $text->where('search_text', 'like', '%'.$word.'%');
+                        }
+                    });
+
+                    // A scanned barcode finds its product, archived variants included.
+                    $code = trim($filters['q']);
+                    if (preg_match(VariantService::BARCODE_PATTERN, $code) === 1) {
+                        $match->orWhereHas('variants', fn ($variant) => $variant->where('barcode', $code));
+                    }
+                });
             })
             ->latest('id');
     }
@@ -158,8 +168,8 @@ class ProductService
     }
 
     /**
-     * Copies the product with every field, option type, variant (with prices) and processed image
-     * (the files too). The copy is hidden and named "… (نسخة)" / "… (copy)" with a "-copy" slug.
+     * Copies the product with every field, option type, variant (with prices, without barcodes)
+     * and processed image (the files too). The copy is hidden and named "… (نسخة)" / "… (copy)" with a "-copy" slug.
      */
     public function duplicate(Product $source): Product
     {
@@ -183,7 +193,8 @@ class ProductService
                 }
 
                 foreach ($source->variants as $variant) {
-                    $newVariant = $variant->replicate();
+                    // Barcodes are unique, so the copy's variants have none (T18R decision 9).
+                    $newVariant = $variant->replicate(['barcode']);
                     $newVariant->product_id = $copy->id;
                     $newVariant->save();
                     $newVariant->values()->attach($variant->values->modelKeys());

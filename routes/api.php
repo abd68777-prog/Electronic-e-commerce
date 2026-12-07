@@ -44,6 +44,9 @@ Route::middleware('store.optional')->controller(SearchController::class)->prefix
     Route::get('suggest', 'suggest')->middleware('throttle:store-suggest')->name('suggest');
 });
 
+// Barcode scan: 30 lookups a minute per IP.
+Route::get('barcode/{code}', [SearchController::class, 'barcode'])->middleware('throttle:barcode-lookup')->name('store.barcode');
+
 // Public content: static pages, store settings and the sitemap.
 Route::controller(ContentController::class)->name('store.')->group(function () {
     Route::get('pages/{key}', 'page')->name('pages.show');

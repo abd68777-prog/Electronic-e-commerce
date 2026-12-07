@@ -10,6 +10,7 @@ return [
     'variant_not_active' => 'This variant is not an active variant of the product.',
     'compare_at_above_retail' => 'The compare-at price must be greater than the retail price.',
     'wholesale_not_above_retail' => 'The wholesale price cannot be above the retail price.',
+    'barcode_taken' => 'This barcode is already used by another variant.',
     'value_not_in_type' => 'Each value must belong to the option type sent with it.',
     'value_hidden' => 'This value is hidden and cannot be added to new variants.',
     'default_variant' => 'Default',

@@ -233,3 +233,104 @@ it('toggles the availability of a variant and the product', function () {
 
     expect($this->product->fresh()->is_available)->toBeFalse();
 });
+
+describe('barcodes', function () {
+    /**
+     * @param  list<array<string, mixed>>  $variants
+     */
+    function putVariants(Product $product, array $variants): TestResponse
+    {
+        return test()->putJson(route('admin.products.variants', $product), ['variants' => $variants]);
+    }
+
+    it('saves a barcode, shows it and clears it, also for staff', function () {
+        asAdmin('staff');
+        $variant = $this->product->variants()->first();
+        $variant->update(['retail_price' => '100.00', 'wholesale_price' => null]);
+
+        putVariants($this->product, [['id' => $variant->id, 'barcode' => '6281234567890']])
+            ->assertOk()
+            ->assertJsonPath('data.variants.0.barcode', '6281234567890');
+
+        putVariants($this->product, [['id' => $variant->id, 'barcode' => null]])
+            ->assertOk()
+            ->assertJsonPath('data.variants.0.barcode', null);
+    });
+
+    it('accepts 8 to 14 digits only', function (string $barcode) {
+        asAdmin('owner');
+
+        putVariants($this->product, [['id' => $this->product->variants()->value('id'), 'barcode' => $barcode]])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('variants.0.barcode', 'details');
+    })->with(['seven digits' => '1234567', 'fifteen digits' => '123456789012345', 'a letter' => '12345678A']);
+
+    it('refuses a barcode used by another product, active or archived', function (VariantStatus $status) {
+        asAdmin('owner');
+        Variant::factory()->for(Product::factory())->create(['barcode' => '12345678', 'status' => $status]);
+
+        putVariants($this->product, [['id' => $this->product->variants()->value('id'), 'barcode' => '12345678']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('variants.0.barcode', 'details');
+    })->with(['active' => VariantStatus::Active, 'archived' => VariantStatus::Archived]);
+
+    it('refuses a barcode used by another active variant of the same product', function () {
+        asAdmin('owner');
+        putOptions($this->product, [$this->color->id => [$this->black->id, $this->white->id]])->assertOk();
+        [$black, $white] = $this->product->variants()->where('status', VariantStatus::Active)->orderBy('sort')->get()->all();
+        $black->update(['barcode' => '12345678']);
+
+        putVariants($this->product, [['id' => $white->id, 'barcode' => '12345678']])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('variants.0.barcode', 'details');
+    });
+
+    it('refuses the same barcode twice in one request', function () {
+        asAdmin('owner');
+        putOptions($this->product, [$this->color->id => [$this->black->id, $this->white->id]])->assertOk();
+        $ids = $this->product->variants()->where('status', VariantStatus::Active)->pluck('id');
+
+        putVariants($this->product, [['id' => $ids[0], 'barcode' => '12345678'], ['id' => $ids[1], 'barcode' => '12345678']])
+            ->assertUnprocessable();
+    });
+
+    it('swaps the barcodes of two variants', function () {
+        asAdmin('owner');
+        putOptions($this->product, [$this->color->id => [$this->black->id, $this->white->id]])->assertOk();
+        [$black, $white] = $this->product->variants()->where('status', VariantStatus::Active)->orderBy('sort')->get()->all();
+        $black->update(['barcode' => '11111111']);
+        $white->update(['barcode' => '22222222']);
+
+        putVariants($this->product, [['id' => $black->id, 'barcode' => '22222222'], ['id' => $white->id, 'barcode' => '11111111']])->assertOk();
+
+        expect($black->fresh()->barcode)->toBe('22222222')->and($white->fresh()->barcode)->toBe('11111111');
+    });
+
+    it('keeps the barcode of an archived variant and moves it to a new variant of the same product', function () {
+        asAdmin('owner');
+        putOptions($this->product, [$this->color->id => [$this->black->id]])->assertOk();
+        $black = $this->product->variants()->where('status', VariantStatus::Active)->sole();
+        $black->update(['barcode' => '6281234567890']);
+
+        putOptions($this->product, [$this->capacity->id => [$this->gb128->id]])->assertOk();
+        expect($black->fresh())->status->toBe(VariantStatus::Archived)->barcode->toBe('6281234567890');
+
+        $new = $this->product->variants()->where('status', VariantStatus::Active)->sole();
+        putVariants($this->product, [['id' => $new->id, 'barcode' => '6281234567890']])
+            ->assertOk()
+            ->assertJsonPath('data.variants.0.barcode', '6281234567890');
+
+        expect($black->fresh()->barcode)->toBeNull();
+    });
+
+    it('finds the product by a barcode in the admin list, archived variants included', function () {
+        asAdmin('staff');
+        $this->product->variants()->first()->update(['barcode' => '6281234567890', 'status' => VariantStatus::Archived]);
+        Product::factory()->create();
+
+        $this->getJson(route('admin.products.index', ['q' => '6281234567890']))
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $this->product->id);
+    });
+});

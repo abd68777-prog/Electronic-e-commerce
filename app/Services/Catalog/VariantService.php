@@ -27,6 +27,9 @@ class VariantService
 
     private const PRICE_FIELDS = ['retail_price', 'wholesale_price', 'compare_at_price'];
 
+    /** A box barcode: 8 to 14 digits (EAN-8, UPC-A, EAN-13, GTIN-14), check digit not verified. */
+    public const BARCODE_PATTERN = '/^\d{8,14}$/';
+
     public function __construct(private readonly ProductDisplayService $display) {}
 
     /**
@@ -100,6 +103,10 @@ class VariantService
      * Saves the changed fields of several active variants of the product. Prices are checked on
      * the resulting values: compare_at above retail, wholesale not above retail.
      *
+     * A barcode is never used twice, archived variants included: one held by an active variant or
+     * by a variant of another product is VALIDATION_FAILED. One held by an archived variant of the
+     * same product moves to the new variant (T18R decision 8). Barcodes may be swapped in one request.
+     *
      * @param  list<array<string, mixed>>  $updates  Validated AdminVariantUpdate items
      */
     public function updateVariants(Product $product, array $updates): Product
@@ -129,14 +136,42 @@ class VariantService
             }
         }
 
+        $barcodeUpdates = array_filter($updates, fn (array $update) => array_key_exists('barcode', $update) && $update['barcode'] !== null);
+        $releasing = array_map(fn (array $update) => $update['id'], $updates);
+        $holders = Variant::query()
+            ->whereIn('barcode', array_column($barcodeUpdates, 'barcode'))
+            ->get(['id', 'product_id', 'barcode', 'status'])
+            ->keyBy('barcode');
+        $moving = [];
+
+        foreach ($barcodeUpdates as $index => $update) {
+            $holder = $holders->get($update['barcode']);
+
+            if ($holder === null || $holder->id === $update['id']) {
+                continue;
+            }
+
+            if ($holder->product_id === $product->id && $holder->status === VariantStatus::Archived) {
+                $moving[] = $holder->id;
+            } elseif (! in_array($holder->id, $releasing, true) || $holder->status === VariantStatus::Archived) {
+                $errors["variants.{$index}.barcode"] = __('catalog.barcode_taken');
+            } elseif (! $this->releasesBarcode($updates, $holder->id, $update['barcode'])) {
+                $errors["variants.{$index}.barcode"] = __('catalog.barcode_taken');
+            }
+        }
+
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
 
-        DB::transaction(function () use ($product, $variants, $updates): void {
+        DB::transaction(function () use ($product, $variants, $updates, $moving): void {
+            // Free the moved and the changed barcodes first, so a swap does not hit the unique index.
+            $changing = array_map(fn (array $update) => $update['id'], array_filter($updates, fn (array $update) => array_key_exists('barcode', $update)));
+            Variant::query()->whereKey([...$moving, ...$changing])->whereNotNull('barcode')->update(['barcode' => null]);
+
             foreach ($updates as $update) {
                 $variant = $variants->get($update['id']);
-                $variant->fill(array_intersect_key($update, array_flip([...self::PRICE_FIELDS, 'is_available', 'sort'])));
+                $variant->fill(array_intersect_key($update, array_flip([...self::PRICE_FIELDS, 'is_available', 'sort', 'barcode'])));
 
                 // TODO(T28): audit price.updated with before/after when a price field changed.
                 $variant->save();
@@ -148,6 +183,22 @@ class VariantService
         // TODO(T29): invalidate the store cache tags product:{id} and category:{category_id}.
 
         return $product;
+    }
+
+    /**
+     * Whether the request gives the variant holding $barcode another barcode (or none).
+     *
+     * @param  list<array<string, mixed>>  $updates
+     */
+    private function releasesBarcode(array $updates, int $variantId, string $barcode): bool
+    {
+        foreach ($updates as $update) {
+            if ($update['id'] === $variantId && array_key_exists('barcode', $update)) {
+                return $update['barcode'] !== $barcode;
+            }
+        }
+
+        return false;
     }
 
     public function setAvailability(Variant $variant, bool $available): Variant

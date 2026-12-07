@@ -339,6 +339,18 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T19B:
+    title: 'الباركود للتركيبات (ميزة v1.1)'
+    date: '2026-12-07'
+    notes:
+      - (قرار المستخدم) الصيغة 8 إلى 14 رقماً (EAN-8 وUPC-A وEAN-13 وGTIN-14) بلا فحص خانة التحقق. variants.barcode varchar(14) بفهرس فريد، وNULL لا يتعارض.
+      - الفرادة تشمل المؤرشف (ت 2.2 وم 6.5). الاستثناء قرار T18R 8 - باركود تركيبة مؤرشفة من المنتج نفسه ينتقل إلى التركيبة النشطة ويُزال من المؤرشفة. التبديل بين تركيبتين نشطتين في طلب واحد مسموح (تُفرَّغ القيم القديمة أولاً داخل المعاملة).
+      - الباركود يُكتب عبر PUT /admin/products/{id}/variants مع بقية حقول التركيبة، وليس سعراً فلا يحتاج prices.manage. أرشفة التركيبات في setOptions تُبقي باركودها محجوزاً.
+      - نسخ المنتج يُسقط الباركود من تركيبات النسخة (قرار T18R 9).
+      - (قرار المستخدم) المتجر - GET /barcode/{code} يُرجع {product_slug, variant_id} فقط بلا أسعار، للتركيبة النشطة المسعّرة في منتج ظاهر، وإلا 404 NOT_FOUND. الحد 30 في الدقيقة لكل IP (المحدد barcode-lookup).
+      - اللوحة - q في قائمة المنتجات يطابق الباركود تماماً حين يكون 8 إلى 14 رقماً، بجانب البحث بالاسم والموديل، والمؤرشفة ضمناً.
+      - وثيقة المتطلبات الكاملة (م 2.5 وت 4.13) غير متاحة هنا، فالمواصفات أعلاه من قرارات T18R والمستخدم.
+
   T19:
     title: 'إنشاء الطلب POST /orders (CheckoutService::placeOrder)'
     date: '2026-12-07'
@@ -619,6 +631,34 @@ paths:
                     type: array
                     maxItems: 8
                     items: {$ref: '#/components/schemas/ProductCard'}
+        '429': {$ref: '#/components/responses/Throttled'}
+
+  /barcode/{code}:
+    get:
+      tags: [Search]
+      summary: مسح باركود العلبة - إلى أي منتج وتركيبة يقود (T19B)
+      description: |
+        يُرجع المنتج والتركيبة فقط، بلا أي سعر، فتفتح الواجهة صفحة المنتج والتركيبة محددة.
+        التركيبة يجب أن تكون نشطة ولها سعر مفرق، ومنتجها ظاهراً في المتجر، وإلا 404 `NOT_FOUND`.
+        الكود الذي ليس 8 إلى 14 رقماً 404 أيضاً. الحد 30 طلباً في الدقيقة لكل IP.
+      operationId: lookupBarcode
+      security: [{}, {storeToken: []}]
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string, pattern: '^\d{8,14}$'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/BarcodeMatch'}
+        '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/Throttled'}
 
   # ───────────────────────────── المحتوى ─────────────────────────────
@@ -1823,7 +1863,7 @@ paths:
           schema: {type: boolean}
         - name: q
           in: query
-          description: الاسم أو الموديل
+          description: الاسم أو الموديل، أو باركود تركيبة (8 إلى 14 رقماً، والمؤرشفة ضمناً) (T19B)
           schema: {type: string}
         - {$ref: '#/components/parameters/Page'}
         - {$ref: '#/components/parameters/AdminPerPage'}
@@ -4690,6 +4730,7 @@ components:
       properties:
         id: {type: integer}
         combination_key: {type: string, example: 3-12}
+        barcode: {type: string, nullable: true, pattern: '^\d{8,14}$', example: '6281234567890', description: باركود العلبة (T19B)}
         values:
           type: array
           items:
@@ -4719,6 +4760,20 @@ components:
         compare_at_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         is_available: {type: boolean}
         sort: {type: integer}
+        barcode:
+          type: string
+          nullable: true
+          pattern: '^\d{8,14}$'
+          description: |
+            8 إلى 14 رقماً بلا فحص خانة التحقق، وnull يزيله. ليس سعراً، فيكفي products.manage (T19B).
+            فريد على كل التركيبات والمؤرشفة ضمناً - المستعمل في تركيبة نشطة أو في منتج آخر 422 على variants.{i}.barcode.
+            المستعمل في تركيبة مؤرشفة من المنتج نفسه ينتقل إليها ويُزال من المؤرشفة. يمكن تبديل باركودين في الطلب نفسه.
+    BarcodeMatch:
+      type: object
+      required: [product_slug, variant_id]
+      properties:
+        product_slug: {type: string}
+        variant_id: {type: integer}
     AdminProductImage:
       type: object
       required: [id, sort, processing]

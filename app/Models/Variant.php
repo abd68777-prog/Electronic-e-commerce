@@ -20,6 +20,7 @@ class Variant extends Model
     protected $fillable = [
         'product_id',
         'combination_key',
+        'barcode',
         'retail_price',
         'wholesale_price',
         'compare_at_price',

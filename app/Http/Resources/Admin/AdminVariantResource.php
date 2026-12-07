@@ -27,6 +27,7 @@ class AdminVariantResource extends JsonResource
         return [
             'id' => $this->id,
             'combination_key' => $this->combination_key,
+            'barcode' => $this->barcode,
             'values' => $this->values->sortBy(fn ($value) => $positions[$value->option_type_id] ?? PHP_INT_MAX)->values()->map(fn ($value) => [
                 'option_type_id' => $value->option_type_id,
                 'option_value_id' => $value->id,

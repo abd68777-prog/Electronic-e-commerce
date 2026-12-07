@@ -30,6 +30,7 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('store-auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('admin-auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('store-search', fn (Request $request) => Limit::perMinute(60)->by($request->route()?->getName().'|'.$request->ip()));
+        RateLimiter::for('barcode-lookup', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
         RateLimiter::for('store-suggest', fn (Request $request) => Limit::perMinute(120)->by($request->ip()));
         RateLimiter::for('checkout-quote', fn (Request $request) => Limit::perMinute(30)->by('user:'.$request->user()?->id));
         RateLimiter::for('place-order', fn (Request $request) => Limit::perMinute(10)->by('user:'.$request->user()?->id));

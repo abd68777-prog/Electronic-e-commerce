@@ -43,6 +43,14 @@ class SearchController extends Controller
         return FacetsResource::make($this->listing->facets($scope, $request->filters(), StoreViewer::isApprovedTrader($request)));
     }
 
+    /**
+     * GET /barcode/{code}: where a scanned barcode leads, {product_slug, variant_id}.
+     */
+    public function barcode(string $code): JsonResponse
+    {
+        return response()->json(['data' => $this->search->findByBarcode($code)]);
+    }
+
     public function suggest(SuggestRequest $request): AnonymousResourceCollection
     {
         return ProductCardResource::collection(

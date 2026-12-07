@@ -16,14 +16,16 @@ final class Money
     private const WORK_SCALE = 10;
 
     /**
-     * Price rounding (TD 4.1): ≥ 20 → nearest whole unit, below 20 → nearest quarter, both HALF_UP.
+     * Price rounding (TD 4.1), HALF_UP: an amount that rounds to 20 or more (from 19.50 up) goes to the
+     * nearest whole unit, anything lower to the nearest quarter. So 19.87 → 20.00 and 2.85 → 2.75.
      */
     public static function round(string $amount): string
     {
         $amount = self::normalize($amount);
+        $whole = self::roundHalfUp($amount, 0, self::SCALE);
 
-        if (bccomp($amount, '20', self::WORK_SCALE) >= 0) {
-            return self::roundHalfUp($amount, 0, self::SCALE);
+        if (bccomp($whole, '20', self::SCALE) >= 0) {
+            return $whole;
         }
 
         $quarters = self::roundHalfUp(bcmul($amount, '4', self::WORK_SCALE), 0);

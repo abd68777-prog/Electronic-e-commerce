@@ -11,9 +11,9 @@ it('rounds prices per TD 4.1', function (string $input, string $expected) {
     'below 20 crossing to 20' => ['19.90', '20.00'],
     'exactly 20' => ['20', '20.00'],
     'quarter half up' => ['0.125', '0.25'],
-    // The T01 page lists 19.87→20.00, but under the stated rule (below 20 → nearest quarter,
-    // HALF_UP) 19.87 is 0.12 from 19.75 and 0.13 from 20.00. Conflict recorded on the task.
-    'just below 20' => ['19.87', '19.75'],
+    'rounds to 20 so goes whole' => ['19.87', '20.00'],
+    'lowest amount that goes whole' => ['19.50', '20.00'],
+    'just under the whole threshold' => ['19.49', '19.50'],
     'down to whole quarter' => ['12.10', '12.00'],
     'already a quarter' => ['3.75', '3.75'],
     '≥20 rounds down' => ['20.49', '20.00'],

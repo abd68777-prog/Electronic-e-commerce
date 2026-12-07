@@ -77,8 +77,8 @@ x-implementation-notes:
       - per_page الافتراضي 24 للمتجر و25 للوحة حسب العقد، بدل 20 في وصف المهمة.
       - قيم OrderStatus بأحرف كبيرة كما في العقد، وباقي الـ Enums بأحرف صغيرة.
       - LocalizedName للـ Resources إضافة إلى Translatable للنماذج.
-    open_questions:
-      - 'تقريب الأسعار: وصف المهمة يتوقع 19.87 → 20.00، لكن القاعدة (دون 20 لأقرب ربع، HALF_UP) تعطي 19.75 (البعد 0.12 عن 19.75 و0.13 عن 20.00). لو كانت القاعدة «للأعلى» لانكسرت حالة 2.85 → 2.75. الكود والاختبار على 19.75 حتى يُحسم.'
+    resolved_questions:
+      - 'تقريب الأسعار (حُسم في T05، 2026-12-07): 19.87 → 20.00 كما في وصف المهمة. القاعدة صارت - المبلغ الذي يُقرّب إلى 20 فما فوق (من 19.50) يُقرّب لأقرب عدد صحيح، وما دونه لأقرب ربع، والنصف للأعلى. فتبقى 2.85 → 2.75.'
 
   T03:
     title: وحدة المناطق المستقلة وواجهاتها العامة
@@ -113,7 +113,20 @@ x-implementation-notes:
       - DatabaseSeeder لم يعد يستعمل WithoutModelEvents، لأنه يعطّل شرط المالك الواحد وترقيم الطلبات.
       - DemoSeeder يضبط display_* وis_available وis_publishable مباشرة (أرخص تركيبة متوفرة) مع TODO لاستبدالها بـ ProductDisplayService::recompute في T10. سعر الجملة المعروض هو اليدوي فقط إلى أن تُبنى خدمة التسعير في T05.
       - DemoSeeder يتخطى نفسه إن وُجدت الماركة apple، فلا يفشل عند إعادة تشغيله. نوع الخيار «المقاس» مستعمل في شاشة مراقبة ضمن «كاميرات» لعدم وجود تصنيف شاشات.
+      - (تحديث T05) display_wholesale_price في DemoSeeder صار يُحسب بـ PricingService::wholesaleFor (اليدوي أو نسبة التصنيف).
       - مستخدمو التجربة بكلمة المرور password - customer@smartlife.test وtrader@smartlife.test وpending-trader@smartlife.test وstaff@smartlife.test.
+  T05:
+    title: خدمة التسعير PricingService واختباراتها
+    date: '2026-12-07'
+    notes:
+      - 'تقريب الأسعار عُدّل في Money::round - المبلغ الذي يُقرّب إلى 20 فما فوق (من 19.50) يذهب لأقرب عدد صحيح، فـ 19.87 → 20.00، وما دونه لأقرب ربع.'
+      - الاختبارات في tests/Feature لا Unit كما يذكر الوصف، لأنها تحتاج القاعدة (نماذج وعلاقات).
+      - نتيجة priceLines كائنان ثابتان PricedCart وPricedLine في app/Services/Pricing، ولكلٍّ toArray() بالحقول المذكورة في الوصف. حالة السطر Enum جديد CartLineStatus (ok, price_changed, unavailable, removed) مطابق لـ CartLine.status في العقد.
+      - السطر unavailable أو removed يرجع unit_price وline_total = null وprice_type = retail، ولا يدخل المجموع ولا مجموع قطع المنتج.
+      - يُعدّ removed أيضاً - variant_id غير موجود، وتصنيف رئيسي مخفي فوق تصنيف المنتج.
+      - isApprovedTrader يستعلم حالة ملف التاجر من القاعدة في كل استدعاء، والمستخدم المحظور ليس تاجراً مقبولاً حتى لو ملفه approved.
+      - التاجر المقبول على منتج بلا سعر جملة (مستثنى أو بلا نسبة) يأخذ المفرق مع wholesale_min_qty، وبلا compare_at_price.
+      - discount_pct عدد صحيح بتقريب النصف للأعلى (مثلاً 120 → 100 يعطي 17).
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────

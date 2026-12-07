@@ -17,6 +17,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\PricingService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Smartlife\Locations\Models\Governorate;
@@ -289,7 +290,7 @@ class DemoSeeder extends Seeder
             'display_variant_id' => $display->id,
             'display_retail_price' => $display->retail_price,
             'display_compare_at_price' => $display->compare_at_price,
-            'display_wholesale_price' => $display->wholesale_price,
+            'display_wholesale_price' => app(PricingService::class)->wholesaleFor($display->setRelation('product', $product)),
             'is_available' => $available->isNotEmpty(),
             'is_publishable' => true,
             'published_at' => now(),

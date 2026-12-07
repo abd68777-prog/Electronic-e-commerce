@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
 use App\Http\Controllers\Api\V1\Store\CartController;
 use App\Http\Controllers\Api\V1\Store\CatalogController;
+use App\Http\Controllers\Api\V1\Store\CheckoutController;
 use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
@@ -88,6 +89,12 @@ Route::controller(CartController::class)->prefix('cart')->name('store.cart.')->g
         Route::delete('unavailable', 'destroyUnavailable')->name('unavailable');
         Route::post('merge', 'merge')->name('merge');
     });
+});
+
+// Checkout: payment details and the summary quote (30 quotes a minute per user).
+Route::middleware('store.auth')->controller(CheckoutController::class)->prefix('checkout')->name('store.checkout.')->group(function () {
+    Route::get('payment-info', 'paymentInfo')->name('payment-info');
+    Route::post('quote', 'quote')->middleware('throttle:checkout-quote')->name('quote');
 });
 
 // Private files (receipts, trader documents) behind a five-minute signed link.

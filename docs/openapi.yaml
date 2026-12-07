@@ -309,6 +309,19 @@ x-implementation-notes:
       - اختبار «طلبان متزامنان» تسلسلي - الثاني يأخذ exhausted. PHPUnit لا يشغّل اتصالين متوازيين، والقفل lockForUpdate هو ما يضمن ذلك في الإنتاج.
       - التدقيق (type=coupon) مؤجل إلى T28 (TODO في الخدمة).
       - CouponUsage.discount_total يُقرأ من orders.discount_total للطلب.
+  T18:
+    title: 'إتمام الطلب: بيانات الدفع والتسعيرة quote_hash'
+    date: '2026-12-07'
+    notes:
+      - ترتيب الفحص في quote - التحقق من الحقول (422)، تاجر قيد المراجعة (403 TRADER_PENDING)، سلة فارغة (422)، المحافظة (409 GOVERNORATE_DISABLED)، طريقة الدفع (409 PAYMENT_METHOD_DISABLED)، سطر غير متاح أو محذوف (409 ITEM_UNAVAILABLE)، سعر تغيّر (409 PRICE_CHANGED)، ثم الكوبون (422 COUPON_INVALID). المحظور يأخذ ACCOUNT_BLOCKED من store.auth قبل كل ذلك.
+      - TRADER_PENDING بشرط can_checkout نفسه من T06 (تاجر مصدره signup وحالته pending)، وصار User::canCheckout يستعمله StoreUser أيضاً. الزبون الذي طلب الترقية يبقى يطلب بالمفرق.
+      - السلة الفارغة 422 VALIDATION_FAILED بشكل أخطاء الحقول المعتاد - details.cart = ["empty"] (مصفوفة كبقية الحقول، لا نصاً).
+      - payment-info يرجع shamcash = null حين تكون شام كاش موقوفة (كما في العقد، والوصف يقول غائب). instructions حسب اللغة مع رجوع للعربي، وqr صورة الرفع العام أو null.
+      - PRICE_CHANGED يقارن بالسعر المحفوظ في cart_items (last_seen_unit_price) مع نوعه last_seen_price_type من T16 - وصول التاجر لحد الجملة ليس تغيّر سعر. الأسعار المعروضة تُحفظ قبل رمي الخطأ، فالطلب التالي ينجح بالسعر الجديد.
+      - CartService انقسم - current() يسعّر بلا حفظ، وrememberSeenPrices() يحفظ ما رآه الزبون؛ show() يستدعيهما كما قبل.
+      - الكوبون يُفحص فقط (CouponService::evaluate) ولا يُحجز. الكوبون الفارغ يُعامل كغياب الكوبون.
+      - QuoteHasher في app/Services/Storefront - sha256 لـ JSON مرتب المفاتيح، والأسطر [variant_id, qty, price_type, unit_price] مرتبة بـ variant_id، والكود بأحرف كبيرة. المحافظة ليست جزءاً من الـ hash (كما في الوصف).
+      - حد quote 30 طلباً في الدقيقة لكل مستخدم (المحدد checkout-quote).
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────

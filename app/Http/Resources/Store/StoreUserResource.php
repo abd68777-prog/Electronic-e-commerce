@@ -3,9 +3,6 @@
 namespace App\Http\Resources\Store;
 
 use App\Enums\PriceType;
-use App\Enums\TraderSource;
-use App\Enums\TraderStatus;
-use App\Enums\UserType;
 use App\Models\User;
 use App\Services\PricingService;
 use Illuminate\Http\Request;
@@ -32,9 +29,7 @@ class StoreUserResource extends JsonResource
             'locale' => $this->locale,
             'trader_status' => $profile?->status->value,
             'pricing_tier' => (app(PricingService::class)->isApprovedTrader($this->resource) ? PriceType::Wholesale : PriceType::Retail)->value,
-            'can_checkout' => ! ($this->type === UserType::Trader
-                && $profile?->source === TraderSource::Signup
-                && $profile->status === TraderStatus::Pending),
+            'can_checkout' => $this->resource->canCheckout(),
             'created_at' => $this->created_at?->toIso8601ZuluString(),
         ];
     }

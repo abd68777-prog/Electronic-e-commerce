@@ -2,6 +2,8 @@
 
 namespace App\Models;
 
+use App\Enums\TraderSource;
+use App\Enums\TraderStatus;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use Database\Factories\UserFactory;
@@ -101,6 +103,19 @@ class User extends Authenticatable implements HasLocalePreference
     public function isBlocked(): bool
     {
         return $this->status === UserStatus::Blocked;
+    }
+
+    /**
+     * Everyone but a trader who signed up as a trader and is still pending review. A customer who
+     * applied for an upgrade keeps ordering at retail meanwhile.
+     */
+    public function canCheckout(): bool
+    {
+        $profile = $this->traderProfile;
+
+        return ! ($this->type === UserType::Trader
+            && $profile?->source === TraderSource::Signup
+            && $profile->status === TraderStatus::Pending);
     }
 
     /** Owner or staff: an admin panel account. */

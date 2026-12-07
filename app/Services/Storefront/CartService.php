@@ -60,32 +60,52 @@ class CartService
      */
     public function show(User $user): array
     {
+        $view = $this->current($user);
+        $this->rememberSeenPrices($view);
+
+        return $view;
+    }
+
+    /**
+     * The account cart priced now, with price_changed lines flagged, without saving the prices seen
+     * (checkout decides when to: see rememberSeenPrices()).
+     *
+     * @return array<string, mixed> see self::view()
+     */
+    public function current(User $user): array
+    {
         $items = CartItem::query()
             ->whereHas('cart', fn ($cart) => $cart->where('user_id', $user->id))
             ->orderByDesc('created_at')
             ->orderByDesc('id')
             ->get();
 
-        $view = $this->view(
+        return $this->view(
             $items->map(fn (CartItem $item) => ['id' => $item->id, 'variant_id' => $item->variant_id, 'qty' => $item->qty])->all(),
             $user,
             $this->variantsForDisplay($items->pluck('variant_id')->all()),
             $items->keyBy('id'),
         );
+    }
 
-        foreach ($view['lines'] as $line) {
+    /**
+     * Saves the price and price type of every ok line of a current() view as the ones last seen.
+     *
+     * @param  array<string, mixed>  $view
+     */
+    public function rememberSeenPrices(array $view): void
+    {
+        $lines = array_filter($view['lines'], fn (array $line) => $line['id'] !== null && $line['priced']->status === CartLineStatus::Ok);
+        $items = CartItem::query()->whereKey(array_column($lines, 'id'))->get()->keyBy('id');
+
+        foreach ($lines as $line) {
             $priced = $line['priced'];
+            $item = $items->get($line['id']);
 
-            if ($priced->status === CartLineStatus::Ok) {
-                $item = $items->find($line['id']);
-
-                if ($item->last_seen_unit_price !== $priced->unitPrice || $item->last_seen_price_type !== $priced->priceType) {
-                    $item->update(['last_seen_unit_price' => $priced->unitPrice, 'last_seen_price_type' => $priced->priceType]);
-                }
+            if ($item !== null && ($item->last_seen_unit_price !== $priced->unitPrice || $item->last_seen_price_type !== $priced->priceType)) {
+                $item->update(['last_seen_unit_price' => $priced->unitPrice, 'last_seen_price_type' => $priced->priceType]);
             }
         }
-
-        return $view;
     }
 
     /**

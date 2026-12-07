@@ -32,7 +32,7 @@ it('refuses a link without a valid signature', function (Closure $tamper) {
 
     $this->getJson($tamper($url))->assertForbidden();
 })->with([
-    'changed signature' => [fn (string $url) => preg_replace('/signature=\w/', 'signature=0', $url)],
+    'changed signature' => [fn (string $url) => preg_replace_callback('/signature=(\w)/', fn (array $m) => 'signature='.($m[1] === '0' ? '1' : '0'), $url)],
     'another id' => [fn (string $url) => str_replace('/trader-doc/', '/receipt/', $url)],
     'no signature' => [fn (string $url) => strtok($url, '?')],
 ]);

@@ -62,12 +62,12 @@ class ProductListingService
     }
 
     /**
-     * Available products first, then by the requested sort.
+     * Available products first, then by the requested sort (relevance needs $relevance, for search).
      *
      * @param  Builder<Product>  $scope
      * @return LengthAwarePaginator<int, Product>
      */
-    public function paginate(Builder $scope, ProductFilters $filters, bool $approvedTrader, int $perPage): LengthAwarePaginator
+    public function paginate(Builder $scope, ProductFilters $filters, bool $approvedTrader, int $perPage, ?Relevance $relevance = null): LengthAwarePaginator
     {
         $price = $this->pricing->displayPriceColumn($approvedTrader);
         $query = $this->filtered($scope, $filters, $approvedTrader)->orderByDesc('products.is_available');
@@ -75,6 +75,7 @@ class ProductListingService
         match ($filters->sort) {
             'price_asc' => $query->orderByRaw("{$price} asc"),
             'price_desc' => $query->orderByRaw("{$price} desc"),
+            'relevance' => $relevance?->orderBy($query)->orderByDesc('products.published_at'),
             default => $query->orderByDesc('products.published_at'),
         };
 

@@ -4,6 +4,7 @@ namespace App\Services\Catalog;
 
 use App\Enums\OptionDisplay;
 use App\Exceptions\ApiException;
+use App\Jobs\RecomputeOptionValueProducts;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use Illuminate\Database\Eloquent\Builder;
@@ -108,6 +109,11 @@ class OptionCatalogService
     public function updateValue(OptionValue $value, array $data): OptionValue
     {
         $value->update($data);
+
+        // Value names are part of the search text of the products that use them.
+        if ($value->wasChanged(['name_ar', 'name_en'])) {
+            RecomputeOptionValueProducts::dispatch($value->id);
+        }
 
         return $this->presentValue($value);
     }

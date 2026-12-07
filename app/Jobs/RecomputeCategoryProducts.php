@@ -10,7 +10,7 @@ use Illuminate\Foundation\Queue\Queueable;
 
 /**
  * Recomputes the display columns of every product in a category and its subcategories,
- * after the category's wholesale discount or minimum quantity changed.
+ * after the category's wholesale discount, minimum quantity or name changed.
  */
 class RecomputeCategoryProducts implements ShouldQueue
 {

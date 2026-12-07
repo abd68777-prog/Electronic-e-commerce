@@ -60,7 +60,10 @@ class ProductService
             ->when($filters['pending_pricing'] ?? false, fn ($query) => $query->whereHas('activeVariants', fn ($variant) => $variant->whereNull('retail_price')))
             ->when($filters['incomplete'] ?? false, fn ($query) => $query->where('is_publishable', false))
             ->when(filled($filters['q'] ?? null), function ($query) use ($filters): void {
-                $query->where('search_text', 'like', '%'.SearchNormalizer::normalize($filters['q']).'%');
+                // Every word of the normalized query (including a model number's joined form) must appear.
+                foreach (explode(' ', SearchNormalizer::normalize($filters['q'])) as $word) {
+                    $query->where('search_text', 'like', '%'.$word.'%');
+                }
             })
             ->latest('id');
     }

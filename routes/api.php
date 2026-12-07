@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
 use App\Http\Controllers\Api\V1\Store\CatalogController;
+use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
 
@@ -30,6 +31,13 @@ Route::middleware('store.optional')->controller(CatalogController::class)->group
     Route::get('brands/{slug}/products', 'brandProducts')->name('store.brands.products');
     Route::get('brands/{slug}/facets', 'brandFacets')->name('store.brands.facets');
     Route::get('products/{slug}', 'product')->name('store.products.show');
+});
+
+// Search: 60 requests a minute per IP for results and facets, 120 for suggestions.
+Route::middleware('store.optional')->controller(SearchController::class)->prefix('search')->name('store.search.')->group(function () {
+    Route::get('/', 'index')->middleware('throttle:store-search')->name('index');
+    Route::get('facets', 'facets')->middleware('throttle:store-search')->name('facets');
+    Route::get('suggest', 'suggest')->middleware('throttle:store-suggest')->name('suggest');
 });
 
 Route::prefix('auth')->name('store.auth.')->controller(AuthController::class)->group(function () {

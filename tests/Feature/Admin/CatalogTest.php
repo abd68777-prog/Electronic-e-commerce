@@ -129,17 +129,20 @@ describe('categories', function () {
             ->assertJsonPath('data.wholesale_min_qty', 3);
     });
 
-    it('queues a recompute only when the wholesale discount or minimum changes', function () {
+    it('queues a recompute only when the wholesale fields or the names change', function (array $change) {
         Queue::fake();
         actingAsOwner();
         $category = Category::factory()->create(['wholesale_discount_pct' => '5.00']);
 
-        $this->patchJson(route('admin.categories.update', $category), ['name_ar' => 'اسم جديد'])->assertOk();
+        $this->patchJson(route('admin.categories.update', $category), ['sort' => 4])->assertOk();
         Queue::assertNothingPushed();
 
-        $this->patchJson(route('admin.categories.update', $category), ['wholesale_discount_pct' => '7.50'])->assertOk();
+        $this->patchJson(route('admin.categories.update', $category), $change)->assertOk();
         Queue::assertPushed(RecomputeCategoryProducts::class, fn (RecomputeCategoryProducts $job) => $job->categoryId === $category->id);
-    });
+    })->with([
+        'the wholesale discount (prices)' => [['wholesale_discount_pct' => '7.50']],
+        'the name (search text, T14)' => [['name_ar' => 'اسم جديد']],
+    ]);
 
     it('saves the order sent for one level and rejects ids of another level', function () {
         actingAsStaff();

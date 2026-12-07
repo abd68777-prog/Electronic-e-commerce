@@ -29,6 +29,8 @@ class AppServiceProvider extends ServiceProvider
         // Register, forgot-password and reset-password: 10 requests a minute per IP.
         RateLimiter::for('store-auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
         RateLimiter::for('admin-auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+        RateLimiter::for('store-search', fn (Request $request) => Limit::perMinute(60)->by($request->route()?->getName().'|'.$request->ip()));
+        RateLimiter::for('store-suggest', fn (Request $request) => Limit::perMinute(120)->by($request->ip()));
 
         // One Gate per admin ability, used by admin routes as `can:<ability>`.
         foreach (Abilities::ALL as $ability) {

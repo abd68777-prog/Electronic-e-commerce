@@ -10,6 +10,9 @@ final class ProductFilters
 {
     public const SORTS = ['newest', 'price_asc', 'price_desc'];
 
+    /** Search results add the relevance sort, their default. */
+    public const SEARCH_SORTS = ['relevance', ...self::SORTS];
+
     /**
      * @param  list<int>  $brandIds
      * @param  array<int, list<int>>  $options  value ids per option type id

@@ -3,10 +3,12 @@
 namespace App\Services;
 
 use App\Enums\VariantStatus;
+use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\Variant;
 use App\Support\SearchNormalizer;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The only writer of a product's derived columns: display variant and prices, availability,
@@ -40,7 +42,7 @@ class ProductDisplayService
             'display_wholesale_price' => $display ? $this->pricing->wholesaleFor($display) : null,
             'is_available' => $priced->contains('is_available', true),
             'is_publishable' => $this->missingFor($product, $product->images()->processed()->exists(), $priced->isNotEmpty()) === [],
-            'search_text' => SearchNormalizer::normalize("{$product->name_ar} {$product->name_en} {$product->model_number}"),
+            'search_text' => $this->searchText($product),
         ]);
 
         if ($product->published_at === null && $product->is_visible && $product->is_publishable) {
@@ -51,6 +53,38 @@ class ProductDisplayService
 
         // TODO(T29): invalidate the store cache tags product:{id}, category:{id} (and its parent),
         // brand:{id}, and home when the product is featured or among the latest 12.
+    }
+
+    /**
+     * The normalized text the store searches: both names, the model number, the brand's and the
+     * category's (and its parent's) names, and the names of the values its active variants use.
+     * Rebuilt by recompute(), and for every affected product when a brand, category or option
+     * value is renamed (RecomputeBrandProducts, RecomputeCategoryProducts, RecomputeOptionValueProducts).
+     */
+    public function searchText(Product $product): string
+    {
+        $product->load(['brand', 'category.parent']);
+
+        $values = OptionValue::query()
+            ->whereIn('id', DB::table('variant_values')
+                ->join('variants', 'variants.id', '=', 'variant_values.variant_id')
+                ->where('variants.product_id', $product->id)
+                ->where('variants.status', VariantStatus::Active->value)
+                ->select('variant_values.option_value_id'))
+            ->orderBy('id')
+            ->get(['name_ar', 'name_en']);
+
+        $parts = [
+            $product->name_ar, $product->name_en, $product->model_number,
+            $product->brand?->name_ar, $product->brand?->name_en,
+            $product->category?->name_ar, $product->category?->name_en,
+            $product->category?->parent?->name_ar, $product->category?->parent?->name_en,
+            ...$values->flatMap(fn (OptionValue $value) => [$value->name_ar, $value->name_en])->all(),
+        ];
+
+        $words = explode(' ', SearchNormalizer::normalize(implode(' ', array_filter($parts, fn ($part) => filled($part)))));
+
+        return implode(' ', array_unique($words));
     }
 
     /**

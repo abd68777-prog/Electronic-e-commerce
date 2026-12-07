@@ -3,6 +3,7 @@
 namespace App\Services\Catalog;
 
 use App\Exceptions\ApiException;
+use App\Jobs\RecomputeBrandProducts;
 use App\Models\Brand;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Collection;
@@ -54,6 +55,11 @@ class BrandService
         }
 
         $brand->save();
+
+        // The brand's names are part of its products' search text.
+        if ($brand->wasChanged(['name_ar', 'name_en'])) {
+            RecomputeBrandProducts::dispatch($brand->id);
+        }
 
         // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.
 

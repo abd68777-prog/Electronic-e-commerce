@@ -97,9 +97,10 @@ it('sets published_at the first time the product is visible and publishable, and
 });
 
 it('writes the normalized search text', function () {
-    $product = productWithImage(['name_ar' => 'كاميرا إطلالة', 'name_en' => 'Dome Camera', 'model_number' => 'DS-2CD1043']);
+    $category = Category::factory()->create(['name_ar' => 'كاميرات', 'name_en' => 'Cameras']);
+    $product = productWithImage(['name_ar' => 'كاميرا إطلالة', 'name_en' => 'Dome Camera', 'model_number' => 'DS-2CD1043', 'category_id' => $category->id]);
 
-    expect(recompute($product)->search_text)->toBe('كاميرا اطلاله dome camera ds-2cd1043');
+    expect(recompute($product)->search_text)->toBe('كاميرا اطلاله dome camera ds 2cd1043 كاميرات cameras ds2cd1043');
 });
 
 it('shows only visible publishable products of visible categories in the store', function () {

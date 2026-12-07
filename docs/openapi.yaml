@@ -187,6 +187,24 @@ x-implementation-notes:
       - 'قيمة من نوع آخر في /admin/option-types/{id}/values/{valueId} ← 404 (scoped binding).'
       - 'التدقيق (Auditable، T28) وإبطال تخزين المتجر (StorefrontInvalidator، T29) لم يُنفّذا بعد - مكانهما TODO في الخدمات.'
 
+  T10:
+    title: 'اللوحة: المنتجات + ProductDisplayService + البحث المطبّع'
+    date: '2026-12-07'
+    notes:
+      - 'ProductDisplayService::recompute هو الكاتب الوحيد للأعمدة المشتقة (display_*، is_available، is_publishable، published_at، search_text)، ويحفظ بـ saveQuietly. يُستدعى صراحة من ProductService بعد الإنشاء والتعديل والإظهار والنسخ، ومن RecomputeCategoryProducts (T09) ومن DemoSeeder. تغيير التركيبات (T11) والصور (T12) يجب أن يستدعيه أيضاً.'
+      - 'تركيبة العرض = أول تركيبة active بسعر مفرق ومتوفرة حسب sort ثم id، وإلا أول واحدة. DemoSeeder كان يختار الأرخص، وصار يتبع هذه القاعدة.'
+      - 'missing_requirements بترتيب ثابت - name_ar، category، image، priced_variant. category لا ينقص عملياً لأن category_id إلزامي في الجدول. منتج بلا تركيبة مسعّرة يبقى display_variant_id = null.'
+      - 'Product::visibleInStore() = is_visible AND is_publishable، وتصنيفه ظاهر، وأب تصنيفه (إن وُجد) ظاهر. المهام التالية تبدأ كل استعلام للمتجر منه.'
+      - 'التصنيف يجب أن يكون من أدنى مستوى - تصنيف له فروع ← 422 على category_id (catalog.category_not_leaf). التحقق عند الإنشاء وعند تغيير التصنيف فقط.'
+      - 'الوصف يمر الآن بـ App\Services\HtmlSanitizer مؤقت يزيل كل الوسوم (strip_tags)، فالوصف يُحفظ نصاً عادياً. TODO(T12) - استبداله بـ HTML Purifier وقائمة الوسوم المسموحة.'
+      - 'حقول الجملة في المنتج (wholesale_excluded وwholesale_min_qty) تتبع قاعدة T09 - إرسال أي منها بلا prices.manage ← 403 للطلب كله، ولا تظهر في الاستجابة. في التركيبات تسقط wholesale_price وeffective_wholesale_price للموظف.'
+      - 'AdminVariant مبني هنا مبكراً لأن AdminProductDetail يحتاجه. label_ar = أسماء القيم العربية بترتيب أنواعها مفصولة بـ « / »، وللتركيبة الافتراضية (بلا قيم) «الافتراضي». option_types[].value_ids = القيم المستعملة في تركيبات المنتج من ذلك النوع.'
+      - 'صور المنتج - Image من path_base يكون {path_base}-{sm|md|lg}.webp على القرص العام (كما في T12)، وwidth وheight من الصف. processing دائماً false إلى أن تضيف T12 حالة المعالجة.'
+      - 'النسخ يضيف « (نسخة)» و« (copy)» (إن وُجد اسم إنجليزي)، والـ slug = {slug}-copy ثم -copy-2… يبدأ مخفياً وpublished_at = null. تُنسخ ملفات الصور الثلاثة الموجودة إلى products/{new_id}/{uuid}، وإن فشلت المعاملة تُحذف الملفات المنسوخة.'
+      - 'الحذف - المنتج الموجود في order_items ← 409 IN_USE. غير ذلك يُحذف مع تركيباته وقيمها وصوره (FK cascade)، وتُحذف ملفات الصور بعد الالتزام. عناصر السلال التي تشير لتركيباته تُحذف (cascade).'
+      - 'بحث القائمة q يطبّع النص ويبحث في search_text بـ LIKE (يشمل الاسمين والموديل). pending_pricing يعتمد على التركيبات active فقط. single_variant_id يُرجع فقط عندما للمنتج تركيبة active واحدة بالضبط.'
+      - 'التدقيق (T28) وإبطال تخزين المتجر (T29) بقيا TODO.'
+
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────
   /home:

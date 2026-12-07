@@ -1,0 +1,215 @@
+<?php
+
+use App\Enums\VariantStatus;
+use App\Models\Category;
+use App\Models\OptionValue;
+use App\Models\OrderItem;
+use App\Models\Product;
+use App\Models\ProductImage;
+use App\Models\User;
+use App\Models\Variant;
+use App\Services\ProductDisplayService;
+use Illuminate\Support\Facades\Storage;
+
+beforeEach(function () {
+    $this->withHeader('Accept-Language', '');
+});
+
+function adminAs(string $type): void
+{
+    test()->withToken(User::factory()->{$type}()->create()->createToken('admin', ['admin'])->plainTextToken);
+}
+
+describe('create and edit', function () {
+    it('creates a hidden product with one unpriced default variant', function () {
+        adminAs('staff');
+        $category = Category::factory()->create();
+
+        $response = $this->postJson(route('admin.products.store'), [
+            'category_id' => $category->id, 'name_ar' => 'آيفون 15', 'name_en' => 'iPhone 15',
+            'description_ar' => '<p>وصف <script>alert(1)</script></p>',
+        ])->assertCreated()
+            ->assertJsonPath('data.slug', 'iphone-15')
+            ->assertJsonPath('data.is_visible', false)
+            ->assertJsonPath('data.is_publishable', false)
+            ->assertJsonPath('data.has_orders', false)
+            ->assertJsonPath('data.missing_requirements', ['image', 'priced_variant'])
+            ->assertJsonPath('data.variants.0.combination_key', 'default')
+            ->assertJsonPath('data.variants.0.label_ar', 'الافتراضي')
+            ->assertJsonPath('data.variants.0.retail_price', null)
+            ->assertJsonPath('data.category.id', $category->id);
+
+        expect($response->json('data.description_ar'))->not->toContain('<script>');
+    });
+
+    it('rejects a main category that has subcategories', function () {
+        adminAs('staff');
+        $main = Category::factory()->create();
+        Category::factory()->create(['parent_id' => $main->id]);
+
+        $this->postJson(route('admin.products.store'), ['category_id' => $main->id, 'name_ar' => 'منتج'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['category_id'], 'details');
+    });
+
+    it('forbids staff to send a wholesale field and hides them from staff', function () {
+        adminAs('staff');
+        $product = Product::factory()->published()->create();
+
+        $this->patchJson(route('admin.products.update', $product), ['wholesale_excluded' => true])
+            ->assertForbidden()
+            ->assertJsonPath('code', 'FORBIDDEN');
+
+        $this->getJson(route('admin.products.show', $product))
+            ->assertOk()
+            ->assertJsonMissingPath('data.wholesale_excluded')
+            ->assertJsonMissingPath('data.wholesale_min_qty')
+            ->assertJsonMissingPath('data.variants.0.wholesale_price')
+            ->assertJsonMissingPath('data.variants.0.effective_wholesale_price');
+    });
+
+    it('lets the owner edit and see the wholesale fields', function () {
+        adminAs('owner');
+        $product = Product::factory()->published()->create();
+
+        $this->patchJson(route('admin.products.update', $product), ['wholesale_min_qty' => 5, 'name_ar' => 'اسم جديد'])
+            ->assertOk()
+            ->assertJsonPath('data.wholesale_min_qty', 5)
+            ->assertJsonPath('data.wholesale_excluded', false)
+            ->assertJsonPath('data.name_ar', 'اسم جديد')
+            ->assertJsonPath('data.variants.0.wholesale_price', '90.00')
+            ->assertJsonPath('data.variants.0.effective_wholesale_price', '90.00');
+
+        expect($product->fresh()->search_text)->toContain('اسم جديد');
+    });
+
+    it('keeps a visible but incomplete product out of the store and says why', function () {
+        adminAs('staff');
+        $product = Product::factory()->create(['search_text' => '']);
+        Variant::factory()->for($product)->create(['retail_price' => '100.00']);
+
+        $this->patchJson(route('admin.products.visibility', $product), ['is_visible' => true])
+            ->assertOk()
+            ->assertJsonPath('data.is_visible', true)
+            ->assertJsonPath('data.is_publishable', false)
+            ->assertJsonPath('data.missing_requirements', ['image'])
+            ->assertJsonPath('data.published_at', null);
+
+        expect(Product::visibleInStore()->count())->toBe(0);
+    });
+});
+
+describe('delete', function () {
+    it('refuses to delete a product that is in an order', function () {
+        adminAs('staff');
+        $product = Product::factory()->published()->create();
+        OrderItem::factory()->create(['product_id' => $product->id, 'variant_id' => $product->variants()->value('id')]);
+
+        $this->deleteJson(route('admin.products.destroy', $product))
+            ->assertConflict()
+            ->assertJsonPath('code', 'IN_USE');
+
+        expect($product->fresh())->not->toBeNull();
+    });
+
+    it('deletes a product with its variants, images and image files', function () {
+        Storage::fake('public');
+        adminAs('staff');
+        $product = Product::factory()->published()->create();
+        $pathBase = $product->images()->value('path_base');
+        Storage::disk('public')->put("{$pathBase}-md.webp", 'x');
+
+        $this->deleteJson(route('admin.products.destroy', $product))->assertNoContent();
+
+        expect(Product::count())->toBe(0)
+            ->and(Variant::count())->toBe(0)
+            ->and(ProductImage::count())->toBe(0);
+        Storage::disk('public')->assertMissing("{$pathBase}-md.webp");
+    });
+});
+
+it('duplicates a product hidden, with the same variants and images and a new slug', function () {
+    Storage::fake('public');
+    adminAs('staff');
+    $source = Product::factory()->published()->create(['name_ar' => 'كاميرا', 'name_en' => 'Camera', 'slug' => 'camera']);
+    $value = OptionValue::factory()->create();
+    $source->optionTypes()->attach($value->option_type_id, ['position' => 1]);
+    $source->variants()->first()->values()->attach($value);
+    $pathBase = $source->images()->value('path_base');
+    Storage::disk('public')->put("{$pathBase}-lg.webp", 'image');
+    Product::factory()->create(['slug' => 'camera-copy']);
+
+    $response = $this->postJson(route('admin.products.duplicate', $source))
+        ->assertCreated()
+        ->assertJsonPath('data.name_ar', 'كاميرا (نسخة)')
+        ->assertJsonPath('data.name_en', 'Camera (copy)')
+        ->assertJsonPath('data.slug', 'camera-copy-2')
+        ->assertJsonPath('data.is_visible', false)
+        ->assertJsonPath('data.is_publishable', true)
+        ->assertJsonPath('data.option_types.0.value_ids', [$value->id])
+        ->assertJsonPath('data.variants.0.retail_price', '100.00')
+        ->assertJsonCount(1, 'data.images');
+
+    $copy = Product::find($response->json('data.id'));
+    $copyImage = $copy->images()->value('path_base');
+
+    expect($copyImage)->toStartWith("products/{$copy->id}/")
+        ->and($copy->published_at)->toBeNull();
+    Storage::disk('public')->assertExists("{$copyImage}-lg.webp");
+    Storage::disk('public')->assertExists("{$pathBase}-lg.webp");
+});
+
+describe('list', function () {
+    it('lists the newest first with the list item fields', function () {
+        adminAs('staff');
+        $older = Product::factory()->published()->create();
+        $newer = Product::factory()->create();
+        Variant::factory()->for($newer)->create();
+
+        $this->getJson(route('admin.products.index'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.per_page', 25)
+            ->assertJsonPath('data.0.id', $newer->id)
+            ->assertJsonPath('data.0.missing_requirements', ['image'])
+            ->assertJsonPath('data.0.image', null)
+            ->assertJsonPath('data.1.id', $older->id)
+            ->assertJsonPath('data.1.display_retail_price', '100.00')
+            ->assertJsonPath('data.1.single_variant_id', $older->variants()->value('id'))
+            ->assertJsonPath('data.1.missing_requirements', [])
+            ->assertJsonStructure(['data' => [['category' => ['id', 'name_ar']]]])
+            ->assertJsonPath('data.1.image.md', Storage::disk('public')->url($older->images()->value('path_base').'-md.webp'));
+    });
+
+    it('filters products that have an active variant without a retail price', function () {
+        adminAs('staff');
+        Product::factory()->published()->create();
+        $pending = Product::factory()->published()->create();
+        Variant::factory()->for($pending)->create(['combination_key' => 'x', 'retail_price' => null]);
+        $archived = Product::factory()->published()->create();
+        Variant::factory()->for($archived)->create(['combination_key' => 'x', 'retail_price' => null, 'status' => VariantStatus::Archived]);
+
+        $this->getJson(route('admin.products.index', ['pending_pricing' => 1]))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $pending->id)
+            ->assertJsonPath('data.0.single_variant_id', null);
+    });
+
+    it('filters incomplete products and searches the normalized names and model', function () {
+        adminAs('staff');
+        $product = Product::factory()->published()->create(['name_ar' => 'إطلالة', 'model_number' => 'DS-2CD1043']);
+        app(ProductDisplayService::class)->recompute($product);
+        $incomplete = Product::factory()->create();
+
+        $this->getJson(route('admin.products.index', ['incomplete' => 1]))->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $incomplete->id);
+        $this->getJson(route('admin.products.index', ['q' => 'اطلاله']))->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $product->id);
+        $this->getJson(route('admin.products.index', ['q' => 'ds-2cd']))->assertJsonPath('meta.total', 1);
+    });
+});
+
+it('requires products.manage', function () {
+    $this->withToken(User::factory()->create()->createToken('store', ['store'])->plainTextToken)
+        ->getJson(route('admin.products.index'))
+        ->assertForbidden();
+});

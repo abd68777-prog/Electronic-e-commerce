@@ -5,6 +5,8 @@ namespace App\Models;
 use App\Enums\VariantStatus;
 use App\Models\Concerns\Translatable;
 use Database\Factories\ProductFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -131,5 +133,23 @@ class Product extends Model
     public function orderItems(): HasMany
     {
         return $this->hasMany(OrderItem::class);
+    }
+
+    /**
+     * Products a customer can see: visible, publishable, in a visible category whose parent
+     * (if any) is visible too. Every store query starts here.
+     *
+     * @param  Builder<Product>  $query
+     */
+    #[Scope]
+    protected function visibleInStore(Builder $query): void
+    {
+        $query->where('products.is_visible', true)
+            ->where('products.is_publishable', true)
+            ->whereHas('category', function (Builder $category): void {
+                $category->where('is_visible', true)->where(function (Builder $level): void {
+                    $level->whereNull('parent_id')->orWhereHas('parent', fn (Builder $parent) => $parent->where('is_visible', true));
+                });
+            });
     }
 }

@@ -17,7 +17,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
-use App\Services\PricingService;
+use App\Services\ProductDisplayService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Smartlife\Locations\Models\Governorate;
@@ -253,14 +253,14 @@ class DemoSeeder extends Seeder
             'featured_sort' => $index,
             'is_visible' => true,
             'wholesale_excluded' => $spec['wholesale_excluded'] ?? false,
-            'search_text' => mb_strtolower(trim($nameAr.' '.$nameEn.' '.$spec['model'])),
+            'search_text' => '',
         ]);
 
         foreach ($spec['options'] ?? [] as $position => $typeKey) {
             $product->optionTypes()->attach($types[$typeKey]->id, ['position' => $position + 1]);
         }
 
-        $variants = collect($spec['variants'])->map(function (array $variantSpec, int $sort) use ($product, $spec): Variant {
+        collect($spec['variants'])->each(function (array $variantSpec, int $sort) use ($product, $spec): Variant {
             [$valueKeys, $retail, $wholesale] = $variantSpec;
             $compareAt = $variantSpec[3] ?? null;
             $available = $variantSpec[4] ?? true;
@@ -282,19 +282,7 @@ class DemoSeeder extends Seeder
 
         $product->images()->create(['path_base' => 'demo/placeholder', 'width' => 1600, 'height' => 1600, 'sort' => 0]);
 
-        // TODO(T10): replace with ProductDisplayService::recompute($product) once it exists.
-        $available = $variants->where('is_available', true);
-        $display = ($available->isNotEmpty() ? $available : $variants)->sortBy(fn (Variant $variant) => (float) $variant->retail_price)->first();
-
-        $product->forceFill([
-            'display_variant_id' => $display->id,
-            'display_retail_price' => $display->retail_price,
-            'display_compare_at_price' => $display->compare_at_price,
-            'display_wholesale_price' => app(PricingService::class)->wholesaleFor($display->setRelation('product', $product)),
-            'is_available' => $available->isNotEmpty(),
-            'is_publishable' => true,
-            'published_at' => now(),
-        ])->save();
+        app(ProductDisplayService::class)->recompute($product);
     }
 
     private function seedUsers(): void

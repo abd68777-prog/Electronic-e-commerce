@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\Category;
 use App\Models\Product;
+use App\Services\ProductDisplayService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -17,16 +18,16 @@ class RecomputeCategoryProducts implements ShouldQueue
 
     public function __construct(public readonly int $categoryId) {}
 
-    public function handle(): void
+    public function handle(ProductDisplayService $display): void
     {
         $categoryIds = Category::query()
             ->whereKey($this->categoryId)
             ->orWhere('parent_id', $this->categoryId)
             ->pluck('id');
 
-        Product::query()->whereIn('category_id', $categoryIds)->chunkById(200, function ($products): void {
+        Product::query()->whereIn('category_id', $categoryIds)->chunkById(200, function ($products) use ($display): void {
             foreach ($products as $product) {
-                // TODO(T10): app(ProductDisplayService::class)->refresh($product);
+                $display->recompute($product);
             }
         });
     }

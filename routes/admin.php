@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
+use App\Http\Controllers\Api\V1\Admin\ProductController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -63,3 +64,15 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(funct
             Route::delete('{value}', 'destroy')->whereNumber('value')->name('destroy');
         });
 });
+
+// Products.
+Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller(ProductController::class)
+    ->prefix('products')->name('products.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::get('{product}', 'show')->whereNumber('product')->name('show');
+        Route::patch('{product}', 'update')->whereNumber('product')->name('update');
+        Route::delete('{product}', 'destroy')->whereNumber('product')->name('destroy');
+        Route::post('{product}/duplicate', 'duplicate')->whereNumber('product')->name('duplicate');
+        Route::patch('{product}/visibility', 'visibility')->whereNumber('product')->name('visibility');
+    });

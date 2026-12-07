@@ -1,0 +1,120 @@
+<?php
+
+namespace App\Services;
+
+use App\Enums\OrderStatus;
+use App\Enums\TraderStatus;
+use App\Enums\UserStatus;
+use App\Enums\UserType;
+use App\Models\TraderProfile;
+use App\Models\User;
+use App\Support\Phone;
+use Illuminate\Database\Eloquent\Builder;
+
+/**
+ * The panel's lists and pages of store accounts (customers and traders).
+ */
+class CustomerService
+{
+    /** Orders that count towards confirmed_total: confirmed and every later step. */
+    public const CONFIRMED_STATUSES = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
+
+    /**
+     * Store accounts, newest first, with orders_count and confirmed_total.
+     *
+     * @param  array{type?: string, status?: string, q?: string}  $filters
+     * @return Builder<User>
+     */
+    public function customersQuery(array $filters): Builder
+    {
+        return $this->withOrderTotals(User::query())
+            ->whereIn('type', [UserType::Customer, UserType::Trader])
+            ->with('traderProfile')
+            ->when(isset($filters['type']), fn ($query) => $query->where('type', $filters['type']))
+            ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
+            ->when(filled($filters['q'] ?? null), fn ($query) => $query->where(fn ($match) => $this->matchPerson($match, $filters['q'])))
+            ->latest('id');
+    }
+
+    /**
+     * Trader profiles in one status: pending ones oldest application first, the others latest
+     * decision first.
+     *
+     * @return Builder<TraderProfile>
+     */
+    public function tradersQuery(TraderStatus $status, ?string $q): Builder
+    {
+        $query = TraderProfile::query()
+            ->with(['user', 'governorate'])
+            ->where('status', $status)
+            ->when(filled($q), fn ($query) => $query->where(function ($match) use ($q): void {
+                $match->where('shop_name', 'like', '%'.trim($q).'%')
+                    ->orWhereHas('user', fn ($user) => $this->matchPerson($user, $q));
+            }));
+
+        return $status === TraderStatus::Pending
+            ? $query->orderBy('submitted_at')->orderBy('id')
+            : $query->orderByDesc('decided_at')->orderByDesc('id');
+    }
+
+    /**
+     * A store account with its counts; admin accounts are not found.
+     */
+    public function findStoreUser(int $id): User
+    {
+        return $this->withOrderTotals(User::query())
+            ->whereIn('type', [UserType::Customer, UserType::Trader])
+            ->findOrFail($id);
+    }
+
+    /**
+     * The trader profile of a store account, by the user's id.
+     */
+    public function findTraderProfile(int $userId): TraderProfile
+    {
+        $user = $this->findStoreUser($userId);
+
+        return $user->traderProfile()->firstOrFail()->setRelation('user', $user);
+    }
+
+    /**
+     * Whether another, blocked account has this user's phone.
+     */
+    public function phoneMatchesBlocked(User $user): bool
+    {
+        return $user->phone !== null && User::query()
+            ->where('phone', $user->phone)
+            ->whereKeyNot($user->id)
+            ->where('status', UserStatus::Blocked)
+            ->exists();
+    }
+
+    /**
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    private function withOrderTotals(Builder $query): Builder
+    {
+        return $query
+            ->withCount('orders')
+            ->withSum(['orders as confirmed_total' => fn ($orders) => $orders->whereIn('status', self::CONFIRMED_STATUSES)], 'total');
+    }
+
+    /**
+     * Name, email or phone (a local phone is normalized to +963…).
+     *
+     * @param  Builder<User>  $query
+     */
+    private function matchPerson(Builder $query, string $q): void
+    {
+        $q = trim($q);
+
+        $query->where('name', 'like', '%'.$q.'%')
+            ->orWhere('email', 'like', '%'.mb_strtolower($q).'%');
+
+        if (preg_match('/^[\d\s+\-().]{3,}$/', $q) === 1) {
+            $query->orWhere('phone', 'like', '%'.ltrim(Phone::normalize($q), '+').'%')
+                ->orWhere('phone', 'like', '%'.preg_replace('/\D/', '', $q).'%');
+        }
+    }
+}

@@ -5,11 +5,13 @@ use App\Http\Controllers\Api\V1\Admin\AuthController;
 use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController;
+use App\Http\Controllers\Api\V1\Admin\CustomerController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\OrderController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\TraderController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
 use Illuminate\Support\Facades\Route;
@@ -123,4 +125,29 @@ Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(O
         Route::post('{order}/cancel', 'cancel')->whereNumber('order')->name('cancel');
         Route::post('{order}/notes', 'addNote')->whereNumber('order')->name('notes.store');
         Route::get('{order}/receipts/{receiptId}', 'receiptUrl')->whereNumber(['order', 'receiptId'])->name('receipts.show');
+    });
+
+// Customers: viewing, blocking and converting to a trader. {id} is the user's id.
+Route::middleware('admin.auth')->controller(CustomerController::class)->prefix('customers')->name('customers.')
+    ->whereNumber('id')->group(function () {
+        Route::middleware('can:'.Abilities::CUSTOMERS_VIEW)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('{id}', 'show')->name('show');
+        });
+        Route::middleware('can:'.Abilities::CUSTOMERS_BLOCK)->group(function () {
+            Route::post('{id}/block', 'block')->name('block');
+            Route::post('{id}/unblock', 'unblock')->name('unblock');
+        });
+        Route::post('{id}/convert-to-trader', 'convertToTrader')->middleware('can:'.Abilities::TRADERS_MANAGE)->name('convert-to-trader');
+    });
+
+// Traders. {id} is the user's id.
+Route::middleware(['admin.auth', 'can:'.Abilities::TRADERS_MANAGE])->controller(TraderController::class)
+    ->prefix('traders')->name('traders.')->whereNumber('id')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('{id}', 'show')->name('show');
+        Route::post('{id}/approve', 'approve')->name('approve');
+        Route::post('{id}/reject', 'reject')->name('reject');
+        Route::post('{id}/suspend', 'suspend')->name('suspend');
+        Route::post('{id}/reactivate', 'reactivate')->name('reactivate');
     });

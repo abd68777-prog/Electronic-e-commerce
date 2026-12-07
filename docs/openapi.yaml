@@ -339,6 +339,23 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T22:
+    title: 'اللوحة: الزبائن والتجار والحظر'
+    date: '2026-12-07'
+    notes:
+      - انتقالات التاجر (approve وreject وsuspend وreactivate وconvert-to-trader) في TraderStatusService، كل واحد UPDATE شرطي على الحالة الحالية مع سطر trader_status_history. الحالة الخاطئة 409 STATE_CONFLICT مع details.status (الحالة الحالية أو null)، كما في reapply.
+      - approve وconvert-to-trader يجعلان users.type = trader. suspend لا يحذف الرموز - التاجر يبقى داخلاً ويُسعَّر بالمفرق من طلبه التالي (PricingService يقرأ الحالة من القاعدة).
+      - convert-to-trader للزبون بلا ملف أو بملف rejected فقط (يُحدَّث الملف نفسه)، والمصدر manual. غير ذلك 409. يرجع 200 حتى لو أُنشئ الملف، كما في العقد.
+      - كل قرار يطلق TraderStatusChanged(profile, from, to, reason) بـ ShouldDispatchAfterCommit لبريد T27، ولا يطلق شيئاً مع 409.
+      - block على حساب محظور وunblock على حساب غير محظور 409 STATE_CONFLICT مع details.status. unblock يجعل الحساب active ويفرغ حقول الحظر، وملف التاجر يبقى كما هو.
+      - '{id} في /admin/customers و/admin/traders معرّف المستخدم. حساب لوحة 404، ومستخدم بلا ملف تاجر على /admin/traders 404.'
+      - قائمة التجار - pending بـ submitted_at الأقدم أولاً، وباقي الحالات بـ decided_at الأحدث أولاً. q على الاسم والبريد والهاتف (المحلي يُطبّع إلى +963) واسم المحل.
+      - confirmed_total مجموع total للطلبات CONFIRMED وPREPARING وOUT_FOR_DELIVERY وDELIVERED. orders_count كل الطلبات.
+      - blocked_reason في AdminCustomerDetail null لمن لا يملك customers.block (الموظف)، وblocked_by بشكل ActorRef أو null.
+      - phone_matches_blocked في AdminTraderDetail حساب محظور آخر بنفس الهاتف، بخلاف T21 حيث يشمل صاحب الطلب نفسه.
+      - cr_image_url رابط موقّع 5 دقائق من PrivateFileService (trader-doc)، أو null بلا صورة.
+      - التدقيق (type=trader وcustomer.blocked/unblocked) مؤجل إلى T28 - TODO في الخدمات.
+
   T21:
     title: 'اللوحة: إدارة الطلبات'
     date: '2026-12-07'
@@ -2815,6 +2832,7 @@ paths:
     post:
       tags: [Admin Traders]
       summary: 'إعادة تفعيل: suspended ← approved'
+      description: الانتقال من حالة غير مسموحة 409 STATE_CONFLICT مع details.status الحالية (لكل أفعال التجار، T22).
       operationId: adminReactivateTrader
       x-ability: traders.manage
       security: [{adminToken: []}]
@@ -4983,7 +5001,7 @@ components:
               format: uri
               nullable: true
               description: رابط موقّع صالح 5 دقائق لصورة السجل التجاري
-            phone_matches_blocked: {type: boolean}
+            phone_matches_blocked: {type: boolean, description: حساب محظور آخر بنفس الهاتف (T22)}
             user_status: {type: string, enum: [active, blocked]}
             history:
               type: array

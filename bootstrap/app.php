@@ -1,6 +1,9 @@
 <?php
 
 use App\Exceptions\ApiException;
+use App\Http\Middleware\EnsureNotBlocked;
+use App\Http\Middleware\EnsureStoreUser;
+use App\Http\Middleware\OptionalStoreAuth;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
@@ -9,6 +12,8 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\Http\Middleware\CheckAbilities;
+use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -28,6 +33,20 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Global, so the locale is also set for 404s on unknown routes.
         $middleware->append(SetLocale::class);
+
+        $middleware->alias([
+            'abilities' => CheckAbilities::class,
+            'ability' => CheckForAnyAbility::class,
+            'store.optional' => OptionalStoreAuth::class,
+        ]);
+
+        // Protected store routes: a store token of a customer or trader who is not blocked.
+        $middleware->group('store.auth', [
+            'auth:sanctum',
+            CheckAbilities::class.':store',
+            EnsureStoreUser::class,
+            EnsureNotBlocked::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $isApi = fn (Request $request) => $request->is('api/*') || $request->expectsJson();

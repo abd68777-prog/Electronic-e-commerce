@@ -183,6 +183,14 @@ return [
         'quantity' => 'الكمية',
         'price' => 'السعر',
         'code' => 'الرمز',
+        'type' => 'نوع الحساب',
+        'locale' => 'اللغة',
+        'shop_name' => 'اسم المحل',
+        'governorate_id' => 'المحافظة',
+        'district_id' => 'الحي',
+        'district_other' => 'الحي',
+        'cr_image' => 'صورة السجل التجاري',
+        'token' => 'رمز الاستعادة',
     ],
 
 ];

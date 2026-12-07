@@ -127,6 +127,21 @@ x-implementation-notes:
       - isApprovedTrader يستعلم حالة ملف التاجر من القاعدة في كل استدعاء، والمستخدم المحظور ليس تاجراً مقبولاً حتى لو ملفه approved.
       - التاجر المقبول على منتج بلا سعر جملة (مستثنى أو بلا نسبة) يأخذ المفرق مع wholesale_min_qty، وبلا compare_at_price.
       - discount_pct عدد صحيح بتقريب النصف للأعلى (مثلاً 120 → 100 يعطي 17).
+  T06:
+    title: 'المصادقة في المتجر: التسجيل والدخول واستعادة كلمة المرور'
+    date: '2026-12-07'
+    notes:
+      - 'الهاتف يُطبّع قبل التحقق إلى صيغة دولية - 0944 123 456 أو 944123456 تصير +963944123456، و00963… تصير +963…، ثم يُفحص بنمط E.164 (+ ثم 7 إلى 15 رقماً).'
+      - LOGIN_THROTTLED يُرجع مع details.retry_after ترويسة Retry-After أيضاً كما في استجابة Throttled. أُضيف لـ ApiException معامل headers اختياري.
+      - 'العدّاد يحسب البيانات الخاطئة فقط (ومنها حسابات الإدارة). المحظور بكلمة صحيحة يأخذ 403 ACCOUNT_BLOCKED ويُصفَّر عداده. /auth/login لا يخضع لحد IP، فحمايته بمفتاح البريد فقط.'
+      - 'register وforgot-password وreset-password تحت محدد store-auth - 10 طلبات في الدقيقة لكل IP، وتتجاوزه 429 TOO_MANY_REQUESTS.'
+      - 'forgot-password يتجاهل بصمت حسابات الإدارة والمحظورين (الاستجابة نفسها 202). reset-password لحساب إدارة من مسار المتجر يُرجع 422 رمزاً غير صالح.'
+      - 'رابط الاستعادة {STORE_URL}/{locale}/auth/reset?token=…&email=… بلغة المستخدم المحفوظة (User::preferredLocale). STORE_URL وADMIN_URL في config/smartlife.php. رابط استعادة حسابات الإدارة يُضاف في T07.'
+      - 'locale الحساب عند التسجيل - الحقل locale إن أُرسل، وإلا لغة الطلب من Accept-Language.'
+      - سطر trader_status_history الأول (null ← pending) actor_id فيه هو التاجر نفسه.
+      - 'can_checkout = false فقط لتاجر مصدره signup وحالته pending، كما في وصف StoreUser.'
+      - 'TraderApplied يُطلق بعد الالتزام (ShouldDispatchAfterCommit)، ولا مستمعين له بعد: التنبيه والبريد في مهامهما.'
+      - 'Middleware: مجموعة store.auth = auth:sanctum + abilities:store + EnsureStoreUser + EnsureNotBlocked، وstore.optional = OptionalStoreAuth للمسارات العامة. سُجّل aliasا Sanctum abilities وability.'
 
 paths:
   # ───────────────────────────── المتجر: الكتالوج ─────────────────────────────

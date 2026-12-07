@@ -14,6 +14,7 @@ return [
     */
 
     'reset' => 'Your password has been reset.',
+    'sent_if_exists' => 'If this email is registered, you will receive a link to set a new password.',
     'sent' => 'We have emailed your password reset link.',
     'throttled' => 'Please wait before retrying.',
     'token' => 'This password reset token is invalid.',

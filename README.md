@@ -171,9 +171,9 @@ vendor/bin/pint
 | `FORBIDDEN` | 403 | لا صلاحية |
 | `NOT_FOUND` | 404 | مسار أو عنصر غير موجود |
 | `TOO_MANY_REQUESTS` | 429 | تجاوز حد الطلبات؛ `details.retry_after` بالثواني |
-| `ACCOUNT_BLOCKED` | — | الحساب محظور |
+| `ACCOUNT_BLOCKED` | 403 | الحساب محظور (وتُلغى رموزه) |
 | `TRADER_PENDING` | — | حساب التاجر قيد المراجعة |
-| `LOGIN_THROTTLED` | — | محاولات دخول كثيرة |
+| `LOGIN_THROTTLED` | 429 | 5 محاولات دخول فاشلة للبريد نفسه؛ يُمنع 15 دقيقة، و`details.retry_after` بالثواني |
 | `ITEM_UNAVAILABLE` | — | منتج لم يعد متوفراً |
 | `PRICE_CHANGED` | — | تغيّرت الأسعار منذ عرض الطلب |
 | `COUPON_INVALID` | — | كوبون غير صالح |

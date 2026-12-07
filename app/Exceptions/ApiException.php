@@ -13,22 +13,25 @@ class ApiException extends RuntimeException
 {
     /**
      * @param  array<string, mixed>  $details
+     * @param  array<string, string|int>  $headers
      */
     public function __construct(
         public readonly string $errorCode,
         public readonly int $httpStatus = 400,
         public readonly array $details = [],
         ?string $message = null,
+        public readonly array $headers = [],
     ) {
         parent::__construct($message ?? $errorCode);
     }
 
     /**
      * @param  array<string, mixed>  $details
+     * @param  array<string, string|int>  $headers  e.g. ['Retry-After' => 60]
      */
-    public static function make(string $code, int $status = 400, array $details = []): self
+    public static function make(string $code, int $status = 400, array $details = [], array $headers = []): self
     {
-        return new self($code, $status, $details);
+        return new self($code, $status, $details, headers: $headers);
     }
 
     /**
@@ -47,6 +50,6 @@ class ApiException extends RuntimeException
     {
         $message = $this->getMessage() !== $this->errorCode ? $this->getMessage() : null;
 
-        return self::respond($this->errorCode, $this->httpStatus, $this->details, $message);
+        return self::respond($this->errorCode, $this->httpStatus, $this->details, $message)->withHeaders($this->headers);
     }
 }

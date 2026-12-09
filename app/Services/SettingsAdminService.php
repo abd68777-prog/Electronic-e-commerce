@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Exceptions\ApiException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -12,7 +14,7 @@ use Illuminate\Validation\ValidationException;
  */
 class SettingsAdminService
 {
-    public function __construct(private readonly SettingsService $settings) {}
+    public function __construct(private readonly SettingsService $settings, private readonly AuditLogger $audit) {}
 
     /**
      * @return array<string, mixed>
@@ -28,7 +30,7 @@ class SettingsAdminService
      */
     public function updateStore(array $data): array
     {
-        $this->settings->set(SettingsService::STORE, [
+        $this->save(SettingsService::STORE, 'settings.store_updated', [
             'name_ar' => $data['name_ar'],
             'name_en' => $data['name_en'] ?? null,
             'logo_path' => $data['logo_path'] ?? null,
@@ -41,7 +43,7 @@ class SettingsAdminService
             'social' => (object) array_filter($data['social'] ?? [], fn (mixed $url) => filled($url)),
         ]);
 
-        // TODO(T28): audit settings.store with before/after. TODO(T29): revalidate `settings`.
+        // TODO(T29): revalidate `settings`.
         return $this->store();
     }
 
@@ -72,9 +74,9 @@ class SettingsAdminService
             throw ApiException::make('VALIDATION_FAILED', 422, ['shamcash' => 'not_configured']);
         }
 
-        $this->settings->set(SettingsService::PAYMENT_METHODS, $methods);
+        $this->save(SettingsService::PAYMENT_METHODS, 'settings.payments_updated', $methods);
 
-        // TODO(T28): audit settings.payments with before/after. TODO(T29): revalidate `settings`.
+        // TODO(T29): revalidate `settings`.
         return $this->payments();
     }
 
@@ -92,7 +94,7 @@ class SettingsAdminService
      */
     public function updateShamcash(array $data): array
     {
-        $this->settings->set(SettingsService::SHAMCASH, [
+        $this->save(SettingsService::SHAMCASH, 'settings.shamcash_updated', [
             'account_number' => $data['account_number'],
             'account_name' => $data['account_name'],
             'qr_path' => $data['qr_path'] ?? null,
@@ -100,7 +102,24 @@ class SettingsAdminService
             'instructions_en' => $data['instructions_en'] ?? null,
         ]);
 
-        // TODO(T28): audit settings.shamcash with before/after. TODO(T29): revalidate `settings`.
+        // TODO(T29): revalidate `settings`.
         return $this->shamcash();
+    }
+
+    /**
+     * Replaces one settings group and audits the keys that changed (subject setting, no id).
+     *
+     * @param  array<string, mixed>  $value
+     */
+    private function save(string $key, string $action, array $value): void
+    {
+        DB::transaction(function () use ($key, $action, $value): void {
+            [$before, $after] = $this->audit->diff((array) $this->settings->get($key, []), $value);
+            $this->settings->set($key, $value);
+
+            if ($after !== []) {
+                $this->audit->log(AuditType::Settings, $action, 'setting', $before, $after);
+            }
+        });
     }
 }

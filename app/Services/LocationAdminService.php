@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Exceptions\ApiException;
 use App\Models\Address;
 use App\Models\Order;
@@ -21,7 +22,7 @@ use Smartlife\Locations\Models\Governorate;
  */
 class LocationAdminService
 {
-    public function __construct(private readonly SortService $sorter) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
 
     /**
      * @return Collection<int, Governorate>
@@ -36,9 +37,10 @@ class LocationAdminService
      */
     public function updateGovernorate(Governorate $governorate, array $data): Governorate
     {
-        $governorate->update($data);
-
-        // TODO(T28): audit location.governorate_updated with before/after.
+        DB::transaction(function () use ($governorate, $data): void {
+            $governorate->update($data);
+            $this->audit->logChanges(AuditType::Location, 'governorate.updated', $governorate);
+        });
 
         return $governorate->loadCount('districts');
     }
@@ -62,8 +64,12 @@ class LocationAdminService
     {
         $sort = (int) District::query()->where('governorate_id', $data['governorate_id'])->max('sort') + 1;
 
-        // TODO(T28): audit location.district_created.
-        return District::query()->create([...$data, 'sort' => $sort])->refresh();
+        return DB::transaction(function () use ($data, $sort): District {
+            $district = District::query()->create([...$data, 'sort' => $sort])->refresh();
+            $this->audit->logCreated(AuditType::Location, 'district.created', $district);
+
+            return $district;
+        });
     }
 
     /**
@@ -80,9 +86,8 @@ class LocationAdminService
             }
 
             $district->update($data);
+            $this->audit->logChanges(AuditType::Location, 'district.updated', $district);
         });
-
-        // TODO(T28): audit location.district_updated with before/after.
 
         return $district->refresh();
     }
@@ -92,9 +97,8 @@ class LocationAdminService
         DB::transaction(function () use ($district): void {
             $this->assertUnused(District::query()->lockForUpdate()->findOrFail($district->id));
             $district->delete();
+            $this->audit->logDeleted(AuditType::Location, 'district.deleted', $district);
         });
-
-        // TODO(T28): audit location.district_deleted.
     }
 
     /**
@@ -110,7 +114,7 @@ class LocationAdminService
             throw ValidationException::withMessages(['ids' => __('catalog.sort_ids_mismatch')]);
         }
 
-        $this->sorter->apply(District::query()->where('governorate_id', $governorateId), $ids);
+        $this->sorter->apply(District::query()->where('governorate_id', $governorateId), $ids, AuditType::Location, $governorateId);
     }
 
     /**

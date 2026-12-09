@@ -2,11 +2,13 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\AuditType;
 use App\Enums\VariantStatus;
 use App\Exceptions\ApiException;
 use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\Variant;
+use App\Services\AuditLogger;
 use App\Services\ProductDisplayService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +32,7 @@ class VariantService
     /** A box barcode: 8 to 14 digits (EAN-8, UPC-A, EAN-13, GTIN-14), check digit not verified. */
     public const BARCODE_PATTERN = '/^\d{8,14}$/';
 
-    public function __construct(private readonly ProductDisplayService $display) {}
+    public function __construct(private readonly ProductDisplayService $display, private readonly AuditLogger $audit) {}
 
     /**
      * Sets the product's option types and values and generates the variants from their
@@ -62,6 +64,18 @@ class VariantService
                         'label_ar' => self::label($variant, $currentPositions),
                     ])->values()->all(),
                 ]);
+            }
+
+            [$before, $after] = $this->audit->diff([
+                'option_type_ids' => $currentTypeIds,
+                'variant_keys' => $variants->where('status', VariantStatus::Active)->sortBy('sort')->pluck('combination_key')->values()->all(),
+            ], [
+                'option_type_ids' => $newTypeIds,
+                'variant_keys' => array_map('strval', array_keys($combinations)),
+            ]);
+
+            if ($after !== []) {
+                $this->audit->log(AuditType::Product, 'product.options_updated', $product, $before, $after);
             }
 
             DB::table('product_option_types')->where('product_id', $product->id)->delete();
@@ -173,8 +187,11 @@ class VariantService
                 $variant = $variants->get($update['id']);
                 $variant->fill(array_intersect_key($update, array_flip([...self::PRICE_FIELDS, 'is_available', 'sort', 'barcode'])));
 
-                // TODO(T28): audit price.updated with before/after when a price field changed.
                 $variant->save();
+
+                // One change of prices and other fields is two rows: price, and product for the rest.
+                $this->audit->logChanges(AuditType::Price, 'price.updated', $variant, self::PRICE_FIELDS);
+                $this->audit->logChanges(AuditType::Product, 'variant.updated', $variant, null, self::PRICE_FIELDS);
             }
 
             $this->display->recompute($product);
@@ -203,8 +220,11 @@ class VariantService
 
     public function setAvailability(Variant $variant, bool $available): Variant
     {
-        $variant->forceFill(['is_available' => $available])->save();
-        $this->display->recompute($variant->product);
+        DB::transaction(function () use ($variant, $available): void {
+            $variant->forceFill(['is_available' => $available])->save();
+            $this->audit->logChanges(AuditType::Product, 'variant.availability_changed', $variant, ['is_available']);
+            $this->display->recompute($variant->product);
+        });
 
         // TODO(T29): invalidate the store cache tags product:{id} and category:{category_id}.
 

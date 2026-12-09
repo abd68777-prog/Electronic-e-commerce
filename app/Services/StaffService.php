@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
@@ -24,6 +25,7 @@ class StaffService
     public function __construct(
         private readonly MailService $mail,
         private readonly EmailLinks $links,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -44,16 +46,20 @@ class StaffService
 
     public function invite(string $name, string $email, User $owner): User
     {
-        $staff = DB::transaction(fn (): User => User::query()->forceCreate([
-            'type' => UserType::Staff,
-            'status' => UserStatus::Active,
-            'name' => $name,
-            'email' => $email,
-            'password' => null,
-        ]));
+        $staff = DB::transaction(function () use ($name, $email): User {
+            $staff = User::query()->forceCreate([
+                'type' => UserType::Staff,
+                'status' => UserStatus::Active,
+                'name' => $name,
+                'email' => $email,
+                'password' => null,
+            ]);
 
-        // TODO(T28): audit staff.invited by $owner.
-        $this->sendInvitation($staff);
+            $this->audit->log(AuditType::Staff, 'staff.invited', 'staff', null, ['name' => $name, 'email' => $email], $staff->id);
+            $this->sendInvitation($staff);
+
+            return $staff;
+        });
 
         return $staff->refresh();
     }
@@ -67,8 +73,10 @@ class StaffService
             throw ApiException::make('STATE_CONFLICT', 409, ['has_password' => true]);
         }
 
-        // TODO(T28): audit staff.invite_resent.
-        $this->sendInvitation($staff);
+        DB::transaction(function () use ($staff): void {
+            $this->audit->log(AuditType::Staff, 'staff.invite_resent', 'staff', null, null, $staff->id);
+            $this->sendInvitation($staff);
+        });
     }
 
     public function disable(User $staff): User
@@ -86,24 +94,27 @@ class StaffService
             }
 
             $staff->tokens()->delete();
+            $this->audit->log(AuditType::Staff, 'staff.disabled', 'staff', ['status' => UserStatus::Active->value], ['status' => UserStatus::Disabled->value], $staff->id);
         });
 
-        // TODO(T28): audit staff.disabled.
         return $staff->refresh();
     }
 
     public function enable(User $staff): User
     {
-        $updated = User::query()->whereKey($staff->id)->where('status', UserStatus::Disabled)->update([
-            'status' => UserStatus::Active,
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($staff): void {
+            $updated = User::query()->whereKey($staff->id)->where('status', UserStatus::Disabled)->update([
+                'status' => UserStatus::Active,
+                'updated_at' => now(),
+            ]);
 
-        if ($updated !== 1) {
-            throw ApiException::make('STATE_CONFLICT', 409, ['status' => $staff->refresh()->status->value]);
-        }
+            if ($updated !== 1) {
+                throw ApiException::make('STATE_CONFLICT', 409, ['status' => $staff->refresh()->status->value]);
+            }
 
-        // TODO(T28): audit staff.enabled.
+            $this->audit->log(AuditType::Staff, 'staff.enabled', 'staff', ['status' => UserStatus::Disabled->value], ['status' => UserStatus::Active->value], $staff->id);
+        });
+
         return $staff->refresh();
     }
 

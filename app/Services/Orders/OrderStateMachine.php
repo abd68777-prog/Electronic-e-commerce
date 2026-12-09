@@ -3,6 +3,7 @@
 namespace App\Services\Orders;
 
 use App\Enums\ActorType;
+use App\Enums\AuditType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\ReceiptStatus;
@@ -10,6 +11,7 @@ use App\Events\OrderStatusChanged;
 use App\Exceptions\ApiException;
 use App\Models\Order;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\CouponService;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Http\UploadedFile;
@@ -21,7 +23,8 @@ use Throwable;
  * Every order transition, with its effects. A transition is one conditional update
  * (`WHERE status IN (:from)`), never a read then a write: when no row changes, someone else got
  * there first and it is 409 STATE_CONFLICT with the current status. The update, its effects and
- * the history row share one transaction; OrderStatusChanged goes out after the commit.
+ * the history row share one transaction; OrderStatusChanged goes out after the commit. Panel and
+ * system transitions are audited (type=order) in the same transaction; the customer's are not.
  */
 class OrderStateMachine
 {
@@ -34,6 +37,7 @@ class OrderStateMachine
     public function __construct(
         private readonly CouponService $coupons,
         private readonly PrivateFileService $files,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -41,7 +45,6 @@ class OrderStateMachine
      */
     public function confirm(Order $order, User $admin): Order
     {
-        // TODO(T28): audit order.confirm.
         return $this->transition($order, [OrderStatus::PendingReceiptReview, OrderStatus::PendingConfirmation], OrderStatus::Confirmed, ActorType::Admin, $admin, null, function (Order $order) use ($admin): void {
             $order->receipts()->where('status', ReceiptStatus::Pending)->update([
                 'status' => ReceiptStatus::Accepted, 'reviewed_by' => $admin->id, 'reviewed_at' => now(),
@@ -51,7 +54,6 @@ class OrderStateMachine
 
     public function rejectReceipt(Order $order, User $admin, string $reason): Order
     {
-        // TODO(T28): audit order.reject_receipt.
         return $this->transition($order, [OrderStatus::PendingReceiptReview], OrderStatus::ReceiptRejected, ActorType::Admin, $admin, $reason, function (Order $order) use ($admin, $reason): void {
             $order->receipts()->where('status', ReceiptStatus::Pending)->update([
                 'status' => ReceiptStatus::Rejected, 'reject_reason' => $reason, 'reviewed_by' => $admin->id, 'reviewed_at' => now(),
@@ -86,14 +88,12 @@ class OrderStateMachine
         $index = array_search($to, self::DELIVERY_STEPS, true);
         $from = $index === false || $index === 0 ? [] : array_slice(self::DELIVERY_STEPS, 0, $index);
 
-        // TODO(T28): audit order.advance.
         return $this->transition($order, $from, $to, ActorType::Admin, $admin);
     }
 
     /**
      * Cancels the order and returns its coupon use. The customer may cancel before confirmation
      * only; the panel may cancel any order that is not delivered or cancelled, and mark it as fraud.
-     * Blocking the customer along with it is T21/T22.
      */
     public function cancel(Order $order, ActorType $actorType, User $actor, string $reason, bool $fraud = false): Order
     {
@@ -107,7 +107,6 @@ class OrderStateMachine
             ...($actorType === ActorType::Admin && $fraud ? ['is_fraud' => true] : []),
         ];
 
-        // TODO(T28): audit order.cancel when the panel cancels.
         return $this->transition($order, $from, OrderStatus::Cancelled, $actorType, $actor, $reason, function (Order $order): void {
             $this->coupons->release($order);
         }, $attributes);
@@ -158,10 +157,28 @@ class OrderStateMachine
                 'actor_id' => $actor->id,
             ]);
 
+            if ($actorType !== ActorType::Customer) {
+                $this->audit->log(AuditType::Order, self::auditAction($to), $order, ['status' => $fromStatus?->value], [
+                    'status' => $to->value,
+                    ...($reason !== null && ! array_key_exists('cancel_reason', $attributes) ? ['reason' => $reason] : []),
+                    ...$attributes,
+                ]);
+            }
+
             OrderStatusChanged::dispatch($order, $fromStatus, $to, $actorType, $reason);
         });
 
         return $order->refresh()->load(['items', 'receipts', 'statusHistory']);
+    }
+
+    private static function auditAction(OrderStatus $to): string
+    {
+        return match ($to) {
+            OrderStatus::Confirmed => 'order.confirm',
+            OrderStatus::ReceiptRejected => 'order.reject_receipt',
+            OrderStatus::Cancelled => 'order.cancel',
+            default => 'order.advance',
+        };
     }
 
     private function conflict(Order $order): ApiException

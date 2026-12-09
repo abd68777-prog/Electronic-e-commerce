@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\BannerLinkType;
 use App\Enums\PageKey;
 use App\Models\Banner;
@@ -24,6 +25,7 @@ class ContentAdminService
         private readonly SortService $sorter,
         private readonly HtmlSanitizer $sanitizer,
         private readonly ContentService $content,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -41,14 +43,19 @@ class ContentAdminService
      */
     public function createBanner(array $data): Banner
     {
-        $banner = Banner::query()->create([
-            'link_type' => BannerLinkType::None,
-            'is_active' => true,
-            ...$this->withLink($data, BannerLinkType::tryFrom((string) ($data['link_type'] ?? '')) ?? BannerLinkType::None),
-            'sort' => (int) Banner::query()->max('sort') + 1,
-        ]);
+        $banner = DB::transaction(function () use ($data): Banner {
+            $banner = Banner::query()->create([
+                'link_type' => BannerLinkType::None,
+                'is_active' => true,
+                ...$this->withLink($data, BannerLinkType::tryFrom((string) ($data['link_type'] ?? '')) ?? BannerLinkType::None),
+                'sort' => (int) Banner::query()->max('sort') + 1,
+            ]);
+            $this->audit->logCreated(AuditType::Content, 'banner.created', $banner);
 
-        // TODO(T28): audit content.banner_created. TODO(T29): revalidate the `home` tag.
+            return $banner;
+        });
+
+        // TODO(T29): revalidate the `home` tag.
         return $banner->refresh();
     }
 
@@ -67,21 +74,26 @@ class ContentAdminService
                 self::IMAGE_FIELDS,
             )));
             $banner->save();
+            $this->audit->logChanges(AuditType::Content, 'banner.updated', $banner);
         });
 
         $this->deleteUnusedImages($replaced);
 
-        // TODO(T28): audit content.banner_updated with before/after. TODO(T29): revalidate `home`.
+        // TODO(T29): revalidate `home`.
         return $banner->refresh();
     }
 
     public function deleteBanner(Banner $banner): void
     {
         $images = array_values(array_filter($banner->only(self::IMAGE_FIELDS)));
-        $banner->delete();
+        DB::transaction(function () use ($banner): void {
+            $banner->delete();
+            $this->audit->logDeleted(AuditType::Content, 'banner.deleted', $banner);
+        });
+
         $this->deleteUnusedImages($images);
 
-        // TODO(T28): audit content.banner_deleted. TODO(T29): revalidate `home`.
+        // TODO(T29): revalidate `home`.
     }
 
     /**
@@ -89,7 +101,7 @@ class ContentAdminService
      */
     public function sortBanners(array $ids): void
     {
-        $this->sorter->apply(Banner::query(), $ids);
+        $this->sorter->apply(Banner::query(), $ids, AuditType::Content);
 
         // TODO(T29): revalidate `home`.
     }
@@ -114,13 +126,21 @@ class ContentAdminService
      */
     public function savePage(PageKey $key, array $data): Page
     {
-        $page = Page::query()->updateOrCreate(['key' => $key->value], [
-            ...$data,
-            'content_ar' => (string) $this->sanitizer->clean($data['content_ar']),
-            'content_en' => $this->sanitizer->clean($data['content_en'] ?? null),
-        ]);
+        $page = DB::transaction(function () use ($key, $data): Page {
+            $page = Page::query()->updateOrCreate(['key' => $key->value], [
+                ...$data,
+                'content_ar' => (string) $this->sanitizer->clean($data['content_ar']),
+                'content_en' => $this->sanitizer->clean($data['content_en'] ?? null),
+            ]);
 
-        // TODO(T28): audit content.page_updated. TODO(T29): revalidate `page:{key}`.
+            $page->wasRecentlyCreated
+                ? $this->audit->logCreated(AuditType::Content, 'page.updated', $page)
+                : $this->audit->logChanges(AuditType::Content, 'page.updated', $page);
+
+            return $page;
+        });
+
+        // TODO(T29): revalidate `page:{key}`.
         return $page->refresh();
     }
 

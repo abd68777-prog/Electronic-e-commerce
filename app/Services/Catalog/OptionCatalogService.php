@@ -2,11 +2,13 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\AuditType;
 use App\Enums\OptionDisplay;
 use App\Exceptions\ApiException;
 use App\Jobs\RecomputeOptionValueProducts;
 use App\Models\OptionType;
 use App\Models\OptionValue;
+use App\Services\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +21,7 @@ use Illuminate\Validation\ValidationException;
  */
 class OptionCatalogService
 {
-    public function __construct(private readonly SortService $sorter) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
 
     /**
      * @return Collection<int, OptionType>
@@ -48,11 +50,16 @@ class OptionCatalogService
      */
     public function createType(array $data): OptionType
     {
-        $type = OptionType::create([
-            'display' => OptionDisplay::Button,
-            ...$data,
-            'sort' => (int) OptionType::query()->max('sort') + 1,
-        ]);
+        $type = DB::transaction(function () use ($data): OptionType {
+            $type = OptionType::create([
+                'display' => OptionDisplay::Button,
+                ...$data,
+                'sort' => (int) OptionType::query()->max('sort') + 1,
+            ]);
+            $this->audit->logCreated(AuditType::Catalog, 'option_type.created', $type);
+
+            return $type;
+        });
 
         return $this->presentType($type);
     }
@@ -70,7 +77,10 @@ class OptionCatalogService
             throw ValidationException::withMessages(['display' => __('catalog.swatch_needs_colors')]);
         }
 
-        $type->update($data);
+        DB::transaction(function () use ($type, $data): void {
+            $type->update($data);
+            $this->audit->logChanges(AuditType::Catalog, 'option_type.updated', $type);
+        });
 
         return $this->presentType($type);
     }
@@ -87,6 +97,7 @@ class OptionCatalogService
         DB::transaction(function () use ($type): void {
             OptionValue::query()->where('option_type_id', $type->id)->delete();
             $type->delete();
+            $this->audit->logDeleted(AuditType::Catalog, 'option_type.deleted', $type);
         });
     }
 
@@ -95,10 +106,15 @@ class OptionCatalogService
      */
     public function createValue(OptionType $type, array $data): OptionValue
     {
-        $value = $type->values()->create([
-            ...$data,
-            'sort' => (int) OptionValue::query()->where('option_type_id', $type->id)->max('sort') + 1,
-        ]);
+        $value = DB::transaction(function () use ($type, $data): OptionValue {
+            $value = $type->values()->create([
+                ...$data,
+                'sort' => (int) OptionValue::query()->where('option_type_id', $type->id)->max('sort') + 1,
+            ]);
+            $this->audit->logCreated(AuditType::Catalog, 'option_value.created', $value);
+
+            return $value;
+        });
 
         return $this->presentValue($value);
     }
@@ -108,12 +124,15 @@ class OptionCatalogService
      */
     public function updateValue(OptionValue $value, array $data): OptionValue
     {
-        $value->update($data);
+        DB::transaction(function () use ($value, $data): void {
+            $value->update($data);
+            $this->audit->logChanges(AuditType::Catalog, 'option_value.updated', $value);
 
-        // Value names are part of the search text of the products that use them.
-        if ($value->wasChanged(['name_ar', 'name_en'])) {
-            RecomputeOptionValueProducts::dispatch($value->id)->afterCommit();
-        }
+            // Value names are part of the search text of the products that use them.
+            if ($value->wasChanged(['name_ar', 'name_en'])) {
+                RecomputeOptionValueProducts::dispatch($value->id)->afterCommit();
+            }
+        });
 
         return $this->presentValue($value);
     }
@@ -124,7 +143,10 @@ class OptionCatalogService
             throw ApiException::make('IN_USE', 409);
         }
 
-        $value->delete();
+        DB::transaction(function () use ($value): void {
+            $value->delete();
+            $this->audit->logDeleted(AuditType::Catalog, 'option_value.deleted', $value);
+        });
     }
 
     /**
@@ -132,7 +154,7 @@ class OptionCatalogService
      */
     public function sortTypes(array $ids): void
     {
-        $this->sorter->apply(OptionType::query(), $ids);
+        $this->sorter->apply(OptionType::query(), $ids, AuditType::Catalog);
     }
 
     /**
@@ -140,7 +162,7 @@ class OptionCatalogService
      */
     public function sortValues(OptionType $type, array $ids): void
     {
-        $this->sorter->apply(OptionValue::query()->where('option_type_id', $type->id), $ids);
+        $this->sorter->apply(OptionValue::query()->where('option_type_id', $type->id), $ids, AuditType::Catalog, $type->id);
     }
 
     private function isValueUsed(int $valueId): bool

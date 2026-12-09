@@ -4,11 +4,13 @@ namespace App\Services\Orders;
 
 use App\Auth\Abilities;
 use App\Enums\ActorType;
+use App\Enums\AuditType;
 use App\Enums\OrderStatus;
 use App\Enums\UserStatus;
 use App\Models\Order;
 use App\Models\OrderNote;
 use App\Models\User;
+use App\Services\AuditLogger;
 use App\Services\UserBlockService;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
@@ -26,6 +28,7 @@ class AdminOrderService
     public function __construct(
         private readonly OrderStateMachine $machine,
         private readonly UserBlockService $blocks,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -86,8 +89,12 @@ class AdminOrderService
 
     public function addNote(Order $order, User $admin, string $body): OrderNote
     {
-        // TODO(T28): audit order.note_added.
-        return $order->notes()->create(['user_id' => $admin->id, 'body' => $body])->load('user');
+        return DB::transaction(function () use ($order, $admin, $body): OrderNote {
+            $note = $order->notes()->create(['user_id' => $admin->id, 'body' => $body]);
+            $this->audit->log(AuditType::Order, 'order.note_added', $order, null, ['note_id' => $note->id, 'body' => $body]);
+
+            return $note->load('user');
+        });
     }
 
     /**

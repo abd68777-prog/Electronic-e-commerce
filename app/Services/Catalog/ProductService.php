@@ -2,11 +2,13 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\AuditType;
 use App\Enums\VariantStatus;
 use App\Exceptions\ApiException;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Variant;
+use App\Services\AuditLogger;
 use App\Services\HtmlSanitizer;
 use App\Services\ProductDisplayService;
 use App\Support\SearchNormalizer;
@@ -26,9 +28,16 @@ class ProductService
     /** The sizes a product image is stored in: {path_base}-{size}.webp on the public disk. */
     public const IMAGE_SIZES = ['sm', 'md', 'lg'];
 
+    /** Columns ProductDisplayService derives; they are not audited. */
+    public const DERIVED = [
+        'search_text', 'display_variant_id', 'display_retail_price', 'display_compare_at_price',
+        'display_wholesale_price', 'is_available', 'is_publishable', 'published_at',
+    ];
+
     public function __construct(
         private readonly ProductDisplayService $display,
         private readonly HtmlSanitizer $sanitizer,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -94,6 +103,7 @@ class ProductService
             $product->is_visible = false;
             $product->search_text = '';
             $product->save();
+            $this->audit->logCreated(AuditType::Product, 'product.created', $product, self::DERIVED);
 
             $product->variants()->create(['combination_key' => 'default', 'retail_price' => null, 'status' => VariantStatus::Active]);
 
@@ -101,8 +111,6 @@ class ProductService
 
             return $product;
         });
-
-        // TODO(T28): audit.
 
         return $product;
     }
@@ -124,10 +132,9 @@ class ProductService
             }
 
             $product->save();
+            $this->audit->logChanges(AuditType::Product, 'product.updated', $product, null, self::DERIVED);
             $this->display->recompute($product);
         });
-
-        // TODO(T28): audit.
 
         return $product;
     }
@@ -138,8 +145,11 @@ class ProductService
      */
     public function setVisibility(Product $product, bool $visible): Product
     {
-        $product->forceFill(['is_visible' => $visible])->save();
-        $this->display->recompute($product);
+        DB::transaction(function () use ($product, $visible): void {
+            $product->forceFill(['is_visible' => $visible])->save();
+            $this->audit->logChanges(AuditType::Product, 'product.visibility_changed', $product, ['is_visible']);
+            $this->display->recompute($product);
+        });
 
         return $product;
     }
@@ -156,7 +166,10 @@ class ProductService
 
         $images = $product->images()->get(['path_base', 'original_path']);
 
-        DB::transaction(fn () => $product->delete());
+        DB::transaction(function () use ($product): void {
+            $product->delete();
+            $this->audit->logDeleted(AuditType::Product, 'product.deleted', $product, [...self::DERIVED, 'description_ar', 'description_en']);
+        });
 
         foreach ($images as $image) {
             $this->deleteImageFiles($image->path_base);
@@ -187,6 +200,7 @@ class ProductService
                 $copy->slug = Slug::unique('products', [$source->slug.'-copy'], 'product');
                 $copy->is_visible = false;
                 $copy->save();
+                $this->audit->log(AuditType::Product, 'product.duplicated', $copy, null, ['source_id' => $source->id, 'name_ar' => $copy->name_ar, 'slug' => $copy->slug]);
 
                 foreach ($source->optionTypes()->get() as $type) {
                     $copy->optionTypes()->attach($type->id, ['position' => $type->pivot->position]);
@@ -220,8 +234,6 @@ class ProductService
 
             throw $exception;
         }
-
-        // TODO(T28): audit.
 
         return $copy;
     }

@@ -2,18 +2,21 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\AuditType;
 use App\Exceptions\ApiException;
 use App\Jobs\RecomputeBrandProducts;
 use App\Models\Brand;
+use App\Services\AuditLogger;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Admin brands. A brand is optional on a product; a brand that products use cannot be deleted.
  */
 class BrandService
 {
-    public function __construct(private readonly SortService $sorter) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
 
     /**
      * @return Collection<int, Brand>
@@ -36,9 +39,13 @@ class BrandService
         $brand = new Brand($data);
         $brand->slug = $data['slug'] ?? Slug::unique('brands', [$data['name_en'] ?? null, $data['name_ar']], 'brand');
         $brand->sort = (int) Brand::query()->max('sort') + 1;
-        $brand->save();
 
-        // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.
+        DB::transaction(function () use ($brand): void {
+            $brand->save();
+            $this->audit->logCreated(AuditType::Catalog, 'brand.created', $brand);
+        });
+
+        // TODO(T29): invalidate the store cache tags brand:{id} and home.
 
         return $this->present($brand);
     }
@@ -54,14 +61,17 @@ class BrandService
             $brand->slug = Slug::unique('brands', [$brand->name_en, $brand->name_ar], 'brand', $brand->id);
         }
 
-        $brand->save();
+        DB::transaction(function () use ($brand): void {
+            $brand->save();
+            $this->audit->logChanges(AuditType::Catalog, 'brand.updated', $brand);
 
-        // The brand's names are part of its products' search text.
-        if ($brand->wasChanged(['name_ar', 'name_en'])) {
-            RecomputeBrandProducts::dispatch($brand->id)->afterCommit();
-        }
+            // The brand's names are part of its products' search text.
+            if ($brand->wasChanged(['name_ar', 'name_en'])) {
+                RecomputeBrandProducts::dispatch($brand->id)->afterCommit();
+            }
+        });
 
-        // TODO(T28): audit. TODO(T29): invalidate the store cache tags brand:{id} and home.
+        // TODO(T29): invalidate the store cache tags brand:{id} and home.
 
         return $this->present($brand);
     }
@@ -72,7 +82,10 @@ class BrandService
             throw ApiException::make('IN_USE', 409);
         }
 
-        $brand->delete();
+        DB::transaction(function () use ($brand): void {
+            $brand->delete();
+            $this->audit->logDeleted(AuditType::Catalog, 'brand.deleted', $brand);
+        });
     }
 
     /**
@@ -80,6 +93,6 @@ class BrandService
      */
     public function sort(array $ids): void
     {
-        $this->sorter->apply(Brand::query(), $ids);
+        $this->sorter->apply(Brand::query(), $ids, AuditType::Catalog);
     }
 }

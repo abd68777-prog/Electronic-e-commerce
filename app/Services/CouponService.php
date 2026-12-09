@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\CartLineStatus;
 use App\Enums\CouponScope;
 use App\Enums\CouponUsageStatus;
@@ -34,7 +35,7 @@ class CouponService
 
     private const WORK_SCALE = 10;
 
-    public function __construct(private readonly PricingService $pricing) {}
+    public function __construct(private readonly PricingService $pricing, private readonly AuditLogger $audit) {}
 
     /**
      * @param  array{q?: ?string, is_active?: bool}  $filters
@@ -55,9 +56,12 @@ class CouponService
      */
     public function create(array $data): Coupon
     {
-        $coupon = Coupon::query()->create($this->normalize($data));
+        $coupon = DB::transaction(function () use ($data): Coupon {
+            $coupon = Coupon::query()->create($this->normalize($data));
+            $this->audit->logCreated(AuditType::Coupon, 'coupon.created', $coupon);
 
-        // TODO(T28): audit coupon.created.
+            return $coupon;
+        });
 
         return $coupon->refresh()->load('category');
     }
@@ -97,9 +101,10 @@ class CouponService
             throw ValidationException::withMessages(['ends_at' => __('coupons.ends_before_starts')]);
         }
 
-        $coupon->update($data);
-
-        // TODO(T28): audit coupon.updated with before/after.
+        DB::transaction(function () use ($coupon, $data): void {
+            $coupon->update($data);
+            $this->audit->logChanges(AuditType::Coupon, 'coupon.updated', $coupon);
+        });
 
         return $coupon->load('category');
     }
@@ -113,9 +118,10 @@ class CouponService
             throw ApiException::make('IN_USE', 409);
         }
 
-        $coupon->delete();
-
-        // TODO(T28): audit coupon.deleted.
+        DB::transaction(function () use ($coupon): void {
+            $coupon->delete();
+            $this->audit->logDeleted(AuditType::Coupon, 'coupon.deleted', $coupon);
+        });
     }
 
     /**

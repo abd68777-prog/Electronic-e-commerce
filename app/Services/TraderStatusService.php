@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\TraderSource;
 use App\Enums\TraderStatus;
 use App\Enums\UserType;
@@ -23,6 +24,8 @@ use Illuminate\Support\Str;
  */
 class TraderStatusService
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     /**
      * Applies for a trader account from "My account": a customer without a profile gets a pending
      * `upgrade` profile and stays a customer (still buying at retail while waiting); a rejected
@@ -161,7 +164,11 @@ class TraderStatusService
             $user->forceFill(['type' => UserType::Trader])->save();
             $this->recordTransition($profile, $from, TraderStatus::Approved, $admin);
 
-            // TODO(T28): audit trader.converted.
+            $this->audit->log(AuditType::Trader, 'trader.converted', 'trader', ['status' => $from?->value], [
+                'status' => TraderStatus::Approved->value,
+                'source' => TraderSource::Manual->value,
+                'shop_name' => $profile->shop_name,
+            ], $user->id);
             TraderStatusChanged::dispatch($profile, $from, TraderStatus::Approved);
 
             return $profile;
@@ -217,11 +224,24 @@ class TraderStatusService
 
             $this->recordTransition($profile, $from, $to, $admin, $reason);
 
-            // TODO(T28): audit trader.{action}.
+            $this->audit->log(AuditType::Trader, 'trader.'.self::auditVerb($from, $to), 'trader', ['status' => $from->value], [
+                'status' => $to->value,
+                ...($reason !== null ? ['reason' => $reason] : []),
+            ], $profile->user_id);
             TraderStatusChanged::dispatch($profile->refresh(), $from, $to, $reason);
         });
 
         return $profile->refresh();
+    }
+
+    private static function auditVerb(TraderStatus $from, TraderStatus $to): string
+    {
+        return match ($to) {
+            TraderStatus::Approved => $from === TraderStatus::Suspended ? 'reactivated' : 'approved',
+            TraderStatus::Rejected => 'rejected',
+            TraderStatus::Suspended => 'suspended',
+            default => $to->value,
+        };
     }
 
     /**

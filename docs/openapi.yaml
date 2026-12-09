@@ -106,6 +106,19 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  T28:
+    title: 'شاشة سجل التدقيق'
+    date: '2026-12-09'
+    applies_to: اللوحة (للمالك فقط - audit.view)
+    todo:
+      - 'شاشة قراءة فقط من GET /admin/audit-logs، الأحدث أولاً، بفلاتر actor (معرّف حساب لوحة) وtype وfrom/to (تواريخ دمشق Y-m-d). الموظف يأخذ 403، فلا يظهر الرابط له (القدرة audit.view في /admin/me).'
+      - 'كل سطر فيه type (جديد على العقد) - استعمله للعلامة واللون والفلتر بدل استنتاجه من action. القيم order وproduct وprice وtrader وcustomer وcoupon وsettings وcatalog وcontent وstaff وlocation.'
+      - 'before وafter كائنات بالحقول التي تغيّرت فقط (أو null)، فتُعرض كجدول حقل - قبل - بعد. الإنشاء before = null، والحذف after = null. الترتيب *.sorted فيه ids قبل وبعد.'
+      - 'actor = {id, name} أو null لفعل النظام. ip قد يكون null.'
+    behavior:
+      - 'action بصيغة {subject}.{verb} - مثل order.confirm وorder.advance وorder.cancel وorder.note_added وprice.updated وprice.category_updated وproduct.created وvariant.updated وbrand.sorted وtrader.approved وcustomer.blocked وstaff.disabled وsettings.store_updated. القائمة الكاملة في x-implementation-notes.T28.'
+      - 'subject_type - order وproduct وvariant وproduct_image وcategory وbrand وoption_type وoption_value وcoupon وbanner وpage وsetting وtrader وuser (الزبون) وstaff وgovernorate وdistrict. للتاجر subject_id معرّف المستخدم كما في /admin/traders/{id}.'
+      - 'تعديل واحد غيّر السعر وحقولاً أخرى يظهر سطرين - price بالأسعار وproduct بالباقي.'
   T27:
     title: 'البريد يُصمَّم في الواجهة (مسار تجهيز البريد)'
     date: '2026-12-09'
@@ -167,6 +180,20 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  T28:
+    title: 'سجل التدقيق'
+    date: '2026-12-09'
+    notes:
+      - AuditLogger في app/Services هو الكاتب الوحيد، ويُستدعى داخل معاملة الفعل نفسها، فالفعل الذي يفشل أو يرجع 409 لا يترك سطراً. الأفعال التي لم تكن في معاملة صارت فيها. المنفّذ من رمز اللوحة الحالي (null للنظام)، وip من الطلب.
+      - (قرار المالك) أُضيف الحقل type إلى AuditLog في الاستجابة (لم يكن في العقد) حتى تميّز الشاشة الأنواع دون استنتاجها من action.
+      - (قرار المالك) إعادة الترتيب تُسجّل - {subject}.sorted بنوع المجموعة، before/after = {ids}، وsubject_id صاحب المجموعة (التصنيف الأب أو نوع الخيار أو المنتج أو المحافظة) أو null. الترتيب نفسه لا يُسجّل.
+      - before/after الحقول التي تغيّرت فقط بقيمها بعد الـ casts (getChanges وgetPrevious)، بلا id وcreated_at وupdated_at وأعمدة العرض المشتقة للمنتج (display_* وsearch_text وis_available وis_publishable وpublished_at). الإنشاء before = null والحذف after = null بكل الحقول. حفظ بلا تغيير لا يكتب سطراً. أي مفتاح فيه password أو token أو secret يُحذف دائماً، في أي عمق.
+      - 'الأفعال - order (order.confirm وreject_receipt وadvance وcancel للوحة فقط، مع status والسبب وis_fraud وcancelled_by، وorder.note_added)، price (price.updated على variant، وprice.category_updated لـ wholesale_discount_pct وwholesale_min_qty)، product (product.created/updated/deleted/duplicated/visibility_changed/options_updated/images_uploaded، variant.updated وvariant.availability_changed، product_image.updated/deleted/sorted)، catalog (category وbrand وoption_type وoption_value - created/updated/deleted/sorted)، content (banner.created/updated/deleted/sorted وpage.updated)، settings (settings.store_updated وpayments_updated وshamcash_updated بالمفاتيح التي تغيّرت، subject setting بلا id)، trader (approved وrejected وsuspended وreactivated وconverted)، customer (customer.blocked وunblocked، subject user)، coupon (created/updated/deleted)، staff (invited وinvite_resent وdisabled وenabled)، location (governorate.updated وdistrict.created/updated/deleted/sorted).'
+      - تعديل واحد غيّر سعراً وحقولاً أخرى (تركيبة أو تصنيف) يكتب سطرين - price بالأسعار وproduct أو catalog بالباقي، كما في وصف المهمة.
+      - أفعال الزبون (الطلب وإلغاؤه ورفع الوصل) لا تُسجّل. معالجة الصور في الطابور لا تُسجّل (ليست فعل مستخدم).
+      - الجدول - عمود type جديد (varchar 16)، وsubject_type صار 32، والفهارس (type, created_at) و(actor_id, created_at) و(subject_type, subject_id). AuditLog يرمي LogicException عند update أو delete، ولا مسار يغيّره.
+      - السجل قد يحمل أسعار الجملة في before/after، وهو للمالك فقط (audit.view)، فلا تسرّب.
+
   T01:
     title: تهيئة المشروع وأعراف الواجهة البرمجية
     date: '2026-12-05'
@@ -3702,6 +3729,9 @@ paths:
     get:
       tags: [Admin Audit]
       summary: سجل التدقيق للقراءة فقط
+      description: |
+        الأحدث أولاً (id تنازلياً). from وto تواريخ بتوقيت دمشق - from من بداية اليوم وto حتى نهايته،
+        و to قبل from يعطي 422. before وafter فيهما الحقول التي تغيّرت فقط، ولا كلمات مرور أو رموز أبداً.
       operationId: adminListAuditLogs
       x-ability: audit.view
       security: [{adminToken: []}]
@@ -5394,9 +5424,13 @@ components:
         created_at: {type: string, format: date-time}
     AuditLog:
       type: object
-      required: [id, action, subject_type, created_at]
+      required: [id, type, action, subject_type, created_at]
       properties:
         id: {type: integer}
+        type:
+          type: string
+          enum: [order, product, price, trader, customer, coupon, settings, catalog, content, staff, location]
+          description: نوع السجل، وهو نفسه فلتر type في GET /admin/audit-logs (T28)
         actor: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true}
         action: {type: string, example: product.updated}
         subject_type: {type: string}

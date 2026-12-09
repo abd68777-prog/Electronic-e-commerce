@@ -2,10 +2,12 @@
 
 namespace App\Services\Catalog;
 
+use App\Enums\AuditType;
 use App\Jobs\ProcessProductImage;
 use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Services\AuditLogger;
 use App\Services\Media\ImageProcessor;
 use App\Services\ProductDisplayService;
 use Illuminate\Database\Eloquent\Collection;
@@ -30,6 +32,7 @@ class ProductImageService
         private readonly ProductDisplayService $display,
         private readonly SortService $sorter,
         private readonly ImageProcessor $processor,
+        private readonly AuditLogger $audit,
     ) {}
 
     /**
@@ -67,6 +70,11 @@ class ProductImageService
                         'sort' => ++$sort,
                     ]));
                 }
+
+                $this->audit->log(AuditType::Product, 'product.images_uploaded', $product, null, [
+                    'image_ids' => $images->modelKeys(),
+                    'option_value_id' => $optionValueId,
+                ]);
 
                 return $images;
             });
@@ -124,16 +132,21 @@ class ProductImageService
      */
     public function sort(Product $product, array $ids): void
     {
-        $this->sorter->apply(ProductImage::query()->where('product_id', $product->id), $ids);
-        $this->display->recompute($product);
+        DB::transaction(function () use ($product, $ids): void {
+            $this->sorter->apply(ProductImage::query()->where('product_id', $product->id), $ids, AuditType::Product, $product->id);
+            $this->display->recompute($product);
+        });
     }
 
     public function setOptionValue(ProductImage $image, ?int $optionValueId): ProductImage
     {
         $this->assertValueOfProduct($image->product, $optionValueId);
 
-        $image->update(['option_value_id' => $optionValueId]);
-        $this->display->recompute($image->product);
+        DB::transaction(function () use ($image, $optionValueId): void {
+            $image->update(['option_value_id' => $optionValueId]);
+            $this->audit->logChanges(AuditType::Product, 'product_image.updated', $image, ['option_value_id']);
+            $this->display->recompute($image->product);
+        });
 
         return $image;
     }
@@ -142,9 +155,13 @@ class ProductImageService
     {
         $product = $image->product;
 
-        $image->delete();
+        DB::transaction(function () use ($image, $product): void {
+            $image->delete();
+            $this->audit->log(AuditType::Product, 'product_image.deleted', $image, ['product_id' => $product->id, 'option_value_id' => $image->option_value_id]);
+            $this->display->recompute($product);
+        });
+
         $this->deleteFiles($image->path_base, $image->original_path);
-        $this->display->recompute($product);
     }
 
     public function deleteFiles(string $pathBase, ?string $originalPath = null): void

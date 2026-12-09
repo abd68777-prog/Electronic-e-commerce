@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\UserStatus;
 use App\Exceptions\ApiException;
 use App\Models\User;
@@ -17,6 +18,8 @@ use Illuminate\Validation\ValidationException;
  */
 class UserBlockService
 {
+    public function __construct(private readonly AuditLogger $audit) {}
+
     public function block(User $user, string $reason, User $actor): User
     {
         $this->assertStoreUser($user);
@@ -39,7 +42,10 @@ class UserBlockService
 
             $user->tokens()->delete();
 
-            // TODO(T28): audit customer.blocked.
+            $this->audit->log(AuditType::Customer, 'customer.blocked', 'user', ['status' => $user->status->value], [
+                'status' => UserStatus::Blocked->value,
+                'blocked_reason' => $reason,
+            ], $user->id);
         });
 
         return $user->refresh();
@@ -49,22 +55,27 @@ class UserBlockService
     {
         $this->assertStoreUser($user);
 
-        $updated = User::query()
-            ->whereKey($user->id)
-            ->where('status', UserStatus::Blocked)
-            ->update([
-                'status' => UserStatus::Active,
-                'blocked_reason' => null,
-                'blocked_by' => null,
-                'blocked_at' => null,
-                'updated_at' => now(),
-            ]);
+        DB::transaction(function () use ($user): void {
+            $updated = User::query()
+                ->whereKey($user->id)
+                ->where('status', UserStatus::Blocked)
+                ->update([
+                    'status' => UserStatus::Active,
+                    'blocked_reason' => null,
+                    'blocked_by' => null,
+                    'blocked_at' => null,
+                    'updated_at' => now(),
+                ]);
 
-        if ($updated !== 1) {
-            throw ApiException::make('STATE_CONFLICT', 409, ['status' => $user->refresh()->status->value]);
-        }
+            if ($updated !== 1) {
+                throw ApiException::make('STATE_CONFLICT', 409, ['status' => $user->refresh()->status->value]);
+            }
 
-        // TODO(T28): audit customer.unblocked by $actor.
+            $this->audit->log(AuditType::Customer, 'customer.unblocked', 'user', [
+                'status' => UserStatus::Blocked->value,
+                'blocked_reason' => $user->blocked_reason,
+            ], ['status' => UserStatus::Active->value], $user->id);
+        });
 
         return $user->refresh();
     }

@@ -2,6 +2,7 @@
 
 use App\Auth\Abilities;
 use App\Enums\PageKey;
+use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
 use App\Http\Controllers\Api\V1\Admin\BannerController;
 use App\Http\Controllers\Api\V1\Admin\BrandController;
@@ -221,3 +222,6 @@ Route::middleware(['admin.auth', 'can:'.Abilities::STAFF_MANAGE])->controller(St
         Route::post('{id}/enable', 'enable')->name('enable');
         Route::post('{id}/resend-invite', 'resendInvite')->name('resend-invite');
     });
+
+// The audit log: read only, the owner.
+Route::middleware(['admin.auth', 'can:'.Abilities::AUDIT_VIEW])->get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');

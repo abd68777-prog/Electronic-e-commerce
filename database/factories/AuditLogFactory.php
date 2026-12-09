@@ -17,6 +17,7 @@ class AuditLogFactory extends Factory
     {
         return [
             'actor_id' => null,
+            'type' => 'product',
             'action' => 'product.updated',
             'subject_type' => 'product',
             'subject_id' => fake()->numberBetween(1, 1000),

@@ -45,8 +45,9 @@ class AdminAuthService
 
         $this->throttle->clear($throttleKey);
 
+        // T25: a disabled staff member is told the account is blocked (after a correct password).
         if ($user->isDisabled()) {
-            throw ApiException::make('FORBIDDEN', 403);
+            throw ApiException::make('ACCOUNT_BLOCKED', 403);
         }
 
         $user->forceFill(['last_login_at' => now()])->save();
@@ -73,8 +74,13 @@ class AdminAuthService
         Password::broker()->sendResetLink(['email' => $user->email]);
     }
 
+    /** The password reset (60 minutes), then the staff invitation (48 hours, T25). */
+    public const BROKERS = ['users', 'staff_invites'];
+
     /**
-     * Sets a new password from a reset link (or a staff invitation) and revokes every token.
+     * Sets a new password from a reset link or a staff invitation and revokes every token. Each
+     * broker checks its own tokens table, so a reset token never gets the invitation's lifetime.
+     * No access token is returned: the staff member then signs in as usual.
      */
     public function resetPassword(string $email, string $token, string $password): void
     {
@@ -85,18 +91,31 @@ class AdminAuthService
             throw ValidationException::withMessages(['email' => __('passwords.token')]);
         }
 
-        $status = Password::broker()->reset(
-            ['email' => $email, 'token' => $token, 'password' => $password],
-            function (User $user, string $password): void {
-                $user->forceFill(['password' => $password])->save();
-                $user->tokens()->delete();
+        $status = Password::INVALID_TOKEN;
 
-                event(new PasswordReset($user));
-            },
-        );
+        foreach (self::BROKERS as $broker) {
+            $status = Password::broker($broker)->reset(
+                ['email' => $email, 'token' => $token, 'password' => $password],
+                function (User $user, string $password): void {
+                    $user->forceFill(['password' => $password])->save();
+                    $user->tokens()->delete();
+
+                    event(new PasswordReset($user));
+                },
+            );
+
+            if ($status !== Password::INVALID_TOKEN) {
+                break;
+            }
+        }
 
         if ($status !== Password::PASSWORD_RESET) {
             throw ValidationException::withMessages(['email' => __($status)]);
+        }
+
+        // Whichever link was used, neither stays valid.
+        foreach (self::BROKERS as $broker) {
+            Password::broker($broker)->deleteToken($user);
         }
     }
 }

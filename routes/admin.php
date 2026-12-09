@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\Admin\PageController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController;
+use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\Admin\TraderController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
@@ -198,4 +199,14 @@ Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller
         Route::put('payments', 'updatePayments')->name('payments.update');
         Route::get('shamcash', 'shamcash')->name('shamcash');
         Route::put('shamcash', 'updateShamcash')->name('shamcash.update');
+    });
+
+// Staff accounts: the owner only. {id} is the user's id.
+Route::middleware(['admin.auth', 'can:'.Abilities::STAFF_MANAGE])->controller(StaffController::class)
+    ->prefix('staff')->name('staff.')->whereNumber('id')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::post('{id}/disable', 'disable')->name('disable');
+        Route::post('{id}/enable', 'enable')->name('enable');
+        Route::post('{id}/resend-invite', 'resendInvite')->name('resend-invite');
     });

@@ -99,6 +99,14 @@ return [
             'expire' => 60,
             'throttle' => 60,
         ],
+
+        // Staff invitations (T25): set the first password, valid 48 hours, own table.
+        'staff_invites' => [
+            'provider' => 'users',
+            'table' => 'staff_invite_tokens',
+            'expire' => 60 * 48,
+            'throttle' => 0,
+        ],
     ],
 
     /*

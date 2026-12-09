@@ -339,6 +339,19 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T25:
+    title: 'اللوحة: الموظفون ودعواتهم'
+    date: '2026-12-09'
+    notes:
+      - StaffService في app/Services. الموظف الجديد type=staff بلا كلمة مرور وstatus=active، والبريد فريد على كل الحسابات (بعد تصغير الأحرف).
+      - رمز الدعوة من broker ثانٍ staff_invites (48 ساعة) بجدول خاص staff_invite_tokens، لا password_reset_tokens، حتى لا يأخذ رابط الاستعادة مدة الدعوة. POST /admin/auth/reset-password يجرّب رمز الاستعادة ثم رمز الدعوة، وبعد النجاح يحذف الرمزين. لا يرجع رمز وصول.
+      - البريد - إشعار StaffInvitation بسيط برابط {ADMIN_URL}/reset-password?token=…&email=… يُرسل بعد الـ commit. T27 يعطيه قالبه.
+      - resend-invite ينشئ رمزاً جديداً يحل محل السابق، و409 STATE_CONFLICT مع details.has_password إن عيّن الموظف كلمة مروره (أضيف 409 للعقد).
+      - disable - UPDATE شرطي من active وحذف كل الرموز، و409 إن كان موقوفاً. enable 409 إن كان مفعّلاً. إيقاف المالك 422 (أضيف للعقد)، وأي حساب غير موظف 404.
+      - الموظف الموقوف يأخذ 403 ACCOUNT_BLOCKED في الدخول (بعد كلمة مرور صحيحة) وفي EnsureStaffActive، كما في وصف المهمة وبقرار المالك. T07 كان يرجع FORBIDDEN، وحُدّث اختباراه.
+      - القائمة الموظفون فقط (بلا المالك)، الأحدث أولاً، بلا ترقيم. لا حذف للموظفين.
+      - التدقيق (type=staff) مؤجل إلى T28 - TODO في الخدمة.
+
   SEC1:
     title: 'مراجعة أمنية وتصليحاتها'
     date: '2026-12-09'
@@ -3519,6 +3532,7 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 
   /admin/staff/{id}/enable:
     post:
@@ -3549,6 +3563,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
 
   # ───────────────────────────── سجل التدقيق ─────────────────────────────
   /admin/audit-logs:

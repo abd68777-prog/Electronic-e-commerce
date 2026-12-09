@@ -42,10 +42,10 @@ describe('POST /admin/auth/login', function () {
             ->assertJsonValidationErrors(['email'], 'details');
     })->with([UserType::Customer, UserType::Trader]);
 
-    it('rejects a disabled staff member with FORBIDDEN', function () {
+    it('rejects a disabled staff member with ACCOUNT_BLOCKED (T25)', function () {
         $staff = User::factory()->staff()->create(['status' => UserStatus::Disabled]);
 
-        adminLogin($staff)->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
+        adminLogin($staff)->assertForbidden()->assertJsonPath('code', 'ACCOUNT_BLOCKED');
         expect($staff->tokens()->count())->toBe(0);
     });
 
@@ -83,7 +83,7 @@ describe('admin.auth middleware', function () {
 
         $this->withToken($token)->getJson(route('admin.me'))
             ->assertForbidden()
-            ->assertJsonPath('code', 'FORBIDDEN');
+            ->assertJsonPath('code', 'ACCOUNT_BLOCKED');
 
         expect($staff->tokens()->count())->toBe(0);
     });

@@ -8,7 +8,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * A disabled staff member loses every token on their next request and gets FORBIDDEN.
+ * A disabled staff member loses every token on their next request and gets ACCOUNT_BLOCKED (T25).
  */
 class EnsureStaffActive
 {
@@ -22,7 +22,7 @@ class EnsureStaffActive
         if ($user?->isDisabled()) {
             $user->tokens()->delete();
 
-            throw ApiException::make('FORBIDDEN', 403);
+            throw ApiException::make('ACCOUNT_BLOCKED', 403);
         }
 
         return $next($request);

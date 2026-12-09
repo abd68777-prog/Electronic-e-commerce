@@ -60,6 +60,44 @@ tags:
 
 security: []
 
+x-email-render:
+  description: |
+    عقد تجهيز البريد بين الـ API والواجهة (T27). الـ API لا يحمل قوالب: لكل بريد يرسل
+    POST {MAIL_RENDER_URL} بالجسم {event, locale, data} JSON وترويسة X-Signature = HMAC-SHA256
+    للجسم الخام بـ MAIL_RENDER_SECRET (hex). الواجهة تتحقق من التوقيع وترد 200 بـ
+    {subject, html, text?}. أي رد غير 2xx أو بلا subject أو html يُعاد بعد 1 ثم 10 ثم 30 دقيقة، ثم
+    يُسجّل failed في email_logs. المهلة MAIL_RENDER_TIMEOUT ثوانٍ (10).
+  request:
+    type: object
+    required: [event, locale, data]
+    properties:
+      event:
+        type: string
+        enum: [order.placed, order.receipt_rejected, order.confirmed, order.preparing, order.out_for_delivery, order.delivered,
+          order.cancelled_by_admin, order.cancelled_by_customer, trader.application_received, trader.approved, trader.rejected,
+          trader.suspended, trader.reactivated, staff.invite, password.reset]
+      locale: {type: string, enum: [ar, en]}
+      data:
+        type: object
+        description: |
+          دائماً recipient {name, email} وstore {name, phone, whatsapp}.
+          order.*: order {number, status, type, payment_method, submitted_at (بتوقيت دمشق), customer_name,
+          delivery {governorate_name, district_name, address_line}, items [{name, variant, qty, unit_price, unit_price_display,
+          line_total, line_total_display}], subtotal, discount_total, total (كل مبلغ مع *_display بصيغة "1,250.00 $"),
+          coupon_code} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
+          cancelled_by_admin - reason وrefund_notice.
+          trader.*: trader {name, shop_name}، reason، links.trader_account.
+          staff.invite: links.set_password، expires_in_hours (48). password.reset: links.reset، expires_in_minutes (60).
+          روابط المتجر تبدأ بلغة المستلم: {STORE_URL}/{locale}/account/orders/{number} و/pages/warranty و/account/trader
+          و/auth/reset. روابط اللوحة {ADMIN_URL}/reset-password.
+  response:
+    type: object
+    required: [subject, html]
+    properties:
+      subject: {type: string}
+      html: {type: string}
+      text: {type: string, nullable: true, description: غير مستعمل حالياً}
+
 x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
@@ -338,6 +376,20 @@ x-implementation-notes:
       - (قرار المستخدم 9) نسخ منتج له باركود - النسخة بلا باركود (الباركود فريد). ضمن T19B.
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
+
+  T27:
+    title: 'البريد: الرسائل الخمس عشرة وسجل الإرسال'
+    date: '2026-12-09'
+    notes:
+      - المشروع API فقط - لا قوالب Blade للبريد. بقرار المالك الواجهة تصمّم كل بريد، والـ API يطلب منها subject وhtml عبر عقد x-email-render (أعلى هذا الملف، موقّع بـ HMAC) ثم يرسل عبر SMTP (Brevo). وصف المهمة كان يطلب قوالب Blade Markdown في resources/views/mail.
+      - Mailable واحد TransactionalEmail (ShouldQueue، tries=3، backoff [60, 600, 1800]، afterCommit) يعمل حسب EmailEvent (15 حالة) بدل 15 كلاساً، لأن الشكل عند الواجهة. التجهيز يحدث داخل send() في الطابور، فيعاد مع الإرسال عند الفشل.
+      - MailService::send هو المدخل الوحيد - يكتب email_logs (queued) ويضع البريد في الطابور داخل DB::afterCommit، فلا يُرسل شيء إن تراجعت المعاملة، ولا يُفشل أي خطأ فيه العملية الأصلية. attempts يزيد مع كل محاولة، وsent مع sent_at من MessageSent (ترويسة X-Email-Log-Id)، وfailed مع error من failed() بعد آخر محاولة.
+      - عمود email_logs.type هو event في الوصف. subject_type اسم الجدول (orders أو trader_profiles).
+      - المستمعان SendOrderEmails (OrderPlaced وOrderStatusChanged) وSendTraderEmails (TraderApplied وTraderStatusChanged). تخطي خطوة توصيل يرسل بريد الحالة التي وُصل إليها فقط. الإلغاء من الإدارة أو النظام cancelled_by_admin، ومن الزبون cancelled_by_customer. الاعتماد من suspended هو reactivated، والتحويل اليدوي approved.
+      - staff.invite من StaffService (حُذف إشعار StaffInvitation المؤقت من T25)، وpassword.reset من User::sendPasswordResetNotification بالرابط نفسه من T07 (EmailLinks بدل ResetPassword::createUrlUsing).
+      - روابط المتجر تبدأ بلغة المستلم مثل رابط الاستعادة من T07 (بقرار المالك)، ومتغير البيئة STORE_URL الموجود بدل STOREFRONT_URL.
+      - المحظور يتلقى بريد الطلبات فقط. البيانات بلا أسعار جملة لا تخصه وبلا أسماء موظفين (الأسعار من أسطر طلبه).
+      - MAIL_RENDER_URL وMAIL_RENDER_SECRET إلزاميان للإرسال، وبدونهما يُسجّل البريد failed.
 
   T26:
     title: 'التنبيهات الإدارية واللوحة الرئيسية'

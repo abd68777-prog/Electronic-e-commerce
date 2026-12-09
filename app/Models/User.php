@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\EmailEvent;
 use App\Enums\TraderSource;
 use App\Enums\TraderStatus;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Services\Mail\EmailLinks;
+use App\Services\Mail\MailService;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Translation\HasLocalePreference;
 use Illuminate\Database\Eloquent\Casts\Attribute;
@@ -135,6 +138,20 @@ class User extends Authenticatable implements HasLocalePreference
     public function isDisabled(): bool
     {
         return $this->status === UserStatus::Disabled;
+    }
+
+    /**
+     * The password reset email (password.reset, T27): rendered by the frontend and sent through
+     * MailService, with the store's or the panel's link (EmailLinks), valid 60 minutes.
+     *
+     * @param  string  $token
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        app(MailService::class)->send(EmailEvent::PasswordReset, $this, [
+            'links' => ['reset' => app(EmailLinks::class)->passwordReset($this, $token)],
+            'expires_in_minutes' => (int) config('auth.passwords.users.expire'),
+        ]);
     }
 
     /**

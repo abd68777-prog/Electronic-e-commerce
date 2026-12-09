@@ -32,6 +32,17 @@ return [
     */
     'trusted_proxies' => env('TRUSTED_PROXIES'),
 
+    /*
+    | Transactional emails (T27): the frontend renders each one. The API posts {event, locale, data}
+    | to this URL, signed with an HMAC-SHA256 of the body (X-Signature), and gets {subject, html,
+    | text?} back. See x-email-render in docs/openapi.yaml.
+    */
+    'mail_render' => [
+        'url' => env('MAIL_RENDER_URL'),
+        'secret' => env('MAIL_RENDER_SECRET'),
+        'timeout' => (int) env('MAIL_RENDER_TIMEOUT', 10),
+    ],
+
     'owner' => [
         'name' => env('OWNER_NAME'),
         'email' => env('OWNER_EMAIL'),

@@ -2,11 +2,13 @@
 
 namespace App\Services;
 
+use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Exceptions\ApiException;
 use App\Models\User;
-use App\Notifications\StaffInvitation;
+use App\Services\Mail\EmailLinks;
+use App\Services\Mail\MailService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
@@ -14,11 +16,16 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Staff accounts, managed by the owner. A new staff member has no password and gets an
- * invitation link (broker staff_invites, 48 hours) after the commit. Disabling revokes every
+ * invitation email (staff.invite, broker staff_invites, 48 hours) after the commit. Disabling revokes every
  * token; staff are never deleted. Every staff member has the same six abilities (Abilities).
  */
 class StaffService
 {
+    public function __construct(
+        private readonly MailService $mail,
+        private readonly EmailLinks $links,
+    ) {}
+
     /**
      * @return Collection<int, User>
      */
@@ -115,6 +122,11 @@ class StaffService
      */
     private function sendInvitation(User $staff): void
     {
-        $staff->notify(new StaffInvitation(Password::broker('staff_invites')->createToken($staff)));
+        $token = Password::broker('staff_invites')->createToken($staff);
+
+        $this->mail->send(EmailEvent::StaffInvite, $staff, [
+            'links' => ['set_password' => $this->links->staffInvite($staff, $token)],
+            'expires_in_hours' => 48,
+        ]);
     }
 }

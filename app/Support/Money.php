@@ -42,6 +42,20 @@ final class Money
     }
 
     /**
+     * For people (emails): thousands separators and the dollar sign, e.g. "1,250.00 $".
+     * Works on the string, never through a float.
+     */
+    public static function display(string|int $amount): string
+    {
+        $formatted = self::format((string) $amount);
+        $negative = str_starts_with($formatted, '-');
+        [$whole, $cents] = explode('.', ltrim($formatted, '-'));
+        $grouped = ltrim(strrev(implode(',', str_split(strrev($whole), 3))), ',');
+
+        return ($negative ? '-' : '').$grouped.'.'.$cents.' $';
+    }
+
+    /**
      * Rounds half away from zero to $scale decimals; the result is padded to $outScale (default $scale).
      */
     public static function roundHalfUp(string $amount, int $scale, ?int $outScale = null): string

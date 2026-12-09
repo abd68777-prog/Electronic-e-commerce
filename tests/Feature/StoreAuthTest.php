@@ -1,14 +1,15 @@
 <?php
 
+use App\Enums\EmailEvent;
 use App\Enums\TraderSource;
 use App\Enums\TraderStatus;
 use App\Enums\UserType;
 use App\Events\TraderApplied;
+use App\Mail\TransactionalEmail;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
@@ -235,7 +236,7 @@ describe('store.optional middleware', function () {
 
 describe('password reset', function () {
     it('answers forgot-password the same way whether or not the email exists', function () {
-        Notification::fake();
+        Mail::fake();
         $user = User::factory()->create(['locale' => 'en']);
 
         $existing = $this->postJson(route('store.auth.forgot-password'), ['email' => $user->email]);
@@ -245,18 +246,19 @@ describe('password reset', function () {
         expect($missing->status())->toBe(202)
             ->and($missing->json())->toBe($existing->json());
 
-        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user) {
-            return str_starts_with($notification->toMail($user)->actionUrl, config('smartlife.store_url').'/en/auth/reset?token=');
-        });
-        Notification::assertCount(1);
+        Mail::assertQueued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->event === EmailEvent::PasswordReset
+            && $mail->hasTo($user->email)
+            && $mail->emailLocale === 'en'
+            && str_starts_with($mail->data['links']['reset'], config('smartlife.store_url').'/en/auth/reset?token='));
+        Mail::assertQueuedCount(1);
     });
 
     it('does not send a store reset link to an admin account', function () {
-        Notification::fake();
+        Mail::fake();
 
         $this->postJson(route('store.auth.forgot-password'), ['email' => User::factory()->owner()->create()->email])->assertStatus(202);
 
-        Notification::assertNothingSent();
+        Mail::assertNothingQueued();
     });
 
     it('sets the new password and revokes every token', function () {

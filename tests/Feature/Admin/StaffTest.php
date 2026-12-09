@@ -1,15 +1,16 @@
 <?php
 
+use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
+use App\Mail\TransactionalEmail;
 use App\Models\User;
-use App\Notifications\StaffInvitation;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
 
 beforeEach(function () {
     $this->withHeader('Accept-Language', '');
-    Notification::fake();
+    Mail::fake();
 });
 
 function staffPanel(string $type = 'owner'): User
@@ -31,14 +32,19 @@ function invitedStaff(string $email = 'sara@example.com'): array
     staffPanel();
     test()->postJson(route('admin.staff.store'), ['name' => 'سارة', 'email' => $email])->assertCreated();
     $staff = User::query()->where('email', $email)->sole();
-    $token = null;
-    Notification::assertSentTo($staff, StaffInvitation::class, function (StaffInvitation $notification) use (&$token) {
-        $token = $notification->token;
 
-        return true;
-    });
+    return [$staff, invitationToken($staff)];
+}
 
-    return [$staff, $token];
+/**
+ * The token in the newest invitation email queued for the staff member.
+ */
+function invitationToken(User $staff): string
+{
+    $mail = Mail::queued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->event === EmailEvent::StaffInvite && $mail->hasTo($staff->email))->last();
+    parse_str((string) parse_url($mail->data['links']['set_password'], PHP_URL_QUERY), $query);
+
+    return $query['token'];
 }
 
 function setPassword(User $staff, string $token, string $password = 'new-password-1'): TestResponse
@@ -63,11 +69,12 @@ describe('invite', function () {
 
         $staff = User::query()->where('email', 'sara@example.com')->sole();
         expect($staff->type->value)->toBe('staff')->and($staff->password)->toBeNull();
-        Notification::assertSentToTimes($staff, StaffInvitation::class, 1);
-        Notification::assertSentTo($staff, StaffInvitation::class, fn (StaffInvitation $notification) => str_starts_with(
-            $notification->url($staff),
-            config('smartlife.admin_url').'/reset-password?token=',
-        ) && str_contains($notification->url($staff), 'email=sara%40example.com'));
+        Mail::assertQueuedCount(1);
+        Mail::assertQueued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->event === EmailEvent::StaffInvite
+            && $mail->hasTo('sara@example.com')
+            && $mail->data['expires_in_hours'] === 48
+            && str_starts_with($mail->data['links']['set_password'], config('smartlife.admin_url').'/reset-password?token=')
+            && str_contains($mail->data['links']['set_password'], 'email=sara%40example.com'));
     });
 
     it('lets the staff member set a password, then sign in with the six staff abilities', function () {
@@ -121,7 +128,7 @@ describe('resend invite', function () {
 
         $this->postJson(route('admin.staff.resend-invite', $staff->id))->assertStatus(202)->assertJsonStructure(['message']);
 
-        Notification::assertSentToTimes($staff, StaffInvitation::class, 2);
+        Mail::assertQueued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->event === EmailEvent::StaffInvite, 2);
         setPassword($staff, $first)->assertUnprocessable();
     });
 

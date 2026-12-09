@@ -1,10 +1,11 @@
 <?php
 
+use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Mail\TransactionalEmail;
 use App\Models\User;
-use Illuminate\Auth\Notifications\ResetPassword;
-use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
@@ -122,7 +123,7 @@ describe('admin.auth middleware', function () {
 
 describe('admin password reset', function () {
     it('answers forgot-password the same way and links to the admin panel', function () {
-        Notification::fake();
+        Mail::fake();
         $staff = User::factory()->staff()->create();
 
         $existing = $this->postJson(route('admin.auth.forgot-password'), ['email' => $staff->email]);
@@ -131,18 +132,18 @@ describe('admin password reset', function () {
         $existing->assertStatus(202);
         expect($missing->status())->toBe(202)->and($missing->json())->toBe($existing->json());
 
-        Notification::assertSentTo($staff, ResetPassword::class, function (ResetPassword $notification) use ($staff) {
-            return str_starts_with($notification->toMail($staff)->actionUrl, config('smartlife.admin_url').'/reset-password?token=');
-        });
-        Notification::assertCount(1);
+        Mail::assertQueued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->event === EmailEvent::PasswordReset
+            && $mail->hasTo($staff->email)
+            && str_starts_with($mail->data['links']['reset'], config('smartlife.admin_url').'/reset-password?token='));
+        Mail::assertQueuedCount(1);
     });
 
     it('does not send an admin reset link to a store account or disabled staff', function (Closure $user) {
-        Notification::fake();
+        Mail::fake();
 
         $this->postJson(route('admin.auth.forgot-password'), ['email' => $user()->email])->assertStatus(202);
 
-        Notification::assertNothingSent();
+        Mail::assertNothingQueued();
     })->with([
         'customer' => fn () => User::factory()->create(),
         'disabled staff' => fn () => User::factory()->staff()->create(['status' => UserStatus::Disabled]),

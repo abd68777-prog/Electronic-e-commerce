@@ -16,6 +16,7 @@
     ],
     "require": {
         "php": "^8.3",
+        "cloudinary/cloudinary_php": "^3.3",
         "intervention/image": "*",
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.0",

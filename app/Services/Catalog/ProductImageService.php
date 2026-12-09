@@ -8,7 +8,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Services\AuditLogger;
-use App\Services\Media\ImageProcessor;
+use App\Services\Media\ProductImageFiles;
 use App\Services\ProductDisplayService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
@@ -25,13 +25,10 @@ class ProductImageService
 {
     public const MAX_IMAGES = 15;
 
-    /** Widths of {path_base}-{size}.webp on the public disk. */
-    public const SIZES = ['lg' => 1600, 'md' => 800, 'sm' => 320];
-
     public function __construct(
         private readonly ProductDisplayService $display,
         private readonly SortService $sorter,
-        private readonly ImageProcessor $processor,
+        private readonly ProductImageFiles $files,
         private readonly AuditLogger $audit,
     ) {}
 
@@ -104,15 +101,11 @@ class ProductImageService
             return;
         }
 
-        $results = $this->processor->toWebp($local->path($original), self::SIZES);
-
-        foreach ($results as $size => $result) {
-            Storage::disk('public')->put("{$image->path_base}-{$size}.webp", $result['contents']);
-        }
+        $size = $this->files->write($image->path_base, $local->path($original));
 
         $updated = ProductImage::query()->whereKey($image->id)->whereNotNull('original_path')->update([
-            'width' => $results['lg']['width'],
-            'height' => $results['lg']['height'],
+            'width' => $size['width'],
+            'height' => $size['height'],
             'original_path' => null,
         ]);
 
@@ -166,7 +159,7 @@ class ProductImageService
 
     public function deleteFiles(string $pathBase, ?string $originalPath = null): void
     {
-        Storage::disk('public')->delete(array_map(fn (string $size) => "{$pathBase}-{$size}.webp", array_keys(self::SIZES)));
+        $this->files->delete($pathBase);
 
         if ($originalPath !== null) {
             Storage::disk('local')->delete($originalPath);

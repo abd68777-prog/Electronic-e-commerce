@@ -2,13 +2,13 @@
 
 namespace App\Rules;
 
+use App\Services\Media\MediaStore;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
-use Illuminate\Support\Facades\Storage;
 
 /**
- * A path returned by POST /admin/uploads for one purpose: uploads/{purpose}/…, present on the
- * public disk.
+ * A path returned by POST /admin/uploads for one purpose: uploads/{purpose}/…, present in the
+ * media store.
  */
 class UploadedPath implements ValidationRule
 {
@@ -19,7 +19,7 @@ class UploadedPath implements ValidationRule
         $valid = is_string($value)
             && str_starts_with($value, "uploads/{$this->purpose}/")
             && ! str_contains($value, '..')
-            && Storage::disk('public')->exists($value);
+            && app(MediaStore::class)->exists($value);
 
         if (! $valid) {
             $fail('media.upload_missing')->translate();

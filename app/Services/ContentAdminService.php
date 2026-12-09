@@ -8,10 +8,10 @@ use App\Enums\PageKey;
 use App\Models\Banner;
 use App\Models\Page;
 use App\Services\Catalog\SortService;
+use App\Services\Media\MediaStore;
 use App\Services\Storefront\ContentService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * Banners and the static pages in the panel. A banner's images are uploads (purpose banner); an
@@ -26,6 +26,7 @@ class ContentAdminService
         private readonly HtmlSanitizer $sanitizer,
         private readonly ContentService $content,
         private readonly AuditLogger $audit,
+        private readonly MediaStore $store,
     ) {}
 
     /**
@@ -174,7 +175,7 @@ class ContentAdminService
             })->exists();
 
             if (! $used) {
-                Storage::disk('public')->delete($path);
+                $this->store->delete([$path]);
             }
         }
     }

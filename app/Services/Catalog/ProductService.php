@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\Variant;
 use App\Services\AuditLogger;
 use App\Services\HtmlSanitizer;
+use App\Services\Media\ProductImageFiles;
 use App\Services\ProductDisplayService;
 use App\Support\SearchNormalizer;
 use App\Support\Slug;
@@ -25,9 +26,6 @@ use Illuminate\Validation\ValidationException;
  */
 class ProductService
 {
-    /** The sizes a product image is stored in: {path_base}-{size}.webp on the public disk. */
-    public const IMAGE_SIZES = ['sm', 'md', 'lg'];
-
     /** Columns ProductDisplayService derives; they are not audited. */
     public const DERIVED = [
         'search_text', 'display_variant_id', 'display_retail_price', 'display_compare_at_price',
@@ -38,6 +36,7 @@ class ProductService
         private readonly ProductDisplayService $display,
         private readonly HtmlSanitizer $sanitizer,
         private readonly AuditLogger $audit,
+        private readonly ProductImageFiles $imageFiles,
     ) {}
 
     /**
@@ -172,7 +171,7 @@ class ProductService
         });
 
         foreach ($images as $image) {
-            $this->deleteImageFiles($image->path_base);
+            $this->imageFiles->delete($image->path_base);
 
             if ($image->original_path !== null) {
                 Storage::disk('local')->delete($image->original_path);
@@ -216,7 +215,7 @@ class ProductService
 
                 foreach ($source->images as $image) {
                     $pathBase = "products/{$copy->id}/".Str::uuid();
-                    $this->copyImageFiles($image->path_base, $pathBase);
+                    $this->imageFiles->copy($image->path_base, $pathBase);
                     $copiedFiles[] = $pathBase;
 
                     $newImage = $image->replicate();
@@ -230,7 +229,7 @@ class ProductService
                 return $copy;
             });
         } catch (\Throwable $exception) {
-            array_walk($copiedFiles, fn (string $pathBase) => $this->deleteImageFiles($pathBase));
+            $this->imageFiles->delete(...$copiedFiles);
 
             throw $exception;
         }
@@ -264,21 +263,5 @@ class ProductService
         unset($data['slug']);
 
         return $data;
-    }
-
-    private function copyImageFiles(string $from, string $to): void
-    {
-        $disk = Storage::disk('public');
-
-        foreach (self::IMAGE_SIZES as $size) {
-            if ($disk->exists("{$from}-{$size}.webp")) {
-                $disk->copy("{$from}-{$size}.webp", "{$to}-{$size}.webp");
-            }
-        }
-    }
-
-    private function deleteImageFiles(string $pathBase): void
-    {
-        Storage::disk('public')->delete(array_map(fn (string $size) => "{$pathBase}-{$size}.webp", self::IMAGE_SIZES));
     }
 }

@@ -37,6 +37,19 @@ return [
     | to this URL, signed with an HMAC-SHA256 of the body (X-Signature), and gets {subject, html,
     | text?} back. See x-email-render in docs/openapi.yaml.
     */
+    /*
+    | Public images (MEDIA_DRIVER): local = the server's public disk (development, tests);
+    | cloudinary = Cloudinary under CLOUDINARY_FOLDER, configured by CLOUDINARY_URL
+    | (cloudinary://API_KEY:API_SECRET@CLOUD_NAME). Private files always stay on the server.
+    */
+    'media' => [
+        'driver' => env('MEDIA_DRIVER', 'local'),
+        'cloudinary' => [
+            'url' => env('CLOUDINARY_URL'),
+            'folder' => trim((string) env('CLOUDINARY_FOLDER', 'smartlife'), '/'),
+        ],
+    ],
+
     'mail_render' => [
         'url' => env('MAIL_RENDER_URL'),
         'secret' => env('MAIL_RENDER_SECRET'),

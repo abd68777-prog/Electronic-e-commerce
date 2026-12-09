@@ -2,9 +2,9 @@
 
 namespace App\Http\Resources\Admin;
 
+use App\Support\ImageUrls;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Storage;
 
 /**
  * StoreSettings from the store.info setting. logo_url is read-only.
@@ -26,7 +26,7 @@ class StoreSettingsResource extends JsonResource
             'name_ar' => (string) ($store['name_ar'] ?? ''),
             'name_en' => $store['name_en'] ?? null,
             'logo_path' => $logo,
-            'logo_url' => filled($logo) ? Storage::disk('public')->url($logo) : null,
+            'logo_url' => ImageUrls::file($logo),
             'whatsapp' => $store['whatsapp'] ?? null,
             'phone' => $store['phone'] ?? null,
             'address_ar' => $store['address_ar'] ?? null,

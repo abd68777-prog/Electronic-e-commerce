@@ -3,7 +3,6 @@
 namespace App\Services\Media;
 
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 
 /**
@@ -22,7 +21,10 @@ class UploadService
 
     private const SMALL_MAX_WIDTH = 800;
 
-    public function __construct(private readonly ImageProcessor $processor) {}
+    public function __construct(
+        private readonly ImageProcessor $processor,
+        private readonly MediaStore $store,
+    ) {}
 
     /**
      * @return array{path: string, url: string}
@@ -33,8 +35,8 @@ class UploadService
         $result = $this->processor->toWebp($file->getRealPath(), ['image' => $width])['image'];
 
         $path = "uploads/{$purpose}/".Str::uuid().'.webp';
-        Storage::disk('public')->put($path, $result['contents']);
+        $this->store->put($path, $result['contents']);
 
-        return ['path' => $path, 'url' => Storage::disk('public')->url($path)];
+        return ['path' => $path, 'url' => $this->store->url($path)];
     }
 }

@@ -106,6 +106,17 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  MEDIA1:
+    title: 'الصور العامة على Cloudinary'
+    date: '2026-12-09'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'في الإنتاج (MEDIA_DRIVER=cloudinary) روابط الصور تأتي من https://res.cloudinary.com/{cloud}/image/upload/… بدل APP_URL/storage. أضيفوا res.cloudinary.com إلى images.remotePatterns في next.config، وإلى img-src في CSP إن وُجدت.'
+      - 'sm وmd وlg روابط مختلفة على Cloudinary (WebP بعرض 320 و800 و1600 كحد أقصى، لا تكبير). مناسبة لـ srcset مباشرة. محلياً (التطوير) تبقى كما كانت.'
+      - 'صور المحرر (purpose=editor) - ضعوا في HTML الرابط url الراجع من POST /admin/uploads كما هو. صورة من دومين آخر تُحذف عند الحفظ.'
+    behavior:
+      - 'شكل Image ({sm, md, lg, width, height}) وPOST /admin/uploads ({path, url}) بلا تغيير. path يبقى uploads/{purpose}/{uuid}.webp ويُرسل كما هو في logo_path وimage_path وغيرها.'
+      - 'كل الصور WebP، والروابط ثابتة لا تنتهي. الوصولات وصور السجل التجاري لا تتغيّر (روابط موقّعة 5 دقائق من الخادم).'
   T28:
     title: 'شاشة سجل التدقيق'
     date: '2026-12-09'
@@ -180,6 +191,20 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  MEDIA1:
+    title: 'تخزين الصور العامة على Cloudinary'
+    date: '2026-12-09'
+    notes:
+      - (طلب المالك) الصور العامة (المنتجات والتصنيفات والماركات والبانرات والشعار وQR شام كاش وصور المحرر) صارت عبر MediaStore بمحركين - local (قرص public، للتطوير والاختبارات) وcloudinary (الإنتاج)، باختيار MEDIA_DRIVER. لم يكن R2 مُنفّذاً أصلاً.
+      - (قرار المالك) الوصولات وصور السجل التجاري تبقى على الخادم بروابطها الموقّعة (PrivateFileService)، بلا تغيير.
+      - (قرار المالك) Cloudinary يصنع المقاسات - كل صورة تُرفع مرة واحدة WebP بعد المعالجة نفسها (اتجاه EXIF، حذف كل البيانات الوصفية، 1600 عرضاً كحد أقصى للمنتجات والبانرات و800 للشعار والـ QR). (طلب المالك) التخزين والعرض WebP - الروابط f_webp,q_auto,c_limit,w_{320|800|1600} بدل f_auto.
+      - الحزمة الرسمية cloudinary-labs/cloudinary-laravel (3.0.2) لا تدعم Laravel 13 (illuminate ^11|^12)، فأُضيفت cloudinary/cloudinary_php ^3.3 (SDK الرسمي) بموافقة المالك، مع CloudinaryClient صغير فوقه (رفع، وفحص وجود، وحذف حتى 100 دفعة) يُستبدل بنسخة وهمية في الاختبارات.
+      - public_id = CLOUDINARY_FOLDER/المفتاح بلا .webp. المسارات في القاعدة لم تتغيّر (path_base وuploads/…)، فلا migration. على Cloudinary صورة المنتج ملف واحد {path_base}، ومحلياً ثلاثة {path_base}-{sm|md|lg}.webp (ProductImageFiles).
+      - نسخ المنتج يرفع نسخة مستقلة من رابط الأصل، فحذف النسخة لا يمس الأصل. الحذف بعد انتهاء المعاملة كما كان.
+      - UploadedPath يفحص الوجود في المتجر (على Cloudinary عبر Admin API). HtmlSanitizer يقبل صور المحرر من بادئة المتجر فقط (https://res.cloudinary.com/{cloud}/image/upload/).
+      - php artisan media:push-to-cloudinary يرفع ما على القرص المحلي (uploads/… وملف lg لكل صورة منتج) بالمفاتيح نفسها، قبل تبديل MEDIA_DRIVER. يُعاد بأمان. صور المحرر داخل HTML المحفوظ تبقى بروابطها المحلية القديمة (تعمل ما دام الملف على الخادم).
+      - MEDIA_DRIVER=cloudinary بلا CLOUDINARY_URL صالح يرمي خطأ واضحاً عند أول استعمال.
+
   T28:
     title: 'سجل التدقيق'
     date: '2026-12-09'

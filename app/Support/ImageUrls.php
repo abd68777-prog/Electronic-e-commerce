@@ -2,16 +2,17 @@
 
 namespace App\Support;
 
-use Illuminate\Support\Facades\Storage;
+use App\Services\Media\MediaStore;
+use App\Services\Media\ProductImageFiles;
 
 /**
- * Builds the contract's Image object ({sm, md, lg, width, height}).
+ * Builds the contract's Image object ({sm, md, lg, width, height}) from the media store.
  */
 final class ImageUrls
 {
     /**
-     * A general upload (category image, brand logo…) is a single WebP file on the public disk
-     * (see /admin/uploads), so all three sizes point to the same URL.
+     * A general upload (category image, brand logo…) is a single WebP (see /admin/uploads). On the
+     * local disk the three sizes are the same URL; Cloudinary scales it to 320, 800 and 1600 at most.
      *
      * @return array{sm: string, md: string, lg: string, width: null, height: null}|null
      */
@@ -21,27 +22,33 @@ final class ImageUrls
             return null;
         }
 
-        $url = Storage::disk('public')->url($path);
+        $store = app(MediaStore::class);
+        $sizes = ProductImageFiles::SIZES;
 
-        return ['sm' => $url, 'md' => $url, 'lg' => $url, 'width' => null, 'height' => null];
+        return [
+            'sm' => $store->url($path, $sizes['sm']),
+            'md' => $store->url($path, $sizes['md']),
+            'lg' => $store->url($path, $sizes['lg']),
+            'width' => null,
+            'height' => null,
+        ];
     }
 
     /**
-     * A product image is three WebP files on the public disk: {path_base}-{sm|md|lg}.webp
-     * (widths 320, 800, 1600); width and height are those of the lg file.
+     * A product image by its path_base (ProductImageFiles); width and height are the largest file's.
      *
      * @return array{sm: string, md: string, lg: string, width: int|null, height: int|null}
      */
     public static function fromBase(string $pathBase, ?int $width = null, ?int $height = null): array
     {
-        $disk = Storage::disk('public');
+        return [...app(ProductImageFiles::class)->urls($pathBase), 'width' => $width, 'height' => $height];
+    }
 
-        return [
-            'sm' => $disk->url("{$pathBase}-sm.webp"),
-            'md' => $disk->url("{$pathBase}-md.webp"),
-            'lg' => $disk->url("{$pathBase}-lg.webp"),
-            'width' => $width,
-            'height' => $height,
-        ];
+    /**
+     * One URL for a single uploaded file (store logo, ShamCash QR), at its stored size.
+     */
+    public static function file(?string $path): ?string
+    {
+        return $path === null || $path === '' ? null : app(MediaStore::class)->url($path);
     }
 }

@@ -27,7 +27,7 @@ use Illuminate\Support\Facades\Route;
 */
 
 Route::prefix('auth')->name('auth.')->controller(AuthController::class)->group(function () {
-    Route::post('login', 'login')->name('login');
+    Route::post('login', 'login')->middleware('throttle:login')->name('login');
     Route::post('forgot-password', 'forgotPassword')->middleware('throttle:admin-auth')->name('forgot-password');
     Route::post('reset-password', 'resetPassword')->middleware('throttle:admin-auth')->name('reset-password');
 

@@ -13,7 +13,6 @@ use App\Services\TraderStatusService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -92,7 +91,9 @@ class StoreAuthService
 
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null || ! $user->isStoreUser() || $user->password === null || ! Hash::check($password, $user->password)) {
+        $eligible = $user !== null && $user->isStoreUser();
+
+        if (! $this->throttle->passwordMatches($eligible ? $user->password : null, $password)) {
             $this->throttle->recordFailure($throttleKey);
 
             throw ValidationException::withMessages(['email' => __('auth.failed')]);

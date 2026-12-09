@@ -339,6 +339,18 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  SEC1:
+    title: 'مراجعة أمنية وتصليحاتها'
+    date: '2026-12-09'
+    notes:
+      - تسجيل الدخول (المتجر واللوحة) صار عليه حد لكل عنوان IP - 10 محاولات في الدقيقة (throttle:login، 429 TOO_MANY_REQUESTS مع Retry-After)، فوق قفل البريد بعد 5 محاولات (LOGIN_THROTTLED) الذي بقي كما هو.
+      - البريد غير المسجّل، أو حساب من النوع الآخر، يمر الآن على bcrypt بهاش وهمي (LoginThrottle::passwordMatches)، فزمن الرد لا يكشف وجود الحساب.
+      - رموز Sanctum تنتهي بعد 30 يوماً (SANCTUM_EXPIRATION بالدقائق) والرمز المنتهي 401 UNAUTHENTICATED. sanctum:prune-expired يومياً يحذف المنتهية.
+      - CORS مقصور على STORE_URL وADMIN_URL وما في CORS_ALLOWED_ORIGINS، بلا credentials، ويكشف Retry-After.
+      - TRUSTED_PROXIES (عناوين أو CIDR أو *) يضبط الوكلاء الموثوقين حتى يكون request()->ip() عنوان الزائر خلف موازن الحمل أو الـ CDN، وإلا صارت حدود الطلبات لكل IP مشتركة بين كل الزوار. فارغ في التطوير.
+      - nginx - Referrer-Policy no-referrer وserver_tokens off.
+      - بلا تغيير - composer audit بلا ثغرات معروفة، ولا SQL injection (كل القيم bindings أو أعمدة ثابتة)، والعناوين والسلة والطلبات مقيدة بصاحبها، والملفات الخاصة بروابط موقّعة 5 دقائق، والـ HTML يُنقّى.
+
   T24:
     title: 'اللوحة: المحتوى (البانرات والصفحات) والإعدادات'
     date: '2026-12-09'

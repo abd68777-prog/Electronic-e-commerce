@@ -56,7 +56,7 @@ Route::controller(ContentController::class)->name('store.')->group(function () {
 
 Route::prefix('auth')->name('store.auth.')->controller(AuthController::class)->group(function () {
     Route::post('register', 'register')->middleware('throttle:store-auth')->name('register');
-    Route::post('login', 'login')->name('login');
+    Route::post('login', 'login')->middleware('throttle:login')->name('login');
     Route::post('forgot-password', 'forgotPassword')->middleware('throttle:store-auth')->name('forgot-password');
     Route::post('reset-password', 'resetPassword')->middleware('throttle:store-auth')->name('reset-password');
 

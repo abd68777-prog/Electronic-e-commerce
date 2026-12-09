@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Exceptions\ApiException;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 
 /**
@@ -37,5 +38,19 @@ class LoginThrottle
     public function clear(string $key): void
     {
         RateLimiter::clear($key);
+    }
+
+    /**
+     * Checks the password against the account's hash, or against a dummy hash when there is no
+     * usable account, so an unknown email takes as long to answer as a wrong password.
+     */
+    public function passwordMatches(?string $hash, string $password): bool
+    {
+        static $dummy = null;
+        $dummy ??= Hash::make('dummy-password-for-timing');
+
+        $matches = Hash::check($password, $hash ?? $dummy);
+
+        return $hash !== null && $matches;
     }
 }

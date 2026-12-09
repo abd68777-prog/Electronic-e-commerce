@@ -5,7 +5,6 @@ namespace App\Services\Auth;
 use App\Exceptions\ApiException;
 use App\Models\User;
 use Illuminate\Auth\Events\PasswordReset;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Validation\ValidationException;
 
@@ -36,7 +35,9 @@ class AdminAuthService
 
         $user = User::query()->where('email', $email)->first();
 
-        if ($user === null || ! $user->isAdminUser() || $user->password === null || ! Hash::check($password, $user->password)) {
+        $eligible = $user !== null && $user->isAdminUser();
+
+        if (! $this->throttle->passwordMatches($eligible ? $user->password : null, $password)) {
             $this->throttle->recordFailure($throttleKey);
 
             throw ValidationException::withMessages(['email' => __('auth.failed')]);

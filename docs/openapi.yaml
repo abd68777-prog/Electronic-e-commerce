@@ -339,6 +339,20 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T26:
+    title: 'التنبيهات الإدارية واللوحة الرئيسية'
+    date: '2026-12-09'
+    notes:
+      - التنبيه سطر واحد لكل حسابات اللوحة، وحالة القراءة لكل حساب في جدول جديد admin_notification_reads (notification_id, user_id, read_at) كما في وصف المهمة وبقرار المالك. أُزيل من admin_notifications العمودان user_id وread_at (الجدول كان فارغاً).
+      - التنبيهات تُنشأ في CreateAdminNotification من الأحداث OrderPlaced وOrderStatusChanged وTraderApplied، وكلها ShouldDispatchAfterCommit. order.receipt_uploaded لانتقال RECEIPT_REJECTED إلى PENDING_RECEIPT_REVIEW فقط، فطلب شام كاش مع وصله عند الإنشاء يعطي order.created وحده. order.cancelled_by_customer لإلغاء الزبون فقط.
+      - trader.* - subject_id هو معرّف المستخدم كما في /admin/traders/{id}، وdata فيها shop_name وcustomer_name. لا تظهر ولا تُحسب في unread_count لمن لا يملك traders.manage، وقراءتها من حسابه 404.
+      - data لطلب - number وcustomer_name وtotal. ترتيب المفاتيح يتبع عمود JSON في MySQL.
+      - unread_count كل غير المقروء مما يراه الحساب، لا يتأثر بـ after_id. القراءة مرتين لا تضر، وread-all باستعلام insert ... select واحد.
+      - period الافتراضي month كما في هذا العقد (وصف المهمة يقول today)، بقرار المالك. week آخر 7 أيام شاملة اليوم، وmonth من أول الشهر حتى اليوم، بتوقيت دمشق.
+      - المبيعات من CONFIRMED فما بعد (CustomerService::CONFIRMED_STATUSES)، بـ total بعد الكوبون، وtop_products بأسماء الطلب (product_name_en بالإنجليزية إن وُجد)، أعلى 10 بالكمية.
+      - products_pending_pricing بشرط فلتر pending_pricing في قائمة المنتجات - تركيبة نشطة بلا retail_price.
+      - حذف التنبيهات الأقدم من 90 يوماً مؤجل إلى T29 (حذف التنبيه يحذف قراءاته).
+
   T25:
     title: 'اللوحة: الموظفون ودعواتهم'
     date: '2026-12-09'
@@ -1670,6 +1684,7 @@ paths:
           schema: {type: string, format: date}
         - name: to
           in: query
+          description: مطلوب مع `period=custom`، ولا يسبق from، والمدى 366 يوماً على الأكثر (T26)
           schema: {type: string, format: date}
       responses:
         '200':

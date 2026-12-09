@@ -164,6 +164,8 @@ return [
     'ulid' => 'يجب أن يكون :attribute ULID صحيحاً.',
     'uuid' => 'يجب أن يكون :attribute UUID صحيحاً.',
 
+    'dashboard_range' => 'المدى لا يتجاوز :days يوماً.',
+
     'custom' => [
         'attribute-name' => [
             'rule-name' => 'custom-message',

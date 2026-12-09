@@ -3,7 +3,6 @@
 namespace Database\Factories;
 
 use App\Models\AdminNotification;
-use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
 /**
@@ -17,12 +16,10 @@ class AdminNotificationFactory extends Factory
     public function definition(): array
     {
         return [
-            'user_id' => User::factory()->staff(),
             'type' => 'order.created',
             'subject_type' => 'order',
             'subject_id' => fake()->numberBetween(1, 1000),
-            'data' => ['text' => 'طلب جديد'],
-            'read_at' => null,
+            'data' => ['number' => 'SL-10001'],
         ];
     }
 }

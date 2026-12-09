@@ -5,8 +5,11 @@ namespace App\Models;
 use Database\Factories\AdminNotificationFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
+/**
+ * One panel notification for every admin account; who read it is in admin_notification_reads.
+ */
 class AdminNotification extends Model
 {
     /** @use HasFactory<AdminNotificationFactory> */
@@ -18,12 +21,10 @@ class AdminNotification extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'user_id',
         'type',
         'subject_type',
         'subject_id',
         'data',
-        'read_at',
     ];
 
     /**
@@ -39,10 +40,10 @@ class AdminNotification extends Model
     }
 
     /**
-     * @return BelongsTo<User, $this>
+     * @return HasMany<AdminNotificationRead, $this>
      */
-    public function user(): BelongsTo
+    public function reads(): HasMany
     {
-        return $this->belongsTo(User::class);
+        return $this->hasMany(AdminNotificationRead::class, 'notification_id');
     }
 }

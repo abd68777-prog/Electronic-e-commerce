@@ -8,7 +8,9 @@ use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController;
 use App\Http\Controllers\Api\V1\Admin\CustomerController;
+use App\Http\Controllers\Api\V1\Admin\DashboardController;
 use App\Http\Controllers\Api\V1\Admin\LocationController;
+use App\Http\Controllers\Api\V1\Admin\NotificationController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\OrderController;
@@ -39,7 +41,16 @@ Route::prefix('auth')->name('auth.')->controller(AuthController::class)->group(f
 // except auth, me and notifications.
 Route::middleware('admin.auth')->group(function () {
     Route::get('me', [AuthController::class, 'me'])->name('me');
+
+    Route::controller(NotificationController::class)->prefix('notifications')->name('notifications.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('read-all', 'readAll')->name('read-all');
+        Route::post('{id}/read', 'read')->whereNumber('id')->name('read');
+    });
 });
+
+// The home page: what waits for action, and sales with dashboard.sales.
+Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->get('dashboard', [DashboardController::class, 'show'])->name('dashboard');
 
 // Catalog: categories, brands, option types and values.
 Route::middleware(['admin.auth', 'can:'.Abilities::CATALOG_MANAGE])->group(function () {

@@ -180,6 +180,8 @@ return [
     |
     */
 
+    'dashboard_range' => 'The range is at most :days days.',
+
     'custom' => [
         'attribute-name' => [
             'rule-name' => 'custom-message',

@@ -50,6 +50,15 @@ return [
         ],
     ],
 
+    /*
+    | The storefront's on-demand revalidation (T29, x-revalidate in the contract). Empty URL in
+    | development: nothing is sent.
+    */
+    'revalidate' => [
+        'url' => env('STORE_REVALIDATE_URL'),
+        'secret' => env('REVALIDATE_SECRET'),
+    ],
+
     'mail_render' => [
         'url' => env('MAIL_RENDER_URL'),
         'secret' => env('MAIL_RENDER_SECRET'),

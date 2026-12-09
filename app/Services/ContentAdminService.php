@@ -10,6 +10,7 @@ use App\Models\Page;
 use App\Services\Catalog\SortService;
 use App\Services\Media\MediaStore;
 use App\Services\Storefront\ContentService;
+use App\Services\Storefront\RevalidateBuffer;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -27,6 +28,7 @@ class ContentAdminService
         private readonly ContentService $content,
         private readonly AuditLogger $audit,
         private readonly MediaStore $store,
+        private readonly RevalidateBuffer $revalidate,
     ) {}
 
     /**
@@ -52,11 +54,11 @@ class ContentAdminService
                 'sort' => (int) Banner::query()->max('sort') + 1,
             ]);
             $this->audit->logCreated(AuditType::Content, 'banner.created', $banner);
+            $this->revalidate->add('home');
 
             return $banner;
         });
 
-        // TODO(T29): revalidate the `home` tag.
         return $banner->refresh();
     }
 
@@ -76,11 +78,11 @@ class ContentAdminService
             )));
             $banner->save();
             $this->audit->logChanges(AuditType::Content, 'banner.updated', $banner);
+            $this->revalidate->add('home');
         });
 
         $this->deleteUnusedImages($replaced);
 
-        // TODO(T29): revalidate `home`.
         return $banner->refresh();
     }
 
@@ -90,11 +92,10 @@ class ContentAdminService
         DB::transaction(function () use ($banner): void {
             $banner->delete();
             $this->audit->logDeleted(AuditType::Content, 'banner.deleted', $banner);
+            $this->revalidate->add('home');
         });
 
         $this->deleteUnusedImages($images);
-
-        // TODO(T29): revalidate `home`.
     }
 
     /**
@@ -103,8 +104,7 @@ class ContentAdminService
     public function sortBanners(array $ids): void
     {
         $this->sorter->apply(Banner::query(), $ids, AuditType::Content);
-
-        // TODO(T29): revalidate `home`.
+        $this->revalidate->add('home');
     }
 
     /**
@@ -138,10 +138,11 @@ class ContentAdminService
                 ? $this->audit->logCreated(AuditType::Content, 'page.updated', $page)
                 : $this->audit->logChanges(AuditType::Content, 'page.updated', $page);
 
+            $this->revalidate->add("page:{$key->value}");
+
             return $page;
         });
 
-        // TODO(T29): revalidate `page:{key}`.
         return $page->refresh();
     }
 

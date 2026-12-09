@@ -57,9 +57,7 @@ class ContentService
 
     /**
      * The store's public URLs: visible products, categories and brands, and the static pages.
-     * Cached for an hour.
-     *
-     * TODO(T29): forget the sitemap cache on every store revalidation.
+     * Cached for an hour, and forgotten on every storefront revalidation (RevalidateBuffer).
      *
      * @return array<string, list<array{slug: string, updated_at: string}>>
      */

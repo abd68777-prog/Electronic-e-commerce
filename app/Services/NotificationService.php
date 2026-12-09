@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Panel notifications: one row for every admin account, read state per account in
  * admin_notification_reads. trader.* notifications are only for accounts with traders.manage.
- * Created after the commit by CreateAdminNotification. Rows older than 90 days are pruned in T29.
+ * Created after the commit by CreateAdminNotification. Rows older than 90 days are pruned daily (model:prune).
  */
 class NotificationService
 {

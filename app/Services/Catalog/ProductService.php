@@ -12,6 +12,7 @@ use App\Services\AuditLogger;
 use App\Services\HtmlSanitizer;
 use App\Services\Media\ProductImageFiles;
 use App\Services\ProductDisplayService;
+use App\Services\Storefront\RevalidateBuffer;
 use App\Support\SearchNormalizer;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Builder;
@@ -37,6 +38,7 @@ class ProductService
         private readonly HtmlSanitizer $sanitizer,
         private readonly AuditLogger $audit,
         private readonly ProductImageFiles $imageFiles,
+        private readonly RevalidateBuffer $revalidate,
     ) {}
 
     /**
@@ -132,6 +134,7 @@ class ProductService
 
             $product->save();
             $this->audit->logChanges(AuditType::Product, 'product.updated', $product, null, self::DERIVED);
+            $this->revalidateMoved($product);
             $this->display->recompute($product);
         });
 
@@ -146,8 +149,13 @@ class ProductService
     {
         DB::transaction(function () use ($product, $visible): void {
             $product->forceFill(['is_visible' => $visible])->save();
+            $changed = $product->wasChanged('is_visible');
             $this->audit->logChanges(AuditType::Product, 'product.visibility_changed', $product, ['is_visible']);
             $this->display->recompute($product);
+
+            if ($changed) {
+                $this->revalidate->product($product, visibilityChanged: true);
+            }
         });
 
         return $product;
@@ -168,6 +176,7 @@ class ProductService
         DB::transaction(function () use ($product): void {
             $product->delete();
             $this->audit->logDeleted(AuditType::Product, 'product.deleted', $product, [...self::DERIVED, 'description_ar', 'description_en']);
+            $this->revalidate->product($product, visibilityChanged: true);
         });
 
         foreach ($images as $image) {
@@ -235,6 +244,27 @@ class ProductService
         }
 
         return $copy;
+    }
+
+    /**
+     * A product moved to another category or brand, or put on or off the home page, also leaves
+     * the old pages (the new ones come from recompute).
+     */
+    private function revalidateMoved(Product $product): void
+    {
+        $previous = $product->getPrevious();
+
+        if ($product->wasChanged('category_id')) {
+            $this->revalidate->add(...$this->revalidate->categoryTags($previous['category_id'] ?? null));
+        }
+
+        if ($product->wasChanged('brand_id') && ($previous['brand_id'] ?? null) !== null) {
+            $this->revalidate->add("brand:{$previous['brand_id']}");
+        }
+
+        if ($product->wasChanged(['is_featured', 'featured_sort'])) {
+            $this->revalidate->add('home');
+        }
     }
 
     /**

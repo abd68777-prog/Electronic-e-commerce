@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\PaymentMethod;
 use App\Models\Setting;
+use App\Services\Storefront\RevalidateBuffer;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -48,7 +49,7 @@ class SettingsService
         Cache::forget(self::cacheKey($key));
         unset($this->read[$key]);
 
-        // TODO(T29): revalidate the store cache with the `settings` tag.
+        app(RevalidateBuffer::class)->add('settings');
     }
 
     /**

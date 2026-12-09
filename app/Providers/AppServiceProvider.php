@@ -9,10 +9,12 @@ use App\Services\Media\CloudinaryMediaStore;
 use App\Services\Media\LocalMediaStore;
 use App\Services\Media\MediaStore;
 use App\Services\SettingsService;
+use App\Services\Storefront\RevalidateBuffer;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -25,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
     {
         // One instance per request or queued job, so a setting is read from the cache once.
         $this->app->scoped(SettingsService::class);
+        $this->app->scoped(RevalidateBuffer::class);
 
         $this->app->singleton(CloudinaryClient::class, fn () => new CloudinaryClient(config('smartlife.media.cloudinary.url')));
         $this->app->singleton(MediaStore::class, fn ($app) => match (config('smartlife.media.driver')) {
@@ -38,6 +41,11 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // The storefront tags a request, command or queued job touched go out once, when it ends.
+        $this->app->terminating(fn () => $this->app->make(RevalidateBuffer::class)->flush());
+        Queue::after(fn () => $this->app->make(RevalidateBuffer::class)->flush());
+        Queue::exceptionOccurred(fn () => $this->app->make(RevalidateBuffer::class)->flush());
+
         if (filled($proxies = config('smartlife.trusted_proxies'))) {
             TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));
         }

@@ -7,6 +7,7 @@ use App\Exceptions\ApiException;
 use App\Jobs\RecomputeBrandProducts;
 use App\Models\Brand;
 use App\Services\AuditLogger;
+use App\Services\Storefront\RevalidateBuffer;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  */
 class BrandService
 {
-    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit, private readonly RevalidateBuffer $revalidate) {}
 
     /**
      * @return Collection<int, Brand>
@@ -43,9 +44,8 @@ class BrandService
         DB::transaction(function () use ($brand): void {
             $brand->save();
             $this->audit->logCreated(AuditType::Catalog, 'brand.created', $brand);
+            $this->revalidate->add("brand:{$brand->id}", 'home');
         });
-
-        // TODO(T29): invalidate the store cache tags brand:{id} and home.
 
         return $this->present($brand);
     }
@@ -64,14 +64,13 @@ class BrandService
         DB::transaction(function () use ($brand): void {
             $brand->save();
             $this->audit->logChanges(AuditType::Catalog, 'brand.updated', $brand);
+            $this->revalidate->add("brand:{$brand->id}", 'home');
 
             // The brand's names are part of its products' search text.
             if ($brand->wasChanged(['name_ar', 'name_en'])) {
                 RecomputeBrandProducts::dispatch($brand->id)->afterCommit();
             }
         });
-
-        // TODO(T29): invalidate the store cache tags brand:{id} and home.
 
         return $this->present($brand);
     }
@@ -85,6 +84,7 @@ class BrandService
         DB::transaction(function () use ($brand): void {
             $brand->delete();
             $this->audit->logDeleted(AuditType::Catalog, 'brand.deleted', $brand);
+            $this->revalidate->add("brand:{$brand->id}", 'home');
         });
     }
 
@@ -94,5 +94,6 @@ class BrandService
     public function sort(array $ids): void
     {
         $this->sorter->apply(Brand::query(), $ids, AuditType::Catalog);
+        $this->revalidate->add('home');
     }
 }

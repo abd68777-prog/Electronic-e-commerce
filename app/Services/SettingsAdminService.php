@@ -43,7 +43,6 @@ class SettingsAdminService
             'social' => (object) array_filter($data['social'] ?? [], fn (mixed $url) => filled($url)),
         ]);
 
-        // TODO(T29): revalidate `settings`.
         return $this->store();
     }
 
@@ -76,7 +75,6 @@ class SettingsAdminService
 
         $this->save(SettingsService::PAYMENT_METHODS, 'settings.payments_updated', $methods);
 
-        // TODO(T29): revalidate `settings`.
         return $this->payments();
     }
 
@@ -102,7 +100,6 @@ class SettingsAdminService
             'instructions_en' => $data['instructions_en'] ?? null,
         ]);
 
-        // TODO(T29): revalidate `settings`.
         return $this->shamcash();
     }
 

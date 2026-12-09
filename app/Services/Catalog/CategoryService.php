@@ -7,6 +7,7 @@ use App\Exceptions\ApiException;
 use App\Jobs\RecomputeCategoryProducts;
 use App\Models\Category;
 use App\Services\AuditLogger;
+use App\Services\Storefront\RevalidateBuffer;
 use App\Support\Slug;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class CategoryService
 {
     private const WHOLESALE_FIELDS = ['wholesale_discount_pct', 'wholesale_min_qty'];
 
-    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit, private readonly RevalidateBuffer $revalidate) {}
 
     /**
      * Main categories in order, each with its ordered subcategories and product counts
@@ -69,9 +70,8 @@ class CategoryService
         DB::transaction(function () use ($category): void {
             $category->save();
             $this->audit->logCreated(AuditType::Catalog, 'category.created', $category);
+            $this->revalidate->add('home', ...$this->revalidate->categoryTags($category->id));
         });
-
-        // TODO(T29): invalidate the store cache tags category:{id} and home.
 
         return $this->present($category);
     }
@@ -98,13 +98,14 @@ class CategoryService
             $this->audit->logChanges(AuditType::Price, 'price.category_updated', $category, self::WHOLESALE_FIELDS);
             $this->audit->logChanges(AuditType::Catalog, 'category.updated', $category, null, self::WHOLESALE_FIELDS);
 
+            $previousParent = $category->getPrevious()['parent_id'] ?? null;
+            $this->revalidate->add('home', ...$this->revalidate->categoryTags($category->id), ...($category->wasChanged('parent_id') && $previousParent !== null ? ["category:{$previousParent}"] : []));
+
             // The wholesale fields change prices; the names are part of the products' search text.
             if ($category->wasChanged([...self::WHOLESALE_FIELDS, 'name_ar', 'name_en'])) {
                 RecomputeCategoryProducts::dispatch($category->id, $category->wasChanged(self::WHOLESALE_FIELDS))->afterCommit();
             }
         });
-
-        // TODO(T29): invalidate the store cache tags category:{id} and home.
 
         return $this->present($category);
     }
@@ -119,6 +120,7 @@ class CategoryService
         }
 
         DB::transaction(function () use ($category): void {
+            $this->revalidate->add('home', ...$this->revalidate->categoryTags($category->id));
             $category->delete();
             $this->audit->logDeleted(AuditType::Catalog, 'category.deleted', $category);
         });
@@ -134,6 +136,7 @@ class CategoryService
         $parentId = Category::query()->whereKey($ids[0] ?? 0)->value('parent_id');
 
         $this->sorter->apply(Category::query()->where('parent_id', $parentId), $ids, AuditType::Catalog, $parentId);
+        $this->revalidate->add('home', ...($parentId === null ? [] : ["category:{$parentId}"]));
     }
 
     private function assertParentAllowed(?Category $category, ?int $parentId): void

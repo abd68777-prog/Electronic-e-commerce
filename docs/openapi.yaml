@@ -23,7 +23,7 @@ info:
     - **رفع الملفات**: صور حتى 5 ميغابايت، JPG أو PNG أو WebP، ويُفحص المحتوى لا الامتداد.
 
     ## للواجهات: ما تغيّر
-    قسم `x-frontend-changes` (بعد `x-email-render`) يجمع لكل مهمة ما يلزم المتجر واللوحة بناؤه أو تعديله،
+    قسم `x-frontend-changes` (بعد `x-email-render` و`x-revalidate`) يجمع لكل مهمة ما يلزم المتجر واللوحة بناؤه أو تعديله،
     الأحدث أولاً. التفاصيل الكاملة للمسارات في `paths`، وما خالف وصف المهام في `x-implementation-notes`.
   contact:
     name: Deep Code
@@ -102,10 +102,45 @@ x-email-render:
       html: {type: string}
       text: {type: string, nullable: true, description: غير مستعمل حالياً}
 
+x-revalidate:
+  description: |
+    إعادة تحقق المتجر عند الطلب (T29). كل تعديل من اللوحة يمس ما يعرضه المتجر يجمع وسوماً، وبعد نجاح
+    المعاملة ونهاية الطلب (أو الأمر أو مهمة الطابور) يُرسل الـ API طلباً واحداً من الطابور:
+    POST {STORE_REVALIDATE_URL} بالجسم {"tags": [...]} JSON وترويسة X-Revalidate-Secret = REVALIDATE_SECRET.
+    المتجر يتحقق من السر (مقارنة ثابتة الزمن) ثم revalidateTag لكل وسم، ويرد 2xx. أي رد آخر أو انقطاع
+    يُعاد حتى 5 مرات بعد 10 ثم 30 ثم 60 ثم 120 ثانية. المهلة 10 ثوانٍ. تعديل يُلغى (rollback) لا يرسل شيئاً،
+    والوسوم المكررة تُرسل مرة. بلا STORE_REVALIDATE_URL (التطوير) لا يُرسل شيء.
+  request:
+    type: object
+    required: [tags]
+    properties:
+      tags:
+        type: array
+        items: {type: string}
+        description: |
+          product:{id} - صفحة المنتج: أسعاره وتركيباته وصوره وإظهاره، وأسماء الماركة والتصنيف وقيم الخيارات الظاهرة فيه.
+          category:{id} - صفحة التصنيف وقائمته، مع category:{parent_id} للتصنيف الأب. يُرسل لكل منتج فيه تغيّر.
+          brand:{id} - صفحة الماركة وقائمتها.
+          home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره.
+          page:{key} - صفحة ثابتة (about، contact، warranty، terms).
+          settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع.
+        example: [product:12, category:3, category:1, brand:5, home]
+
 x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  T29:
+    title: 'إعادة تحقق المتجر عند التعديل'
+    date: '2026-12-09'
+    applies_to: المتجر
+    todo:
+      - 'مسار خادمي POST /api/revalidate (Route Handler) يقرأ ترويسة X-Revalidate-Secret ويقارنها بـ REVALIDATE_SECRET بـ crypto.timingSafeEqual (401 إن اختلفت)، ثم revalidateTag(tag) لكل وسم في body.tags ويرد 200. ليس مساراً للمتصفح فلا CORS. الشكل في x-revalidate.'
+      - 'وسموا طلبات fetch إلى الـ API بالوسوم نفسها - صفحة المنتج product:{id}، والتصنيف category:{id}، والماركة brand:{id}، والرئيسية home، والصفحات الثابتة page:{key}، والإعدادات العامة settings - مع revalidate زمني احتياطي (مثلاً ساعة). صفحة التصنيف الأب تحمل وسمه هو، والـ API يرسل وسم الأب مع الابن.'
+      - 'الـ sitemap - وسموه home (أو بلا كاش). الـ API يمسح نسخته المخزّنة مع كل إرسال.'
+    behavior:
+      - 'لا تخزين لاستجابات الزائر في الـ API - المتجر هو من يخزّن، والـ API يخبره متى يحدّث. الاستجابات بلا تغيير.'
+      - 'التعديل من اللوحة يصل للمتجر بعد ثوانٍ (طابور)، لا فوراً. إن كان المتجر متوقفاً يُعاد الإرسال 5 مرات خلال نحو 4 دقائق، ثم يبقى الكاش القديم حتى الـ revalidate الزمني.'
   MEDIA1:
     title: 'الصور العامة على Cloudinary'
     date: '2026-12-09'
@@ -191,6 +226,20 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  T29:
+    title: 'إعادة تحقق المتجر والمهام المجدولة والنسخ الاحتياطي'
+    date: '2026-12-09'
+    notes:
+      - المتغيّر STORE_REVALIDATE_URL (الموجود في .env.example منذ T01) بدل STOREFRONT_REVALIDATE_URL في وصف المهمة. فارغ افتراضياً في .env.example، فلا يُرسل شيء في التطوير.
+      - (قرار المالك) لا تخزين لاستجابات الزائر داخل الـ API (كان مؤجلاً من T13 وT14) - Next.js يخزّن بالوسوم، والـ API يرسل الوسوم فقط. الشيء الوحيد المخزّن عندنا والمتأثر هو الـ sitemap، ويُمسح مع كل إرسال. كاش الإعدادات يُمسح في SettingsService::set كما كان.
+      - بدل StorefrontInvalidator - RevalidateBuffer (scoped لكل طلب أو مهمة). الخدمات تضيف الوسوم بـ DB::afterCommit، فالتعديل الملغى لا يرسل شيئاً، ونهاية الطلب أو الأمر أو مهمة الطابور ترسل مهمة RevalidateStorefront واحدة بالوسوم بلا تكرار. ProductDisplayService::recompute يضيف وسوم المنتج (فتغطي التركيبات والأسعار والصور)، ونقل المنتج لتصنيف أو ماركة أخرى يضيف القديمة أيضاً.
+      - home لمنتج ظاهر فقط - مميز، أو من آخر 12 (CatalogPageService::homeProductIds)، أو تغيّر توفّره أو قابلية نشره - ولكل إظهار أو إخفاء أو حذف. المنتج المخفي لا يرسل إلا صفحته وتصنيفه وماركته.
+      - RecomputeCategoryProducts - دفعات 200 كما كان، tries=1، وShouldBeUniqueUntilProcessing بالمفتاح {category}-{prices} (الوصف لم يحدد). تعديلان قبل أن تبدأ المهمة ينتجان مهمة واحدة لأنها تقرأ التصنيف عند التشغيل، وتعديل أثناء التشغيل يضيف مهمة جديدة.
+      - (موافقة المالك) spatie/laravel-backup ^10.3 (10.3.3، لأن 10.5 تتطلب PHP 8.4). النسخ يومياً 03:00 بتوقيت دمشق - dump القاعدة وstorage/app/private (الوصولات والسجلات التجارية) وstorage/app/public - وbackup:clean 03:30 يبقي 14 يوماً. القرص BACKUP_DISK (local حالياً، storage/app/private/smartlife-backups، مستثنى من النسخ نفسه) ويمكن تحويله لقرص خارجي لاحقاً. تشفير الأرشيف اختياري بـ BACKUP_ARCHIVE_PASSWORD. إشعارات البريد مطفأة، والفشل يُسجّل في السجل.
+      - المهام المجدولة في routes/console.php بتوقيت دمشق وonOneServer - backup:run وbackup:clean، وmodel:prune 04:00 (تنبيهات اللوحة الأقدم من 90 يوماً، MassPrunable، وقراءاتها تُحذف بالـ cascade)، وqueue:prune-failed --hours=168 أسبوعياً، وsanctum:prune-expired يومياً. تعمل بخدمة scheduler في compose.
+      - قوائم المناطق العامة ما زالت بلا كاش، فلا وسم لها.
+      - phpunit.xml يثبّت MEDIA_DRIVER=local وSTORE_REVALIDATE_URL فارغاً، فلا تصل الاختبارات إلى Cloudinary أو المتجر الحقيقيين من .env المطوّر.
+
   MEDIA1:
     title: 'تخزين الصور العامة على Cloudinary'
     date: '2026-12-09'

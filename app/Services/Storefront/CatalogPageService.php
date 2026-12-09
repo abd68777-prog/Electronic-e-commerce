@@ -15,7 +15,8 @@ use Illuminate\Database\Eloquent\Collection;
  * The public catalog pages: home, category tree, category and brand pages, and the product page.
  * Hidden categories, brands and products are never served.
  *
- * TODO(T29): cache the guest responses per locale under the tags StorefrontInvalidator flushes.
+ * Not cached here: the storefront caches these pages with tags and refreshes them on
+ * revalidation (RevalidateBuffer, T29).
  */
 class CatalogPageService
 {
@@ -52,6 +53,21 @@ class CatalogPageService
                 ->limit(self::HOME_PRODUCTS)
                 ->get(),
         ];
+    }
+
+    /**
+     * The ids of the products the home page shows (featured and latest), for revalidation.
+     *
+     * @return list<int>
+     */
+    public function homeProductIds(): array
+    {
+        $available = fn () => Product::query()->visibleInStore()->where('products.is_available', true)->limit(self::HOME_PRODUCTS);
+
+        return array_values(array_unique(array_map('intval', [
+            ...$available()->where('products.is_featured', true)->orderBy('products.featured_sort')->orderByDesc('products.id')->pluck('products.id')->all(),
+            ...$available()->orderByDesc('products.published_at')->orderByDesc('products.id')->pluck('products.id')->all(),
+        ])));
     }
 
     /**

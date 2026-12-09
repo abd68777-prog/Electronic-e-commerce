@@ -108,8 +108,6 @@ class VariantService
             $this->display->recompute($product);
         });
 
-        // TODO(T29): invalidate the store cache tags product:{id} and category:{category_id}.
-
         return $product;
     }
 
@@ -197,8 +195,6 @@ class VariantService
             $this->display->recompute($product);
         });
 
-        // TODO(T29): invalidate the store cache tags product:{id} and category:{category_id}.
-
         return $product;
     }
 
@@ -225,8 +221,6 @@ class VariantService
             $this->audit->logChanges(AuditType::Product, 'variant.availability_changed', $variant, ['is_available']);
             $this->display->recompute($variant->product);
         });
-
-        // TODO(T29): invalidate the store cache tags product:{id} and category:{category_id}.
 
         return $variant;
     }

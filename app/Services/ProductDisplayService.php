@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\VariantStatus;
 use App\Models\Product;
 use App\Models\Variant;
+use App\Services\Storefront\RevalidateBuffer;
 use App\Support\SearchNormalizer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -52,8 +53,7 @@ class ProductDisplayService
 
         $product->saveQuietly();
 
-        // TODO(T29): invalidate the store cache tags product:{id}, category:{id} (and its parent),
-        // brand:{id}, and home when the product is featured or among the latest 12.
+        app(RevalidateBuffer::class)->product($product);
     }
 
     /**
@@ -92,6 +92,9 @@ class ProductDisplayService
                 'UPDATE products SET search_text = CASE id '.implode(' ', $cases).' END, updated_at = ? WHERE id IN ('.implode(',', array_fill(0, $chunk->count(), '?')).')',
                 [...$bindings, now(), ...$chunk->modelKeys()],
             );
+
+            // Renamed brands, categories and option values show on these product pages.
+            app(RevalidateBuffer::class)->productPages($chunk->modelKeys());
         });
     }
 

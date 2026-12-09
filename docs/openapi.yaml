@@ -21,6 +21,10 @@ info:
     - **سعر الجملة** لا يظهر في أي استجابة إلا لتاجر مقبول (م 3.6). الحقل `price` يحمل السعر الذي يستحقه الناظر،
       و`price_type` يقول أيهما.
     - **رفع الملفات**: صور حتى 5 ميغابايت، JPG أو PNG أو WebP، ويُفحص المحتوى لا الامتداد.
+
+    ## للواجهات: ما تغيّر
+    قسم `x-frontend-changes` (بعد `x-email-render`) يجمع لكل مهمة ما يلزم المتجر واللوحة بناؤه أو تعديله،
+    الأحدث أولاً. التفاصيل الكاملة للمسارات في `paths`، وما خالف وصف المهام في `x-implementation-notes`.
   contact:
     name: Deep Code
 servers:
@@ -97,6 +101,67 @@ x-email-render:
       subject: {type: string}
       html: {type: string}
       text: {type: string, nullable: true, description: غير مستعمل حالياً}
+
+x-frontend-changes:
+  description: |
+    ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
+    كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  T27:
+    title: 'البريد يُصمَّم في الواجهة (مسار تجهيز البريد)'
+    date: '2026-12-09'
+    applies_to: المتجر (Next.js)، خادمياً فقط
+    todo:
+      - 'مسار خادمي جديد (Route Handler) يستقبل POST من الـ API ويرد 200 بـ {subject, html}. الـ API يأخذ عنوانه من MAIL_RENDER_URL. ليس مساراً للمتصفح فلا يحتاج CORS ولا جلسة. الشكل الكامل في x-email-render.'
+      - 'التحقق من التوقيع قبل أي شيء - X-Signature = hex(HMAC-SHA256(الجسم الخام كما وصل، MAIL_RENDER_SECRET)). يُحسب على النص الخام قبل JSON.parse ويُقارن بـ timingSafeEqual. التوقيع الخاطئ يرد 401.'
+      - 'قالب لكل event من الخمسة عشر، بالعربية والإنجليزية حسب locale، من البيانات الموصوفة في x-email-render.data. المبالغ جاهزة للعرض في الحقول *_display ("1,250.00 $")، والتواريخ بتوقيت دمشق. html كامل بأنماط inline لأن عملاء البريد لا يقرؤون CSS خارجياً، وdir=rtl للعربية.'
+      - 'الرد خلال 10 ثوانٍ (MAIL_RENDER_TIMEOUT في الـ API). أي رد غير 2xx، أو بلا subject أو html، يُعاد بعد 1 ثم 10 ثم 30 دقيقة، ثم يُسجّل البريد failed ولا يُرسل.'
+      - 'السر نفسه MAIL_RENDER_SECRET في بيئة الواجهة وبيئة الـ API، خادمياً فقط (بلا NEXT_PUBLIC_).'
+      - 'الصفحات التي تفتحها روابط البريد يجب أن تكون موجودة - في المتجر /{locale}/account/orders/{number} و/{locale}/pages/warranty و/{locale}/account/trader و/{locale}/auth/reset?token=…&email=…، وفي اللوحة /reset-password?token=…&email=… (للاستعادة ولدعوة الموظف، والدعوة صالحة 48 ساعة، والاستعادة 60 دقيقة). كلها ترسل token وemail إلى POST /auth/reset-password أو /admin/auth/reset-password.'
+    behavior:
+      - لا مسار جديد في /api/v1 ولا تغيير في أي استجابة موجودة.
+      - إلى أن يجهز مسار التجهيز، كل بريد (الطلبات والتجار والدعوات والاستعادة) يُسجّل failed ولا يصل.
+    example: |
+      // app/api/email-render/route.ts (مثال فقط)
+      import { createHmac, timingSafeEqual } from 'node:crypto';
+
+      export async function POST(req: Request) {
+        const raw = await req.text();
+        const expected = createHmac('sha256', process.env.MAIL_RENDER_SECRET!).update(raw).digest('hex');
+        const given = req.headers.get('x-signature') ?? '';
+        if (given.length !== expected.length || !timingSafeEqual(Buffer.from(given), Buffer.from(expected))) {
+          return new Response(null, { status: 401 });
+        }
+        const { event, locale, data } = JSON.parse(raw);
+        const { subject, html } = await renderEmail(event, locale, data); // قوالب الواجهة
+        return Response.json({ subject, html });
+      }
+  T26:
+    title: 'التنبيهات واللوحة الرئيسية'
+    date: '2026-12-09'
+    applies_to: اللوحة
+    todo:
+      - 'جرس التنبيهات - GET /admin/notifications ثم الاستطلاع بـ after_id = أكبر id معروض لجلب الجديد فقط. meta.unread_count هو العدد الكلي لغير المقروء (لا يتأثر بـ after_id).'
+      - 'القراءة لكل حساب - ما يقرؤه المالك يبقى غير مقروء عند الموظف. POST /admin/notifications/{id}/read وread-all يردان 204، والقراءة مرتين لا تضر.'
+    behavior:
+      - 'تنبيهات trader.* لا تظهر لمن لا يملك traders.manage، وقراءتها من حسابه 404.'
+      - 'GET /admin/dashboard - period الافتراضي month. sales يأتي null لمن لا يملك dashboard.sales، وpending.traders_pending null لمن لا يملك traders.manage، فتُخفى البطاقة بدل عرض صفر. custom يحتاج from وto ومدى حتى 366 يوماً وإلا 422.'
+  T25:
+    title: 'الموظفون ودعواتهم'
+    date: '2026-12-09'
+    applies_to: اللوحة
+    todo:
+      - 'صفحة /reset-password في اللوحة تخدم الدعوة أيضاً - الموظف المدعو يعيّن كلمة مروره منها بالـ token وemail نفسيهما، ثم يسجّل الدخول (لا يرجع رمز وصول).'
+    behavior:
+      - 'الموظف الموقوف يأخذ 403 ACCOUNT_BLOCKED (كان FORBIDDEN) عند الدخول وعلى أي مسار برمزه.'
+      - 'resend-invite لموظف عيّن كلمة مروره 409 STATE_CONFLICT. إيقاف موظف موقوف أو تفعيل مفعّل 409، وإيقاف المالك 422.'
+  SEC1:
+    title: 'تصليحات أمنية'
+    date: '2026-12-09'
+    applies_to: المتجر واللوحة
+    behavior:
+      - 'تسجيل الدخول - أكثر من 10 محاولات في الدقيقة من العنوان نفسه 429 TOO_MANY_REQUESTS مع ترويسة Retry-After (بالثواني). تبقى LOGIN_THROTTLED بعد 5 محاولات خاطئة على البريد نفسه.'
+      - 'رموز الدخول تنتهي بعد 30 يوماً - الرمز المنتهي 401 UNAUTHENTICATED، فتحذف الواجهة الـ cookie وتعيد للدخول.'
+      - 'CORS مسموح فقط من STORE_URL وADMIN_URL (وما في CORS_ALLOWED_ORIGINS)، بلا credentials. الطلبات من الخادم (BFF) لا تتأثر.'
 
 x-implementation-notes:
   description: |

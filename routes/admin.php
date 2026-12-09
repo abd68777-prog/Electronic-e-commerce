@@ -1,7 +1,9 @@
 <?php
 
 use App\Auth\Abilities;
+use App\Enums\PageKey;
 use App\Http\Controllers\Api\V1\Admin\AuthController;
+use App\Http\Controllers\Api\V1\Admin\BannerController;
 use App\Http\Controllers\Api\V1\Admin\BrandController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CouponController;
@@ -10,8 +12,10 @@ use App\Http\Controllers\Api\V1\Admin\LocationController;
 use App\Http\Controllers\Api\V1\Admin\OptionTypeController;
 use App\Http\Controllers\Api\V1\Admin\OptionValueController;
 use App\Http\Controllers\Api\V1\Admin\OrderController;
+use App\Http\Controllers\Api\V1\Admin\PageController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\SettingsController;
 use App\Http\Controllers\Api\V1\Admin\TraderController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
@@ -167,3 +171,31 @@ Route::middleware(['admin.auth', 'can:'.Abilities::LOCATIONS_MANAGE])->controlle
         Route::delete('{district}', 'destroyDistrict')->whereNumber('district')->name('destroy');
     });
 });
+
+// Content: banners and the static pages.
+Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(function () {
+    Route::controller(BannerController::class)->prefix('banners')->name('banners.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::patch('{banner}', 'update')->whereNumber('banner')->name('update');
+        Route::delete('{banner}', 'destroy')->whereNumber('banner')->name('destroy');
+    });
+
+    Route::controller(PageController::class)->prefix('pages')->name('pages.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::get('{key}', 'show')->whereIn('key', PageKey::values())->name('show');
+        Route::put('{key}', 'update')->whereIn('key', PageKey::values())->name('update');
+    });
+});
+
+// Settings: store info, payment methods and the ShamCash account.
+Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller(SettingsController::class)
+    ->prefix('settings')->name('settings.')->group(function () {
+        Route::get('store', 'store')->name('store');
+        Route::put('store', 'updateStore')->name('store.update');
+        Route::get('payments', 'payments')->name('payments');
+        Route::put('payments', 'updatePayments')->name('payments.update');
+        Route::get('shamcash', 'shamcash')->name('shamcash');
+        Route::put('shamcash', 'updateShamcash')->name('shamcash.update');
+    });

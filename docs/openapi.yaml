@@ -339,6 +339,20 @@ x-implementation-notes:
       - (قرار المستخدم 10) تاجر signup رُفض ثم أعاد التقديم يطلب بالمفرق أثناء المراجعة - User::canCheckout يمنع فقط حين لا يوجد في trader_status_history أي انتقال من rejected أو إليه. وصف StoreUser.can_checkout حُدّث.
       - النواقص العشرون وملاحظات التدفق التسع في المراجعة خارج هذه المهمة (قرار المستخدم).
 
+  T24:
+    title: 'اللوحة: المحتوى (البانرات والصفحات) والإعدادات'
+    date: '2026-12-09'
+    notes:
+      - البانرات والصفحات في ContentAdminService، والإعدادات في SettingsAdminService فوق SettingsService (المفاتيح store.info وpayments.methods وpayments.shamcash).
+      - مسارات الصور (صور البانر وlogo_path وqr_path) تُقبل فقط إن كانت uploads/{purpose}/… موجودة على القرص public من POST /admin/uploads بالغرض الصحيح (قاعدة UploadedPath)، وإلا 422.
+      - link_target يُفحص حسب link_type المرسل أو الحالي - معرّف منتج أو تصنيف أو ماركة موجود، أو رابط https. مع none يُفرّغ. يُعاد كنص.
+      - البانر الجديد آخر الترتيب. حذف البانر يحذف صوره، وتبديل صورة في التعديل يحذف القديمة أيضاً، ما لم يستعملها بانر آخر.
+      - PUT /admin/pages/{key} يرجع 200 حتى لو حُفظت الصفحة أول مرة. مفتاح غير الأربعة 404 من المسار. الصفحة غير المحفوظة تُعرض بعنوانها الافتراضي ومحتوى فارغ كما في المتجر. HTML يمر على HtmlSanitizer.
+      - PUT الإعدادات يستبدل المجموعة كلها - الحقل غير المرسل يصير null. social يقبل facebook وinstagram وtelegram وtiktok وyoutube فقط، روابط https. whatsapp أرقام فقط 8 إلى 15 بلا +. map يحتاج lat وlng معاً.
+      - details.shamcash = "not_configured" نص كما في وصف المهمة، بخلاف أخطاء التحقق العادية التي تكون مصفوفات رسائل.
+      - تعليمات شام كاش نص عادي - أي وسم HTML يعطي 422.
+      - revalidate (home وpage:{key} وsettings) مؤجل إلى T29، والتدقيق (type=content وtype=settings) إلى T28 - TODO في الخدمتين. كاش الإعدادات يُمسح بـ SettingsService::set فيظهر التغيير في /settings/public فوراً.
+
   QA1:
     title: 'فحص شامل لكل المسارات (الصحة والأداء) قبل T24'
     date: '2026-12-07'
@@ -3394,6 +3408,7 @@ paths:
     put:
       tags: [Admin Settings]
       summary: تفعيل أو إيقاف طرق الدفع (واحدة على الأقل مفعّلة)
+      description: إيقاف الاثنتين 422 على cod. تفعيل shamcash قبل حفظ رقم الحساب واسمه 422 VALIDATION_FAILED مع details.shamcash = "not_configured" (نص لا مصفوفة، T24).
       operationId: adminUpdatePaymentSettings
       x-ability: settings.manage
       security: [{adminToken: []}]

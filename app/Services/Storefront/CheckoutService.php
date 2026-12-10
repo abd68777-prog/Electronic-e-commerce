@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\AddressService;
 use App\Services\CouponService;
+use App\Services\ExchangeRateService;
 use App\Services\Media\PrivateFileService;
 use App\Services\Pricing\CouponResult;
 use App\Services\Pricing\PricedCart;
@@ -43,6 +44,7 @@ class CheckoutService
         private readonly SettingsService $settings,
         private readonly AddressService $addresses,
         private readonly PrivateFileService $files,
+        private readonly ExchangeRateService $rates,
     ) {}
 
     /**
@@ -328,6 +330,7 @@ class CheckoutService
             'subtotal' => $quote['cart']['subtotal'],
             'discount_total' => $quote['discount_total'],
             'total' => $quote['total'],
+            'exchange_rate' => $this->rates->rate(),
             'coupon_id' => $quote['coupon']?->coupon->id,
             'coupon_code' => $quote['coupon']?->coupon->code,
             'coupon_pct' => $quote['coupon']?->pct,

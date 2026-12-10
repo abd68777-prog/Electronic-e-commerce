@@ -8,6 +8,7 @@ use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\OrderStatusHistory;
 use App\Models\PaymentReceipt;
+use App\Services\ExchangeRateService;
 use App\Services\Orders\OrderStateMachine;
 use App\Support\ImageUrls;
 use Illuminate\Http\Request;
@@ -16,7 +17,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * Order, for its customer. Everything comes from the order's own copy, never from the products as
  * they are now. The timeline carries no actor or staff names (م 5.5), and a reason only for a
- * rejected receipt or a cancellation; receipts carry no file links.
+ * rejected receipt or a cancellation; receipts carry no file links. Pound amounts use the order's
+ * exchange_rate (null on an order placed before any rate was set).
  *
  * @mixin Order
  */
@@ -30,6 +32,8 @@ class OrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         $this->resource->loadMissing(['items', 'receipts', 'statusHistory']);
+        $rates = app(ExchangeRateService::class);
+        $rate = $this->exchange_rate;
 
         return [
             'number' => $this->number,
@@ -61,13 +65,17 @@ class OrderResource extends JsonResource
                 'image' => $item->image_path !== null ? ImageUrls::fromBase($item->image_path) : null,
                 'price_type' => $item->price_type->value,
                 'unit_price' => $item->unit_price,
+                'unit_price_syp' => $rates->toSypAt($item->unit_price, $rate),
                 'qty' => $item->qty,
                 'line_total' => $item->line_total,
+                'line_total_syp' => $rates->toSypAt($item->line_total, $rate),
             ])->all(),
             'subtotal' => $this->subtotal,
             'coupon' => $this->coupon_code === null ? null : ['code' => $this->coupon_code, 'pct' => $this->coupon_pct],
             'discount_total' => $this->discount_total,
             'total' => $this->total,
+            ...$rates->totalsAt($this->subtotal, $this->total, $rate),
+            'exchange_rate' => $rate,
             'receipts' => $this->receipts->sortBy('id')->values()->map(fn (PaymentReceipt $receipt) => [
                 'id' => $receipt->id,
                 'status' => $receipt->status->value,

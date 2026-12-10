@@ -89,7 +89,7 @@ describe('account cart', function () {
 
     it('is empty before anything is added', function () {
         $this->getJson('/api/v1/cart')->assertOk()->assertExactJson(['data' => [
-            'lines' => [], 'subtotal' => '0.00', 'item_count' => 0, 'has_blocking_lines' => false,
+            'lines' => [], 'subtotal' => '0.00', 'subtotal_syp' => null, 'item_count' => 0, 'has_blocking_lines' => false,
         ]]);
     });
 
@@ -238,7 +238,7 @@ describe('wholesale', function () {
         addToCart($this->black, 4);
         addToCart($this->white, 4)
             ->assertJsonPath('data.lines.0.price_type', 'retail')
-            ->assertJsonPath('data.lines.0.wholesale_hint', ['qty_needed' => 2, 'wholesale_unit_price' => '777.77'])
+            ->assertJsonPath('data.lines.0.wholesale_hint', ['qty_needed' => 2, 'wholesale_unit_price' => '777.77', 'wholesale_unit_price_syp' => null])
             ->assertJsonPath('data.lines.1.wholesale_hint.qty_needed', 2);
 
         $data = addToCart($this->black, 2)->json('data');

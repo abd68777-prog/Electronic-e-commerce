@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Models\Order;
+use App\Services\ExchangeRateService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -28,6 +29,7 @@ class AdminOrderListItemResource extends JsonResource
             'type' => $this->type->value,
             'payment_method' => $this->payment_method->value,
             'total' => $this->total,
+            'total_syp' => app(ExchangeRateService::class)->toSypAt($this->total, $this->exchange_rate),
             'status' => $this->status->value,
         ];
     }

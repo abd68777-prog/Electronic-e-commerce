@@ -11,12 +11,13 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Panel notifications: one row for every admin account, read state per account in
- * admin_notification_reads. trader.* notifications are only for accounts with traders.manage.
+ * admin_notification_reads. trader.* notifications are only for accounts with traders.manage,
+ * exchange_rate.* (FX1) for accounts with settings.manage.
  * Created after the commit by CreateAdminNotification. Rows older than 90 days are pruned daily (model:prune).
  */
 class NotificationService
 {
-    public const TYPES = ['order.created', 'order.receipt_uploaded', 'order.cancelled_by_customer', 'trader.applied', 'trader.reapplied'];
+    public const TYPES = ['order.created', 'order.receipt_uploaded', 'order.cancelled_by_customer', 'trader.applied', 'trader.reapplied', 'exchange_rate.stale', 'exchange_rate.rejected'];
 
     /**
      * @param  array<string, mixed>  $data
@@ -45,7 +46,7 @@ class NotificationService
                 ->whereColumn('notification_id', 'admin_notifications.id')
                 ->where('user_id', $user->id)
                 ->limit(1)])
-            ->when(! $user->can(Abilities::TRADERS_MANAGE), fn (Builder $query) => $query->where('type', 'not like', 'trader.%'));
+            ->tap(fn (Builder $query) => $this->onlyTypesFor($query, $user));
     }
 
     /**
@@ -94,10 +95,22 @@ class NotificationService
     private function unread(User $user): Builder
     {
         return AdminNotification::query()
-            ->when(! $user->can(Abilities::TRADERS_MANAGE), fn (Builder $query) => $query->where('type', 'not like', 'trader.%'))
+            ->tap(fn (Builder $query) => $this->onlyTypesFor($query, $user))
             ->whereNotExists(fn ($read) => $read->selectRaw('1')
                 ->from('admin_notification_reads')
                 ->whereColumn('notification_id', 'admin_notifications.id')
                 ->where('user_id', $user->id));
+    }
+
+    /**
+     * trader.* only for traders.manage, exchange_rate.* only for settings.manage.
+     *
+     * @param  Builder<AdminNotification>  $query
+     */
+    private function onlyTypesFor(Builder $query, User $user): void
+    {
+        $query
+            ->when(! $user->can(Abilities::TRADERS_MANAGE), fn (Builder $query) => $query->where('admin_notifications.type', 'not like', 'trader.%'))
+            ->when(! $user->can(Abilities::SETTINGS_MANAGE), fn (Builder $query) => $query->where('admin_notifications.type', 'not like', 'exchange\\_rate.%'));
     }
 }

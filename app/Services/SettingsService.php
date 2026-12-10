@@ -24,6 +24,9 @@ class SettingsService
 
     public const SHAMCASH = 'payments.shamcash';
 
+    /** {mode: auto|manual, manual_rate, margin_pct} (ExchangeRateService). */
+    public const EXCHANGE_RATE = 'currency.exchange_rate';
+
     /**
      * Settings already read in this request or job (the service is scoped: see AppServiceProvider).
      *

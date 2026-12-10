@@ -4,6 +4,7 @@ namespace App\Http\Resources\Store;
 
 use App\Enums\PaymentMethod;
 use App\Http\Resources\Concerns\LocalizedName;
+use App\Services\ExchangeRateService;
 use App\Support\ImageUrls;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -22,6 +23,7 @@ class PublicSettingsResource extends JsonResource
     {
         $store = $this->resource['store'];
         $map = (array) ($store['map'] ?? []);
+        $rate = app(ExchangeRateService::class)->current();
         $social = array_filter((array) ($store['social'] ?? []), fn (mixed $url) => is_string($url) && $url !== '');
 
         return [
@@ -36,6 +38,11 @@ class PublicSettingsResource extends JsonResource
                 'social' => (object) $social,
             ],
             'payment_methods' => array_map(fn (PaymentMethod $method) => $method->value, $this->resource['payment_methods']),
+            'currency' => [
+                'exchange_rate' => $rate['rate'],
+                'updated_at' => $rate['updated_at'],
+                'syp_step' => (int) config('smartlife.exchange_rate.syp_step'),
+            ],
         ];
     }
 

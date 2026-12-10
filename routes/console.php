@@ -14,6 +14,9 @@ Artisan::command('inspire', function () {
 Schedule::command('backup:run')->dailyAt('03:00')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 Schedule::command('backup:clean')->dailyAt('03:30')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 
+// The USD rate in Syrian pounds from SP Today (FX1).
+Schedule::command('exchange-rate:fetch')->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
+
 // Panel notifications older than 90 days (AdminNotification::prunable).
 Schedule::command('model:prune')->dailyAt('04:00')->timezone('Asia/Damascus')->onOneServer();
 

@@ -4,6 +4,7 @@ namespace App\Providers;
 
 use App\Auth\Abilities;
 use App\Models\User;
+use App\Services\ExchangeRateService;
 use App\Services\Media\CloudinaryClient;
 use App\Services\Media\CloudinaryMediaStore;
 use App\Services\Media\LocalMediaStore;
@@ -28,6 +29,7 @@ class AppServiceProvider extends ServiceProvider
         // One instance per request or queued job, so a setting is read from the cache once.
         $this->app->scoped(SettingsService::class);
         $this->app->scoped(RevalidateBuffer::class);
+        $this->app->scoped(ExchangeRateService::class);
 
         $this->app->singleton(CloudinaryClient::class, fn () => new CloudinaryClient(config('smartlife.media.cloudinary.url')));
         $this->app->singleton(MediaStore::class, fn ($app) => match (config('smartlife.media.driver')) {

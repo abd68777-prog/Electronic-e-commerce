@@ -23,4 +23,5 @@ return [
     'IN_USE' => 'لا يمكن الحذف لأن العنصر مستعمل.',
     'CONFIRMATION_REQUIRED' => 'هذا التغيير يحتاج تأكيداً.',
     'SERVER_ERROR' => 'حدث خطأ غير متوقع.',
+    'EXCHANGE_RATE_UNAVAILABLE' => 'تعذّر جلب سعر الصرف الآن. حاول لاحقاً.',
 ];

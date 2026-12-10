@@ -13,7 +13,8 @@ info:
       تحفظه في cookie httpOnly وتمرره من مسارات BFF.
     - **اللغة**: المتجر يرسل `Accept-Language: ar|en` فتُرجع الحقول المترجمة كحقل واحد (`name`)، مع الرجوع
       للعربي إن غاب الإنجليزي. اللوحة تستقبل الحقلين (`name_ar`, `name_en`). رسائل الأخطاء مترجمة جاهزة للعرض.
-    - **المبالغ**: نصوص عشرية بخانتين بالدولار (`"1000.00"`) لا أرقام عائمة.
+    - **المبالغ**: نصوص عشرية بخانتين بالدولار (`"1000.00"`) لا أرقام عائمة. كل مبلغ يُعرض للزبون يأتي معه
+      `*_syp` بالليرة الجديدة (عدد صحيح نصي مقرّب للأعلى لأقرب 10)، والدولار هو الأساس (FX1).
     - **الأوقات**: ISO 8601 بتوقيت UTC. الواجهات تعرضها بتوقيت Asia/Damascus.
     - **الاستجابة المفردة**: `{ "data": {...} }`. **القوائم**: `{ "data": [...], "meta": { "page", "per_page", "total" } }`.
       `per_page` حتى 48 للمتجر و25 للوحة.
@@ -88,7 +89,8 @@ x-email-render:
           order.*: order {number, status, type, payment_method, submitted_at (بتوقيت دمشق), customer_name,
           delivery {governorate_name, district_name, address_line}, items [{name, variant, qty, unit_price, unit_price_display,
           line_total, line_total_display}], subtotal, discount_total, total (كل مبلغ مع *_display بصيغة "1,250.00 $"),
-          coupon_code} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
+          coupon_code، total_syp وtotal_syp_display ("15,600 ل.س" أو "15,600 SYP" حسب locale) وexchange_rate
+          بسعر الطلب المحفوظ، null لطلب بلا سعر} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
           cancelled_by_admin - reason وrefund_notice.
           trader.*: trader {name, shop_name}، reason، links.trader_account.
           staff.invite: links.set_password، expires_in_hours (48). password.reset: links.reset، expires_in_minutes (60).
@@ -124,12 +126,30 @@ x-revalidate:
           home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره.
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
           settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع.
+          exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
+          والبحث) و/settings/public. السلة والـ checkout والطلبات لا تُخزَّن فلا تحتاجه.
         example: [product:12, category:3, category:1, brand:5, home]
 
 x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  FX1:
+    title: 'الأسعار بالدولار والليرة الجديدة معاً'
+    date: '2026-12-10'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'المتجر - اعرضوا كل سعر بالعملتين، الدولار أولاً ثم الليرة، مثل "100.00 $" و"15,500 ل.س". خذوا الليرة من الحقل *_syp المجاور كما هو (price_syp، compare_at_price_syp، unit_price_syp، line_total_syp، subtotal_syp، discount_total_syp، total_syp، wholesale_hint.wholesale_unit_price_syp) ولا تحسبوها، لأن التقريب للأعلى لأقرب 10 يتم في الـ API. أضيفوا الفواصل للآلاف فقط.'
+      - 'المتجر - *_syp قد يكون null (لا سعر صرف بعد): اعرضوا الدولار وحده حينها.'
+      - 'المتجر - وسموا كل fetch فيه أسعار (المنتجات والتصنيفات والماركات والرئيسية والبحث) و/settings/public بالوسم exchange-rate أيضاً، فيتحدّث كل شيء حين يتغيّر السعر (x-revalidate).'
+      - 'المتجر - في ملخص الطلب وصفحة الطلب اعرضوا total_syp كمبلغ الدفع بالليرة، وexchange_rate كنص صغير مثل "سعر الصرف 155 ل.س". صفحة الطلب تستعمل سعر الطلب المحفوظ، لا السعر الحالي.'
+      - 'فلتر السعر (price_min وprice_max) وحدود facets تبقى بالدولار. إن عرضتم المنزلق بالليرة فحوّلوا الحدود للدولار قبل الإرسال بقسمتها على currency.exchange_rate.'
+      - 'اللوحة - شاشة "سعر الصرف" في الإعدادات (للمالك، settings.manage) من GET/PUT /admin/settings/exchange-rate - الوضع (تلقائي من SP Today أو يدوي)، الهامش %، السعر اليدوي، السعر المستعمل ومصدره، آخر قراءة من SP Today، وتحذير إن is_stale. زر "تحديث الآن" يرسل POST /admin/settings/exchange-rate/refresh (502 EXCHANGE_RATE_UNAVAILABLE إن تعذّر).'
+      - 'اللوحة - تنبيهان جديدان exchange_rate.stale وexchange_rate.rejected (للمالك) يفتحان شاشة سعر الصرف. قائمة الطلبات وتفاصيلها فيها total_syp وexchange_rate.'
+    behavior:
+      - 'الأسعار تُدخل وتُخزّن بالدولار كما كانت. لا تغيير في أي حقل موجود؛ كل الحقول الجديدة إضافية.'
+      - 'سعر الجملة بالليرة لا يظهر إلا للتاجر المقبول، كسعر الجملة بالدولار تماماً.'
+      - 'في الـ quote وفي الطلب - discount_total_syp = subtotal_syp - total_syp دائماً. مجموع line_total_syp قد يزيد عن subtotal_syp ببضع ليرات بسبب تقريب كل سطر للأعلى.'
   T29:
     title: 'إعادة تحقق المتجر عند التعديل'
     date: '2026-12-09'
@@ -226,6 +246,20 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  FX1:
+    title: 'عرض الأسعار بالدولار والليرة الجديدة، بسعر صرف من SP Today'
+    date: '2026-12-10'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) الأسعار تبقى بالدولار في القاعدة والحساب. كل مبلغ يراه الزبون يأتي معه *_syp بالليرة الجديدة، محسوباً وقت الرد بـ bcmath (Money::toSyp)، لا عمود له. (قرار المالك) العرض بالعملتين معاً، والتقريب للأعلى لأقرب 10 ليرات جديدة.
+      - (قرار المالك) المصدر سعر البيع لدمشق من SP Today - GET https://api-v2.sp-today.com/api/v1/currencies بترويسة X-API-Key (SPTODAY_API_KEY، مفتاح مجاني من لوحتهم). التوثيق الرسمي غير منشور (صفحة الـ API ترجع 404)، فشكل الرد أُخذ من تكامل منشور يستعمله - ok، data.unit، data.currencies[].code وcities.damascus.sell. الوحدة old تُقسم على 100 (حذف الصفرين)، وnew تؤخذ كما هي، وغيرهما يُرفض. تحقّقنا من رد حقيقي في 2026-12-10 - unit=old وdamascus.sell=15525، فالسعر 155.25 ليرة جديدة.
+      - جدول exchange_rates - سطر لكل تغيّر في السعر، وchecked_at لكل قراءة بلا تغيير. exchange-rate:fetch كل 30 دقيقة (onOneServer). السعر المستعمل مخزّن في الكاش (exchange_rate.current) ويُحسب مرة لكل طلب (scoped).
+      - الحماية - فشل القراءة يُبقي السعر الأخير ويُسجَّل في السجل. سعر خارج 1 إلى 100000 يُرفض. تغيّر أكثر من 25% عن آخر سعر لا يُطبّق تلقائياً، ويصل للمالك تنبيه exchange_rate.rejected (مرة كل 6 ساعات)، ويطبّقه زر التحديث في اللوحة. بلا قراءة ناجحة 24 ساعة يصل تنبيه exchange_rate.stale (مرة كل 24 ساعة). التنبيهات لمن عنده settings.manage فقط.
+      - المالك يختار auto (SP Today مع هامش 0 إلى 20%) أو manual (سعر ثابت). الحفظ والتحديث اليدوي في التدقيق (type=settings).
+      - (قرار المالك) الطلب يحفظ exchange_rate لحظة إرساله، وكل *_syp فيه (البنود والمجاميع والبريد) من هذا السعر فلا يتغيّر لاحقاً. السعر ليس جزءاً من quote_hash، فتغيّره بين الـ quote والإرسال لا يرجع PRICE_CHANGED - يأخذ الطلب السعر الجديد (نادر، والدولار هو الأساس). الطلبات القديمة exchange_rate=null و*_syp=null.
+      - discount_total_syp = subtotal_syp - total_syp حتى يتطابق المجموع. سطور السلة تُقرَّب كلٌّ وحده.
+      - الفلترة والترتيب والـ facets ولوحة المبيعات والكوبونات بالدولار كما كانت. شاشات اللوحة للمنتجات بالدولار فقط.
+      - تغيّر السعر المستعمل (قراءة جديدة أو إعداد المالك) يرسل الوسم exchange-rate للمتجر (x-revalidate).
+
   T29:
     title: 'إعادة تحقق المتجر والمهام المجدولة والنسخ الاحتياطي'
     date: '2026-12-09'
@@ -3708,6 +3742,56 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+  /admin/settings/exchange-rate:
+    get:
+      tags: [Admin Settings]
+      summary: سعر الصرف
+      description: الإعداد والسعر المستعمل وآخر قراءة من SP Today (FX1).
+      operationId: adminGetExchangeRate
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ExchangeRateSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: حفظ إعداد سعر الصرف
+      description: |
+        auto مع margin_pct اختياري، أو manual مع manual_rate. يُطبّق فوراً، ويُسجّل في التدقيق
+        (settings.exchange_rate_updated)، وتغيّر السعر يحدّث المتجر (الوسم exchange-rate).
+      operationId: adminUpdateExchangeRate
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ExchangeRateSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/ExchangeRateSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+  /admin/settings/exchange-rate/refresh:
+    post:
+      tags: [Admin Settings]
+      summary: قراءة SP Today الآن
+      description: |
+        يقرأ السعر فوراً ويطبّقه حتى لو تغيّر أكثر من 25% (المالك ينظر إليه)، ويُسجّل في التدقيق
+        (settings.exchange_rate_refreshed) إن تغيّر. 502 EXCHANGE_RATE_UNAVAILABLE إن تعذّرت القراءة، والسعر يبقى.
+      operationId: adminRefreshExchangeRate
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/ExchangeRateSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '502':
+          description: تعذّرت قراءة SP Today
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   # ───────────────────────────── الموظفون ─────────────────────────────
   /admin/staff:
@@ -4165,6 +4249,15 @@ components:
             required: [data]
             properties:
               data: {$ref: '#/components/schemas/ShamcashSettings'}
+    ExchangeRateSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/ExchangeRateSettings'}
     StaffMember:
       description: OK
       content:
@@ -4214,6 +4307,7 @@ components:
         - STATE_CONFLICT
         - IN_USE
         - CONFIRMATION_REQUIRED
+        - EXCHANGE_RATE_UNAVAILABLE
         - METHOD_NOT_ALLOWED
         - BAD_REQUEST
         - SERVER_ERROR
@@ -4232,6 +4326,14 @@ components:
       pattern: '^-?\d+\.\d{2}$'
       description: مبلغ بالدولار، نص عشري بخانتين
       example: '1000.00'
+    Syp:
+      type: string
+      nullable: true
+      pattern: '^-?\d+$'
+      description: |
+        المبلغ نفسه بالليرة السورية الجديدة (FX1)، عدد صحيح نصي مقرّب للأعلى لأقرب 10، مثل "15600".
+        يُحسب من مبلغ الدولار المجاور بسعر الصرف (الحالي، أو سعر الطلب المحفوظ). null إن لم يُعرف سعر بعد.
+      example: '15600'
     Locale:
       type: string
       enum: [ar, en]
@@ -4392,8 +4494,10 @@ components:
         brand: {allOf: [{$ref: '#/components/schemas/BrandSummary'}], nullable: true}
         image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
         price: {$ref: '#/components/schemas/Money'}
+        price_syp: {$ref: '#/components/schemas/Syp'}
         price_type: {$ref: '#/components/schemas/PriceType'}
         compare_at_price: {$ref: '#/components/schemas/Money'}
+        compare_at_price_syp: {$ref: '#/components/schemas/Syp'}
         discount_pct: {type: integer, description: 'نسبة الخصم مقرّبة لعدد صحيح، مثل 10'}
         is_available: {type: boolean}
         quick_add_variant_id:
@@ -4431,8 +4535,10 @@ components:
           items: {type: integer}
         label: {type: string, example: أسود / 256GB}
         price: {$ref: '#/components/schemas/Money'}
+        price_syp: {$ref: '#/components/schemas/Syp'}
         price_type: {$ref: '#/components/schemas/PriceType'}
         compare_at_price: {$ref: '#/components/schemas/Money'}
+        compare_at_price_syp: {$ref: '#/components/schemas/Syp'}
         discount_pct: {type: integer}
         is_available: {type: boolean}
     ProductImage:
@@ -4524,7 +4630,7 @@ components:
         seo: {$ref: '#/components/schemas/Seo'}
     PublicSettings:
       type: object
-      required: [store, payment_methods]
+      required: [store, payment_methods, currency]
       properties:
         store:
           type: object
@@ -4544,6 +4650,16 @@ components:
         payment_methods:
           type: array
           items: {$ref: '#/components/schemas/PaymentMethod'}
+        currency:
+          type: object
+          description: |
+            سعر صرف الدولار بالليرة الجديدة الذي يستعمله المتجر (FX1). الأسعار تبقى بالدولار، وكل مبلغ يأتي
+            معه *_syp جاهزاً، فلا تحسبه الواجهة. يتحدّث مع الوسم exchange-rate (x-revalidate).
+          required: [exchange_rate, updated_at, syp_step]
+          properties:
+            exchange_rate: {type: string, nullable: true, example: '155.00', description: ليرة جديدة لكل دولار، null قبل أول سعر}
+            updated_at: {type: string, format: date-time, nullable: true, description: متى أخذ السعر قيمته الحالية}
+            syp_step: {type: integer, example: 10, description: التقريب للأعلى لمضاعفات هذا الرقم}
     LatLng:
       type: object
       nullable: true
@@ -4724,13 +4840,16 @@ components:
           enum: [ok, price_changed, unavailable, removed]
           description: '`unavailable` و`removed` (مخفي أو مؤرشف) لا يدخلان الإجمالي ويمنعان الإرسال (م 5.1)'
         unit_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        unit_price_syp: {$ref: '#/components/schemas/Syp'}
         price_type: {$ref: '#/components/schemas/PriceType'}
         line_total: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        line_total_syp: {$ref: '#/components/schemas/Syp'}
         previous_unit_price:
           allOf: [{$ref: '#/components/schemas/Money'}]
           nullable: true
           description: السعر القديم المشطوب حين `status=price_changed`
         compare_at_price: {$ref: '#/components/schemas/Money'}
+        compare_at_price_syp: {$ref: '#/components/schemas/Syp'}
         wholesale_hint:
           type: object
           nullable: true
@@ -4738,12 +4857,14 @@ components:
           properties:
             qty_needed: {type: integer}
             wholesale_unit_price: {$ref: '#/components/schemas/Money'}
+            wholesale_unit_price_syp: {$ref: '#/components/schemas/Syp'}
     Cart:
       type: object
       required: [lines, subtotal, item_count, has_blocking_lines]
       properties:
         lines: {type: array, items: {$ref: '#/components/schemas/CartLine'}}
         subtotal: {$ref: '#/components/schemas/Money'}
+        subtotal_syp: {$ref: '#/components/schemas/Syp'}
         item_count: {type: integer, description: مجموع القطع، لأيقونة السلة}
         has_blocking_lines: {type: boolean, description: فيها سطر غير متوفر أو مخفي}
     PaymentInfo:
@@ -4781,6 +4902,10 @@ components:
             pct: {type: string, example: '10.00'}
         discount_total: {$ref: '#/components/schemas/Money'}
         total: {$ref: '#/components/schemas/Money'}
+        subtotal_syp: {$ref: '#/components/schemas/Syp'}
+        discount_total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - total_syp، فالمجموع يتطابق دائماً'}
+        total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: المبلغ المطلوب بالليرة}
+        exchange_rate: {type: string, nullable: true, description: 'السعر الحالي. الطلب يحفظ السعر لحظة إرساله، وقد يختلف إن تغيّر بينهما'}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
         quote_hash: {type: string, description: sha256 يُرسل كما هو مع POST /orders}
     PlaceOrderRequest:
@@ -4814,6 +4939,7 @@ components:
         number: {type: string, example: SL-10001}
         submitted_at: {type: string, format: date-time}
         total: {$ref: '#/components/schemas/Money'}
+        total_syp: {$ref: '#/components/schemas/Syp'}
         status: {$ref: '#/components/schemas/OrderStatus'}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
         item_count: {type: integer}
@@ -4829,8 +4955,10 @@ components:
         image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
         price_type: {$ref: '#/components/schemas/PriceType'}
         unit_price: {$ref: '#/components/schemas/Money'}
+        unit_price_syp: {$ref: '#/components/schemas/Syp'}
         qty: {type: integer}
         line_total: {$ref: '#/components/schemas/Money'}
+        line_total_syp: {$ref: '#/components/schemas/Syp'}
     OrderDelivery:
       type: object
       required: [governorate_name, address_line, lat, lng]
@@ -4888,6 +5016,10 @@ components:
             pct: {type: string}
         discount_total: {$ref: '#/components/schemas/Money'}
         total: {$ref: '#/components/schemas/Money'}
+        subtotal_syp: {$ref: '#/components/schemas/Syp'}
+        discount_total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - total_syp، فالمجموع يتطابق دائماً'}
+        total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: المبلغ المطلوب بالليرة}
+        exchange_rate: {type: string, nullable: true, example: '155.00', description: 'سعر الصرف لحظة إرسال الطلب، ومنه كل *_syp في الطلب. null لطلب قبل أول سعر'}
         receipts: {type: array, items: {$ref: '#/components/schemas/ReceiptView'}}
         timeline: {type: array, items: {$ref: '#/components/schemas/OrderTimelineEntry'}}
         cancel_reason: {type: string, nullable: true}
@@ -4954,8 +5086,12 @@ components:
         id: {type: integer}
         type:
           type: string
-          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied]
-        subject_type: {type: string, enum: [order, trader]}
+          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected]
+          description: |
+            exchange_rate.* (FX1) لمن عنده settings.manage فقط - stale حين لم يُقرأ SP Today يوماً كاملاً
+            (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 25% (data.rate وdata.previous_rate).
+            الواجهة تفتح شاشة سعر الصرف.
+        subject_type: {type: string, enum: [order, trader, exchange_rate]}
         subject_id: {type: integer}
         data:
           type: object
@@ -4978,6 +5114,7 @@ components:
         type: {$ref: '#/components/schemas/PriceType'}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
         total: {$ref: '#/components/schemas/Money'}
+        total_syp: {$ref: '#/components/schemas/Syp'}
         status: {$ref: '#/components/schemas/OrderStatus'}
     OrderNote:
       type: object
@@ -5485,6 +5622,29 @@ components:
         qr_url: {type: string, format: uri, nullable: true, readOnly: true}
         instructions_ar: {type: string, nullable: true}
         instructions_en: {type: string, nullable: true}
+    ExchangeRateSettings:
+      type: object
+      description: |
+        سعر الصرف (FX1). auto - سعر البيع بدمشق من SP Today كل 30 دقيقة، مضروباً بـ (1 + margin_pct/100).
+        manual - manual_rate كما هو، ويتوقف أثر SP Today (يُقرأ ويُحفظ لكنه لا يُستعمل).
+      required: [mode]
+      properties:
+        mode: {type: string, enum: [auto, manual]}
+        manual_rate: {type: string, nullable: true, example: '155.00', description: 'ليرة جديدة لكل دولار، من 1 إلى 100000. إلزامي مع manual'}
+        margin_pct: {type: string, example: '0.00', description: 'من 0 إلى 20، لـ auto فقط'}
+        rate: {type: string, nullable: true, readOnly: true, description: السعر المستعمل الآن}
+        source: {type: string, nullable: true, enum: [sp_today, manual, null], readOnly: true}
+        updated_at: {type: string, format: date-time, nullable: true, readOnly: true, description: متى أخذ السعر قيمته الحالية}
+        sp_today:
+          type: object
+          nullable: true
+          readOnly: true
+          description: آخر قراءة من SP Today
+          properties:
+            rate: {type: string, example: '155.00'}
+            provider_updated_at: {type: string, format: date-time, nullable: true}
+            checked_at: {type: string, format: date-time, description: آخر قراءة ناجحة}
+        is_stale: {type: boolean, readOnly: true, description: 'auto ولم يُقرأ SP Today منذ 24 ساعة'}
     StaffMember:
       type: object
       required: [id, name, email, status, created_at]

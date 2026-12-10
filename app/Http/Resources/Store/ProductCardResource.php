@@ -5,6 +5,7 @@ namespace App\Http\Resources\Store;
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Services\ExchangeRateService;
 use App\Services\PricingService;
 use App\Support\ImageUrls;
 use App\Support\StoreViewer;
@@ -34,7 +35,10 @@ class ProductCardResource extends JsonResource
             'name' => $this->localizedField(),
             'brand' => $this->brand?->is_visible ? BrandSummaryResource::make($this->brand)->resolve($request) : null,
             'image' => $image ? ImageUrls::fromBase($image->path_base, $image->width, $image->height) : null,
-            ...app(PricingService::class)->displayPriceFor($this->resource, StoreViewer::isApprovedTrader($request)),
+            ...app(ExchangeRateService::class)->withSyp(
+                app(PricingService::class)->displayPriceFor($this->resource, StoreViewer::isApprovedTrader($request)),
+                ['price', 'compare_at_price'],
+            ),
             'is_available' => $this->is_available,
             'quick_add_variant_id' => isset($this->quick_add_variant_id) ? (int) $this->quick_add_variant_id : null,
         ];

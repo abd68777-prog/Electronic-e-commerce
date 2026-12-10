@@ -8,6 +8,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\Variant;
+use App\Services\ExchangeRateService;
 use App\Services\PricingService;
 use App\Support\ImageUrls;
 use App\Support\StoreViewer;
@@ -99,6 +100,7 @@ class ProductDetailResource extends JsonResource
         $values = $variant->values->sortBy(fn (OptionValue $value) => [$positions[$value->option_type_id] ?? PHP_INT_MAX, $value->option_type_id])->values();
         $price = app(PricingService::class)->priceForVariant($variant, $approvedTrader);
         unset($price['wholesale_min_qty']);
+        $price = app(ExchangeRateService::class)->withSyp($price, ['price', 'compare_at_price']);
 
         return [
             'id' => $variant->id,

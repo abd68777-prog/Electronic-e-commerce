@@ -2,11 +2,13 @@
 
 namespace App\Http\Resources\Store;
 
+use App\Services\ExchangeRateService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * Quote. Wraps the array of CheckoutService::quote(); the lines have the CartLine shape.
+ * Quote. Wraps the array of CheckoutService::quote(); the lines have the CartLine shape. The pound
+ * amounts use the current rate; the order keeps the rate of the moment it is placed.
  */
 class QuoteResource extends JsonResource
 {
@@ -17,6 +19,7 @@ class QuoteResource extends JsonResource
     {
         $cart = CartResource::make($this->resource['cart'])->resolve($request);
         $coupon = $this->resource['coupon'];
+        $rates = app(ExchangeRateService::class);
 
         return [
             'lines' => $cart['lines'],
@@ -24,6 +27,8 @@ class QuoteResource extends JsonResource
             'coupon' => $coupon === null ? null : ['code' => $coupon->coupon->code, 'pct' => $coupon->pct],
             'discount_total' => $this->resource['discount_total'],
             'total' => $this->resource['total'],
+            ...$rates->totalsAt($cart['subtotal'], $this->resource['total'], $rates->rate()),
+            'exchange_rate' => $rates->rate(),
             'payment_method' => $this->resource['payment_method']->value,
             'quote_hash' => $this->resource['quote_hash'],
         ];

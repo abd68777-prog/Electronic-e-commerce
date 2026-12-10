@@ -5,6 +5,7 @@ namespace App\Http\Resources\Store;
 use App\Enums\CartLineStatus;
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Variant;
+use App\Services\ExchangeRateService;
 use App\Services\Pricing\PricedLine;
 use App\Support\ImageUrls;
 use Illuminate\Http\Request;
@@ -26,6 +27,7 @@ class CartResource extends JsonResource
         return [
             'lines' => array_map(fn (array $line) => $this->line($line), $this->resource['lines']),
             'subtotal' => $this->resource['subtotal'],
+            'subtotal_syp' => app(ExchangeRateService::class)->toSyp($this->resource['subtotal']),
             'item_count' => $this->resource['item_count'],
             'has_blocking_lines' => $this->resource['has_blocking_lines'],
         ];
@@ -61,8 +63,11 @@ class CartResource extends JsonResource
             'compare_at_price' => $line['compare_at_price'],
         ];
 
+        $rates = app(ExchangeRateService::class);
+        $view = $rates->withSyp($view, ['unit_price', 'line_total', 'compare_at_price']);
+
         if ($priced->wholesaleHint !== null) {
-            $view['wholesale_hint'] = $priced->wholesaleHint;
+            $view['wholesale_hint'] = $rates->withSyp($priced->wholesaleHint, ['wholesale_unit_price']);
         }
 
         return $view;

@@ -2,21 +2,26 @@
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Exceptions\ApiException;
+use App\Exceptions\ExchangeRateUnavailable;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Settings\ExchangeRateSettingsRequest;
 use App\Http\Requests\Admin\Settings\PaymentSettingsRequest;
 use App\Http\Requests\Admin\Settings\ShamcashSettingsRequest;
 use App\Http\Requests\Admin\Settings\StoreSettingsRequest;
+use App\Http\Resources\Admin\ExchangeRateSettingsResource;
 use App\Http\Resources\Admin\PaymentSettingsResource;
 use App\Http\Resources\Admin\ShamcashSettingsResource;
 use App\Http\Resources\Admin\StoreSettingsResource;
+use App\Services\ExchangeRateService;
 use App\Services\SettingsAdminService;
 
 /**
- * Store info, payment methods and the ShamCash account (settings.manage).
+ * Store info, payment methods, the ShamCash account and the exchange rate (settings.manage).
  */
 class SettingsController extends Controller
 {
-    public function __construct(private readonly SettingsAdminService $settings) {}
+    public function __construct(private readonly SettingsAdminService $settings, private readonly ExchangeRateService $rates) {}
 
     public function store(): StoreSettingsResource
     {
@@ -49,5 +54,31 @@ class SettingsController extends Controller
     public function updateShamcash(ShamcashSettingsRequest $request): ShamcashSettingsResource
     {
         return ShamcashSettingsResource::make($this->settings->updateShamcash($request->validated()));
+    }
+
+    public function exchangeRate(): ExchangeRateSettingsResource
+    {
+        return ExchangeRateSettingsResource::make($this->rates->state());
+    }
+
+    public function updateExchangeRate(ExchangeRateSettingsRequest $request): ExchangeRateSettingsResource
+    {
+        return ExchangeRateSettingsResource::make($this->rates->update($request->validated()));
+    }
+
+    /**
+     * Reads SP Today now, applying even a large change (the owner is looking at it).
+     */
+    public function refreshExchangeRate(): ExchangeRateSettingsResource
+    {
+        try {
+            $this->rates->fetch(force: true);
+        } catch (ExchangeRateUnavailable $exception) {
+            report($exception);
+
+            throw ApiException::make('EXCHANGE_RATE_UNAVAILABLE', 502);
+        }
+
+        return ExchangeRateSettingsResource::make($this->rates->state());
     }
 }

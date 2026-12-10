@@ -5,6 +5,7 @@ namespace App\Services\Mail;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\TraderProfile;
+use App\Services\ExchangeRateService;
 use App\Services\Orders\AdminOrderService;
 use App\Services\SettingsService;
 use App\Support\Money;
@@ -52,6 +53,7 @@ class EmailPayloads
                 ...$this->money('subtotal', $order->subtotal),
                 ...$this->money('discount_total', $order->discount_total),
                 ...$this->money('total', $order->total),
+                ...$this->pounds($order, $locale),
                 'coupon_code' => $order->coupon_code,
             ],
             'links' => ['order' => $this->links->order($order, $locale)],
@@ -89,6 +91,22 @@ class EmailPayloads
     /**
      * @return array<string, string>
      */
+    /**
+     * The total in pounds at the order's rate (nulls when it has none).
+     *
+     * @return array{total_syp: ?string, total_syp_display: ?string, exchange_rate: ?string}
+     */
+    private function pounds(Order $order, string $locale): array
+    {
+        $totalSyp = app(ExchangeRateService::class)->toSypAt($order->total, $order->exchange_rate);
+
+        return [
+            'total_syp' => $totalSyp,
+            'total_syp_display' => $totalSyp === null ? null : Money::displaySyp($totalSyp, $locale),
+            'exchange_rate' => $order->exchange_rate,
+        ];
+    }
+
     private function money(string $key, mixed $amount): array
     {
         $amount = Money::format((string) ($amount ?? '0'));

@@ -56,6 +56,32 @@ final class Money
     }
 
     /**
+     * A USD amount in new Syrian pounds at a rate (pounds per USD), rounded UP to a multiple of
+     * $step, as a whole-number string such as "15600" (FX1). Amounts are never negative here.
+     */
+    public static function toSyp(string $usd, string $rate, int $step = 10): string
+    {
+        $steps = bcdiv(bcmul(self::normalize($usd), self::normalize($rate), self::WORK_SCALE), (string) $step, self::WORK_SCALE);
+        $whole = bcadd($steps, '0', 0);
+
+        if (bccomp($steps, $whole, self::WORK_SCALE) > 0) {
+            $whole = bcadd($whole, '1', 0);
+        }
+
+        return bcmul($whole, (string) $step, 0);
+    }
+
+    /**
+     * For people (emails): a pound amount with thousands separators, "15,600 ل.س" or "15,600 SYP".
+     */
+    public static function displaySyp(string $syp, string $locale): string
+    {
+        $grouped = ltrim(strrev(implode(',', str_split(strrev(ltrim($syp, '-')), 3))), ',');
+
+        return (str_starts_with($syp, '-') ? '-' : '').$grouped.($locale === 'en' ? ' SYP' : ' ل.س');
+    }
+
+    /**
      * Rounds half away from zero to $scale decimals; the result is padded to $outScale (default $scale).
      */
     public static function roundHalfUp(string $amount, int $scale, ?int $outScale = null): string

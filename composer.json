@@ -21,7 +21,7 @@
         "laravel/framework": "^13.17",
         "laravel/sanctum": "^4.0",
         "laravel/tinker": "^3.0",
-        "mews/purifier": "*",
+        "mews/purifier": "^3.4",
         "smartlife/locations": "^1.0",
         "spatie/laravel-backup": "^10.3"
     },

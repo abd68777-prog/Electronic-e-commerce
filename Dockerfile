@@ -24,8 +24,23 @@ WORKDIR /var/www/html
 # ─── dev: code comes from a bind mount, vendor from a named volume ────────────
 FROM base AS dev
 
+# Everything in the dev containers (php-fpm, `docker compose exec`, queue, scheduler) runs as
+# www-data, renumbered to the host user (UID/GID, 1000 by default), so storage/ and the logs are
+# written by one user that also owns the bind-mounted files on a Linux host. Before this, exec
+# ran as root and left root-owned files php-fpm could not write (laravel.log: Permission denied).
+ARG UID=1000
+ARG GID=1000
+RUN apk add --no-cache shadow \
+    && groupmod -o -g "$GID" www-data \
+    && usermod -o -u "$UID" -g "$GID" www-data \
+    && mkdir -p /var/www/html/vendor /tmp/composer \
+    && chown www-data:www-data /var/www/html/vendor /tmp/composer
+
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 COPY docker/php/dev.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
+
+ENV COMPOSER_HOME=/tmp/composer
+USER www-data
 
 # ─── vendor: production dependencies only ─────────────────────────────────────
 FROM base AS vendor

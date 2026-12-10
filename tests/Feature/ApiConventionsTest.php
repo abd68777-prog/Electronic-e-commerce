@@ -1,6 +1,7 @@
 <?php
 
 use App\Exceptions\ApiException;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Route;
 
@@ -84,6 +85,14 @@ it('renders ApiException with its code, status and details', function () {
             'details' => ['code' => 'X1'],
         ]);
 });
+
+it('does not log business errors below 500, only server errors', function (int $status, bool $reported) {
+    expect(app(ExceptionHandler::class)->shouldReport(ApiException::make('STATE_CONFLICT', $status)))->toBe($reported);
+})->with([
+    '409' => [409, false],
+    '422' => [422, false],
+    '502' => [502, true],
+]);
 
 it('returns UNAUTHENTICATED for protected routes without a token', function () {
     $this->getJson('/api/v1/__probe/auth')

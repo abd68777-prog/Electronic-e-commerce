@@ -292,6 +292,16 @@ it('refuses coordinates outside Syria', function () {
         ->assertJsonValidationErrors(['lat', 'lng'], 'details');
 });
 
+it('requires the map point of a new address, named in Arabic', function () {
+    cartOf($this->user, [orderVariant()->id => 1]);
+
+    $response = placeOrder($this->user, ['lat' => null, 'lng' => null])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors(['lat', 'lng'], 'details');
+
+    expect($response->json('details.lat.0'))->toContain('خط العرض');
+});
+
 it('refuses a trader still pending review', function () {
     $pending = User::factory()->trader(TraderStatus::Pending)->create();
     $pending->traderProfile->update(['source' => TraderSource::Signup]);

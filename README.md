@@ -80,6 +80,11 @@ docker compose exec app php artisan test
 ```
 
 - الكود مربوط من المجلد مباشرة، و`vendor` في volume خاص بالحاوية (لذلك `composer install` يُشغّل داخلها).
+- كل شيء في حاويات التطوير يعمل بالمستخدم `www-data` بنفس رقم مستخدمك على الجهاز (`UID`/`GID`، 1000 افتراضياً؛
+  على Linux بغير 1000 شغّل `UID=$(id -u) GID=$(id -g) docker compose build`)، فلا تظهر ملفات يملكها root في `storage`.
+- إن كانت عندك حاوية قديمة (قبل هذا التعديل) وظهر `Permission denied` على `storage/logs/laravel.log`، أعد البناء
+  وصحّح الملكية مرة واحدة:
+  `docker compose build && docker compose run --rm --user root app chown -R www-data:www-data storage bootstrap/cache vendor && docker compose up -d`
 - الحاوية تأخذ `DB_HOST=mysql` بنفسها، فلا داعي لتعديل `.env` المستعمل مع Laragon.
 - قاعدتا `smart_life` و`smartlife_test` تُنشآن تلقائياً أول مرة (`docker/mysql/init`)، ومستخدم root بلا كلمة مرور.
 - المنافذ: الواجهة `8010` وMySQL `3310` من الجهاز، وتُغيّر بـ `APP_PORT` و`FORWARD_DB_PORT`.

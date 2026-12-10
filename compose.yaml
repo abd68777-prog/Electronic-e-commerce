@@ -8,6 +8,10 @@ x-app: &app
   build:
     context: .
     target: dev
+    # The host user, so files written in the container belong to you (Linux). Defaults to 1000.
+    args:
+      UID: ${UID:-1000}
+      GID: ${GID:-1000}
   image: smartlife-api:dev
   working_dir: /var/www/html
   volumes:

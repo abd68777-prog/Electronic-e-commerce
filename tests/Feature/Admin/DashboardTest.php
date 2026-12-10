@@ -124,3 +124,15 @@ it('validates the period', function (array $query, string $field) {
     'more than 366 days' => [['period' => 'custom', 'from' => '2025-01-01', 'to' => '2026-01-03'], 'to'],
     'an unknown period' => [['period' => 'year'], 'period'],
 ]);
+
+it('names from and to in Arabic in the validation message', function () {
+    dashboardAs('owner');
+
+    $message = $this->withHeader('Accept-Language', 'ar')
+        ->getJson(route('admin.dashboard', ['period' => 'custom', 'from' => '2026-03-05', 'to' => '2026-03-01']))
+        ->assertUnprocessable()
+        ->json('details.to.0');
+
+    expect($message)->toContain('تاريخ النهاية')->toContain('تاريخ البداية')
+        ->and($message)->not->toMatch('/\b(from|to)\b/');
+});

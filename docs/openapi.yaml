@@ -134,6 +134,17 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ6:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 6)'
+    date: '2026-12-10'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'التنبيهات - مفاتيح AdminNotification.data صارت في العقد لكل type (number وcustomer_name وtotal للطلبات، shop_name وcustomer_name للتجار، rate وprevious_rate لسعر الصرف). القراءة الدفاعية لم تعد لازمة.'
+      - 'الـ checkout - العنوان الجديد يحتاج governorate_id وaddress_line وlat وlng ومعها district_id أو district_other؛ مع address_id لا يُرسل شيء منها (وصف PlaceOrderRequest).'
+      - 'Docker المحلي - أعيدوا البناء مرة، وصحّحوا ملكية الملفات القديمة بالأمر في README (قسم التشغيل عبر Docker).'
+    behavior:
+      - 'رسائل التحقق بالعربية صارت بأسماء عربية لـ from وto (تاريخ البداية/النهاية)، وlat وlng وaddress_line وcustomer_name وcustomer_phone وpayment_method. الرموز وdetails بنفس المفاتيح.'
+      - 'أخطاء العمل تحت 500 (409 STATE_CONFLICT وغيرها) لم تعد تُكتب في السجل، فلا يحوّلها سجل غير قابل للكتابة إلى 500.'
   FX1:
     title: 'الأسعار بالدولار والليرة الجديدة معاً'
     date: '2026-12-10'
@@ -246,6 +257,15 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ6:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 6)'
+    date: '2026-12-10'
+    notes:
+      - (1) AdminNotification.data موثّق بمفاتيحه لكل type كما يرسلها CreateAdminNotification وExchangeRateService اليوم، بلا additionalProperties.
+      - (2) أسماء عربية في lang/ar/validation.php attributes لـ from وto (كل فلاتر التاريخ في اللوحة - dashboard وorders وaudit-logs)، ومعها حقول الطلب lat وlng وaddress_line وcustomer_name وcustomer_phone وpayment_method التي كانت تظهر بالإنجليزية.
+      - (3) الخادم لم يتغيّر - lat وlng إلزاميان لعنوان جديد (نقطة الخريطة)، ويُستثنيان مع address_id. الشرط لا يُعبَّر عنه بـ required في OpenAPI 3.0 بلا anyOf يربك مولّدات الأنواع، فوُثّق في وصف PlaceOrderRequest ووصف كل حقل.
+      - (4) السبب - حاوية dev كانت تعمل بـ root، فـ docker compose exec app php artisan … ينشئ laravel.log يملكه root، وphp-fpm (www-data) لا يكتب فيه. صار كل شيء في dev يعمل بـ www-data برقم مستخدم الجهاز (UID/GID في compose.yaml، 1000 افتراضياً)، وvendor يُنشأ بملكيته. وفوق ذلك ApiException تحت 500 لم يعد يُسجَّل (dontReportWhen)، فهو جواب متوقع لا خطأ، ولا يصير 500 إن تعذّرت الكتابة. الإنتاج كان يعمل بـ www-data أصلاً (USER في prod).
+
   FX1:
     title: 'عرض الأسعار بالدولار والليرة الجديدة، بسعر صرف من SP Today'
     date: '2026-12-10'
@@ -1693,7 +1713,8 @@ paths:
         `idempotency_key` تولّده الواجهة مرة لكل فتح لصفحة الملخص. إن تكرر للمستخدم نفسه يُرجع الطلب
         نفسه بحالة 200 بدل 201.
 
-        العنوان: إما `address_id` لعنوان محفوظ، أو حقول العنوان كاملة. ويمكن حفظ العنوان الجديد بـ `save_address`.
+        العنوان: إما `address_id` لعنوان محفوظ، أو حقول العنوان كاملة - `governorate_id` و`address_line` و`lat` و`lng`
+        إلزامية حينها، ومعها `district_id` أو `district_other` (انظر وصف PlaceOrderRequest). ويمكن حفظ العنوان الجديد بـ `save_address`.
       operationId: placeOrder
       security: [{storeToken: []}]
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
@@ -4910,6 +4931,10 @@ components:
         quote_hash: {type: string, description: sha256 يُرسل كما هو مع POST /orders}
     PlaceOrderRequest:
       type: object
+      description: |
+        العنوان شرطي، فلا يظهر في required: إما `address_id` لعنوان محفوظ، أو عنوان جديد كامل -
+        `governorate_id` و`address_line` و`lat` و`lng` (نقطة الخريطة) إلزامية، ومعها `district_id` أو `district_other`.
+        مع `address_id` تُتجاهل حقول العنوان كلها. حقل ناقص يرجع 422 VALIDATION_FAILED في `details` باسمه.
       required: [idempotency_key, quote_hash, payment_method, customer_name, customer_phone]
       properties:
         idempotency_key: {type: string, format: uuid}
@@ -4919,12 +4944,12 @@ components:
         customer_name: {type: string, minLength: 2, maxLength: 120}
         customer_phone: {type: string, maxLength: 20, description: 'محلي سوري أو دولي، يُخزن بصيغة +963…'}
         address_id: {type: integer, description: عنوان محفوظ للمستخدم نفسه (وإلا 422)، أو تُرسل حقول العنوان التالية}
-        governorate_id: {type: integer}
-        district_id: {type: integer}
-        district_other: {type: string, minLength: 2, maxLength: 120}
-        address_line: {type: string, minLength: 5, maxLength: 255}
-        lat: {type: number, format: double, minimum: 32, maximum: 37.5, description: حدود سوريا التقريبية}
-        lng: {type: number, format: double, minimum: 35.5, maximum: 42.5, description: حدود سوريا التقريبية}
+        governorate_id: {type: integer, description: 'إلزامي إن لم يُرسل address_id، ويُتجاهل معه'}
+        district_id: {type: integer, description: 'بلا address_id - إلزامي إن لم يُرسل district_other'}
+        district_other: {type: string, minLength: 2, maxLength: 120, description: 'بلا address_id - إلزامي إن لم يُرسل district_id'}
+        address_line: {type: string, minLength: 5, maxLength: 255, description: 'إلزامي إن لم يُرسل address_id، ويُتجاهل معه'}
+        lat: {type: number, format: double, minimum: 32, maximum: 37.5, description: 'إلزامي إن لم يُرسل address_id، ويُتجاهل معه. حدود سوريا التقريبية'}
+        lng: {type: number, format: double, minimum: 35.5, maximum: 42.5, description: 'إلزامي إن لم يُرسل address_id، ويُتجاهل معه. حدود سوريا التقريبية'}
         save_address: {type: boolean, default: false}
         address_label: {type: string, maxLength: 60, description: 'مع save_address، وبدونه يُسمّى العنوان باسم المحافظة'}
         preferred_place: {type: string, maxLength: 255}
@@ -5095,8 +5120,19 @@ components:
         subject_id: {type: integer}
         data:
           type: object
-          additionalProperties: true
-          description: نص جاهز للعرض ومعلومات مختصرة، مثل رقم الطلب واسم الزبون
+          description: |
+            معلومات مختصرة للعرض تحت التنبيه، محفوظة لحظة إنشائه. المفاتيح حسب type:
+            - order.created وorder.receipt_uploaded وorder.cancelled_by_customer - number وcustomer_name وtotal.
+            - trader.applied وtrader.reapplied - shop_name وcustomer_name (قد يكون null).
+            - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate.
+            لا مفاتيح غيرها اليوم؛ مفتاح يُضاف لاحقاً يُذكر هنا أولاً.
+          properties:
+            number: {type: string, example: SL-10001, description: order.*}
+            customer_name: {type: string, nullable: true, description: 'order.* (اسم المستلم في الطلب) وtrader.* (اسم صاحب الحساب)'}
+            total: {allOf: [{$ref: '#/components/schemas/Money'}], description: order.* - إجمالي الطلب بالدولار}
+            shop_name: {type: string, description: trader.*}
+            rate: {type: string, nullable: true, example: '155.25', description: 'exchange_rate.* - ليرة جديدة لكل دولار'}
+            previous_rate: {type: string, example: '155.25', description: exchange_rate.rejected - السعر المستعمل الذي بقي}
         read_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
 

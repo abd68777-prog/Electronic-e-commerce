@@ -22,6 +22,8 @@ x-app: &app
     DB_PORT: 3306
     DB_USERNAME: root
     DB_PASSWORD: ""
+    # Backups: the MariaDB client in the image cannot verify MySQL's self-signed certificate.
+    DB_DUMP_OPTIONS: "--skip-ssl-verify-server-cert"
   depends_on:
     mysql:
       condition: service_healthy
@@ -43,10 +45,13 @@ services:
   queue:
     <<: *app
     command: php artisan queue:work --tries=3 --sleep=3
+    # Comes back by itself when MySQL restarts (the worker exits on a lost connection).
+    restart: unless-stopped
 
   scheduler:
     <<: *app
     command: php artisan schedule:work
+    restart: unless-stopped
 
   mysql:
     image: mysql:8.4

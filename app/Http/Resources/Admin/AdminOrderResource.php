@@ -2,11 +2,13 @@
 
 namespace App\Http\Resources\Admin;
 
+use App\Auth\Abilities;
 use App\Enums\OrderStatus;
 use App\Http\Resources\Store\OrderResource;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Services\Orders\AdminOrderService;
+use App\Services\Orders\OrderStateMachine;
 use Illuminate\Http\Request;
 
 /**
@@ -30,6 +32,8 @@ class AdminOrderResource extends OrderResource
             'id' => $this->id,
             'user_id' => $this->user_id,
             'is_fraud' => $this->is_fraud,
+            'refund_due' => OrderStateMachine::refundDue($this->resource),
+            'revert_to' => $request->user()?->can(Abilities::ORDERS_REVERT) ? app(OrderStateMachine::class)->revertTarget($this->resource)?->value : null,
             'phone_matches_blocked' => $service->phoneMatchesBlocked($this->resource),
             'map_url' => 'https://www.google.com/maps?q='.((float) $this->lat).','.((float) $this->lng),
             'available_actions' => $service->availableActions($this->resource, $request->user()),

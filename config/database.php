@@ -62,6 +62,9 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            // One extra mysqldump option for backups. In Docker the MariaDB client must not verify
+            // MySQL's self-signed certificate: DB_DUMP_OPTIONS=--skip-ssl-verify-server-cert (compose).
+            'dump' => array_filter(['add_extra_option' => env('DB_DUMP_OPTIONS')]),
         ],
 
         'mariadb' => [

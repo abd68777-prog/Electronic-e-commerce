@@ -9,6 +9,7 @@ use App\Http\Requests\Admin\Orders\AdminOrderIndexRequest;
 use App\Http\Requests\Admin\Orders\AdvanceOrderRequest;
 use App\Http\Requests\Admin\Orders\OrderNoteRequest;
 use App\Http\Requests\Admin\Orders\RejectReceiptRequest;
+use App\Http\Requests\Admin\Orders\RevertOrderRequest;
 use App\Http\Resources\Admin\AdminOrderListItemResource;
 use App\Http\Resources\Admin\AdminOrderResource;
 use App\Http\Resources\Admin\OrderNoteResource;
@@ -56,7 +57,12 @@ class OrderController extends Controller
 
     public function advance(AdvanceOrderRequest $request, Order $order): AdminOrderResource
     {
-        return AdminOrderResource::make($this->machine->advance($order, $request->user(), OrderStatus::from($request->validated('to'))));
+        return AdminOrderResource::make($this->machine->advance($order, $request->user(), OrderStatus::from($request->validated('to')), $request->boolean('confirm')));
+    }
+
+    public function revert(RevertOrderRequest $request, Order $order): AdminOrderResource
+    {
+        return AdminOrderResource::make($this->machine->revert($order, $request->user(), $request->validated('reason')));
     }
 
     public function cancel(AdminCancelOrderRequest $request, Order $order): AdminOrderResource

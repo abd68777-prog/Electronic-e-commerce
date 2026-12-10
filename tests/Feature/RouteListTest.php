@@ -5,9 +5,11 @@ use Illuminate\Support\Facades\Route;
 
 /*
 | T30: the approved API surface. Every route below must exist with this method and path,
-| and no other route may exist under /api/v1. The 145 routes of T30 plus five added later:
-| GET /__ping (T01 health check), GET /barcode/{code} (barcode scan) and the three
-| exchange-rate settings routes (FX1). The signed private-file route of T12 is internal.
+| and no other route may exist under /api/v1. The 145 routes of T30 plus nine added later:
+| GET /__ping (T01 health check), GET /barcode/{code} (barcode scan), the three
+| exchange-rate settings routes (FX1), and PUT /me/email, PUT /admin/me/password,
+| PUT /admin/customers/{id}/email and POST /admin/orders/{order}/revert (AUDIT1).
+| The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
     'GET /__ping',
@@ -44,6 +46,7 @@ const APPROVED_ROUTES = [
     'POST /admin/customers/{id}/block',
     'POST /admin/customers/{id}/convert-to-trader',
     'POST /admin/customers/{id}/unblock',
+    'PUT /admin/customers/{id}/email',
     'GET /admin/dashboard',
     'GET /admin/districts',
     'POST /admin/districts',
@@ -54,6 +57,7 @@ const APPROVED_ROUTES = [
     'GET /admin/governorates',
     'PATCH /admin/governorates/{governorate}',
     'GET /admin/me',
+    'PUT /admin/me/password',
     'GET /admin/notifications',
     'POST /admin/notifications/read-all',
     'POST /admin/notifications/{id}/read',
@@ -74,6 +78,7 @@ const APPROVED_ROUTES = [
     'POST /admin/orders/{order}/notes',
     'GET /admin/orders/{order}/receipts/{receiptId}',
     'POST /admin/orders/{order}/reject-receipt',
+    'POST /admin/orders/{order}/revert',
     'GET /admin/pages',
     'GET /admin/pages/{key}',
     'PUT /admin/pages/{key}',
@@ -145,6 +150,7 @@ const APPROVED_ROUTES = [
     'PATCH /me/addresses/{address}',
     'DELETE /me/addresses/{address}',
     'PUT /me/password',
+    'PUT /me/email',
     'GET /me/trader',
     'POST /me/trader-application',
     'GET /orders',
@@ -184,6 +190,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(150)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(150);
+        ->and($registered)->toHaveCount(154)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(154);
 });

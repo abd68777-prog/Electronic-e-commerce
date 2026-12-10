@@ -9,6 +9,7 @@ use App\Events\OrderStatusChanged;
 use App\Events\TraderApplied;
 use App\Models\Order;
 use App\Services\NotificationService;
+use App\Services\Orders\OrderStateMachine;
 
 /**
  * Turns store events into panel notifications. The events dispatch after the commit, so a
@@ -32,7 +33,10 @@ class CreateAdminNotification
             default => null,
         };
 
-        if ($type !== null) {
+        if ($type === 'order.cancelled_by_customer') {
+            // A ShamCash order cancelled with its receipt still under review: probably paid.
+            $this->forOrder($type, $event->order->loadMissing('receipts'), ['refund_due' => OrderStateMachine::refundDue($event->order)]);
+        } elseif ($type !== null) {
             $this->forOrder($type, $event->order);
         }
     }
@@ -48,12 +52,16 @@ class CreateAdminNotification
         ]);
     }
 
-    private function forOrder(string $type, Order $order): void
+    /**
+     * @param  array<string, mixed>  $extra
+     */
+    private function forOrder(string $type, Order $order, array $extra = []): void
     {
         $this->notifications->notify($type, 'order', $order->id, [
             'number' => $order->number,
             'customer_name' => $order->customer_name,
             'total' => $order->total,
+            ...$extra,
         ]);
     }
 }

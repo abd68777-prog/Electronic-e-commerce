@@ -2,14 +2,20 @@
 
 namespace App\Services\Auth;
 
+use App\Enums\AuditType;
+use App\Enums\UserType;
 use App\Exceptions\ApiException;
 use App\Models\User;
+use App\Services\AccountService;
+use App\Services\AuditLogger;
 use Illuminate\Auth\Events\PasswordReset;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Admin panel (owner and staff) login, logout and password reset.
+ * Admin panel (owner and staff) login, logout, password change and reset.
  */
 class AdminAuthService
 {
@@ -17,7 +23,11 @@ class AdminAuthService
 
     public const TOKEN_ABILITY = 'admin';
 
-    public function __construct(private readonly LoginThrottle $throttle) {}
+    public function __construct(
+        private readonly LoginThrottle $throttle,
+        private readonly AccountService $account,
+        private readonly AuditLogger $audit,
+    ) {}
 
     /**
      * Checks the credentials of an owner or staff account, with the same email lock as the store.
@@ -52,7 +62,49 @@ class AdminAuthService
 
         $user->forceFill(['last_login_at' => now()])->save();
 
-        return ['user' => $user, 'token' => $user->createToken(self::TOKEN_NAME, [self::TOKEN_ABILITY])->plainTextToken];
+        $expiresAt = now()->addDays(config('smartlife.admin_token_days'));
+
+        return ['user' => $user, 'token' => $user->createToken(self::TOKEN_NAME, [self::TOKEN_ABILITY], $expiresAt)->plainTextToken];
+    }
+
+    /**
+     * Recovery from the server when the owner cannot sign in or receive email: a new random
+     * password (returned once, never stored in clear), every session signed out, the login lock
+     * cleared. Audited with no actor (the system). Null when there is no owner account.
+     *
+     * @return array{email: string, password: string}|null
+     */
+    public function resetOwnerPassword(): ?array
+    {
+        $owner = User::query()->where('type', UserType::Owner)->oldest('id')->first();
+
+        if ($owner === null) {
+            return null;
+        }
+
+        $password = Str::password(20, symbols: false);
+
+        DB::transaction(function () use ($owner, $password): void {
+            $owner->forceFill(['password' => $password])->save();
+            $owner->tokens()->delete();
+            $this->audit->log(AuditType::Staff, 'account.password_reset_by_server', 'staff', null, null, $owner->id);
+        });
+
+        $this->throttle->clear('admin-login:'.$owner->email);
+
+        return ['email' => $owner->email, 'password' => $password];
+    }
+
+    /**
+     * The signed-in owner or staff member changes their own password (the current one is asked).
+     * Their other sessions are signed out; this one stays.
+     */
+    public function changePassword(User $user, string $currentPassword, string $newPassword): void
+    {
+        DB::transaction(function () use ($user, $currentPassword, $newPassword): void {
+            $this->account->changePassword($user, $currentPassword, $newPassword);
+            $this->audit->log(AuditType::Staff, 'account.password_changed', 'staff', null, null, $user->id);
+        });
     }
 
     public function logout(User $user): void

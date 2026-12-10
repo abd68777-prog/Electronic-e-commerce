@@ -10,8 +10,11 @@ use App\Models\AdminNotification;
 use App\Models\Order;
 use App\Models\TraderProfile;
 use App\Models\User;
+use Illuminate\Support\Facades\Mail;
 
 beforeEach(function () {
+    // The events also queue emails; without a render URL they would fail and add email.failed.
+    Mail::fake();
     $this->withHeader('Accept-Language', '');
     $this->owner = User::factory()->owner()->create();
     $this->staff = User::factory()->staff()->create();

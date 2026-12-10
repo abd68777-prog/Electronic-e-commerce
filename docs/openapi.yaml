@@ -134,6 +134,23 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  AUDIT1:
+    title: 'إصلاحات مراجعة ما قبل الرفع'
+    date: '2026-12-10'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'اللوحة - "تغيير كلمة المرور" في قائمة الحساب - PUT /admin/me/password بـ current_password وpassword (8 أحرف على الأقل)، والرد 204. الجلسات الأخرى تُغلق.'
+      - 'اللوحة - رمز الدخول صار 7 أيام. عند 401 من أي مسار امسحوا الرمز وحوّلوا لشاشة الدخول (غالباً موجود).'
+      - 'اللوحة - تقدّم الطلب - إن ردّ advance بـ 409 CONFIRMATION_REQUIRED فاعرضوا تأكيداً يذكر details.skipped (مثل "ستتخطى قيد التجهيز وبالطريق")، ثم أعيدوا الطلب نفسه مع confirm=true.'
+      - 'اللوحة - زر "إرجاع خطوة" في تفاصيل الطلب حين available_actions فيها revert - يطلب سبباً ويرسل POST /admin/orders/{id}/revert. اعرضوا الحالة الهدف من revert_to (مثل "إرجاع إلى مؤكد"). للمالك فقط.'
+      - 'اللوحة - شارة "يجب إرجاع المبلغ" في تفاصيل الطلب حين refund_due=true (طلب شام كاش ملغى ووصله لم يُرفض)، وفي تنبيه order.cancelled_by_customer حين data.refund_due=true.'
+      - 'اللوحة - بطاقتان جديدتان في الرئيسية - pending.receipts_rejected (وصل مرفوض ينتظر الزبون) وpending.out_for_delivery (بالطريق)، كل منهما رابط لقائمة الطلبات بالحالة.'
+      - 'اللوحة - تنبيه email.failed (للمالك) - "فشل إرسال بريد {data.type} إلى {data.to_email}" مع data.error، ويفتح شاشة الإعدادات. يعني غالباً أن MAIL_RENDER_URL أو حساب Brevo معطّل.'
+      - 'اللوحة - في صفحة الزبون زر "تعديل البريد" للمالك (customers.block) - PUT /admin/customers/{id}/email.'
+      - 'المتجر - "تغيير البريد" في حسابي - PUT /me/email بـ current_password وemail، والرد StoreUser المحدّث.'
+    behavior:
+      - 'المالك صار عنده 16 قدرة في /admin/me - أضيفت orders.revert.'
+      - 'refund_notice للزبون لم يتغيّر - يظهر فقط بعد قبول الوصل.'
   T30:
     title: 'حزمة اختبارات القبول وجاهزية النشر'
     date: '2026-12-10'
@@ -266,6 +283,23 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  AUDIT1:
+    title: 'إصلاحات مراجعة ما قبل الرفع (طرق مسدودة ونقاط ضعف)'
+    date: '2026-12-10'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) مراجعة المشروع كاملاً قبل الرفع، وإصلاح كل ما وُجد.
+      - النسخ الاحتياطي كان يفشل كل ليلة في Docker (تطوير وإنتاج) لسببين - عميل MariaDB في الصورة يرفض شهادة MySQL الموقّعة ذاتياً، وينقصه plugin الدخول caching_sha2_password لمستخدمي MySQL 8.4. أُضيف mariadb-connector-c للصورة، وDB_DUMP_OPTIONS=--skip-ssl-verify-server-cert في compose (الاتصال يبقى مشفّراً داخل شبكة Docker؛ Laragon بلا المتغير فلا يتأثر). جُرّب backup:run في Docker ثم الاسترجاع في قاعدة مؤقتة - كل الجداول بنفس عدد الصفوف. طريقة الاسترجاع في README.
+      - BACKUP_DISK يقبل عدة أقراص بفواصل (مثلاً local,s3) لنسخة خارج الخادم. قرص s3 يحتاج الحزمة league/flysystem-aws-s3-v3 (لم تُضف - تحتاج موافقة المالك)، وإلى ذلك الحين النسخ على نفس الخادم فقط.
+      - حسابات اللوحة - PUT /admin/me/password (الاستعادة بالبريد كانت الطريق الوحيد، والبريد يعتمد على واجهة الرسم)، وأمر owner:reset-password على الخادم (كلمة مرور عشوائية تُطبع مرة، كل الجلسات تُغلق، قفل الدخول يُمسح، تدقيق بلا منفّذ). رمز اللوحة صالح 7 أيام (ADMIN_TOKEN_DAYS) بدل 30 يوماً كالمتجر.
+      - البريد - لم يكن ممكناً تغييره لأحد. PUT /me/email بكلمة المرور، وPUT /admin/customers/{id}/email للمالك (customers.block، مع التدقيق customer.email_changed). في الحالتين تُحذف روابط الاستعادة المرسلة للبريد القديم. لا تحقق من البريد عند التسجيل - يحتاج تدفقاً ورسالة جديدين في الواجهة، فبقي خارج هذه الإصلاحات.
+      - البريد الفاشل بعد كل المحاولات كان يُكتب في email_logs فقط. صار ينشئ تنبيه email.failed للمالك (settings.manage) مرة كل ساعة على الأكثر (MailService::markFailed).
+      - (توصية قبلها المالك) refund_due في تفاصيل طلب اللوحة وفي تنبيه order.cancelled_by_customer - شام كاش ملغى ووصله مقبول أو قيد المراجعة. refund_notice للزبون بقي كما هو (بعد قبول الوصل فقط)، حتى لا يَعِد وصلٌ لم يُراجع بإرجاع مال (باب لوصل مزوّر).
+      - (توصية قبلها المالك) advance يتخطّى خطوة فقط مع confirm=true (وإلا 409 CONFIRMATION_REQUIRED وdetails.skipped). والقدرة الجديدة orders.revert (للمالك فقط) مع POST /admin/orders/{id}/revert - خطوة واحدة للخلف ضمن خطوات التوصيل حسب السجل، بسبب إلزامي، بلا بريد للزبون (OrderStatusChanged.reverted)، وتدقيق order.revert. لا إرجاع للإلغاء (الكوبون أُعيد والزبون أُبلغ).
+      - لوحة الرئيسية - pending.receipts_rejected وpending.out_for_delivery، لأن هذه الطلبات لم تكن تظهر في أي بطاقة. الإلغاء التلقائي للطلبات المعلّقة طويلاً لم يُنفّذ - يحتاج عدد أيام يحدده المالك.
+      - compose.yaml (تطوير) - restart unless-stopped لـ queue وscheduler، بعد أن توقف العامل حين أُعيد تشغيل MySQL.
+      - المسارات صارت 154 (RouteListTest وPermissionMatrixTest محدّثان).
+      - laravel/mcp (أداة تطوير مع Boost) عليها تحذير أمني بلا نسخة مصحّحة بعد.
+
   T30:
     title: 'حزمة اختبارات القبول الشاملة وجاهزية النشر'
     date: '2026-12-10'
@@ -1402,6 +1436,38 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
+  /me/email:
+    put:
+      tags: [Account]
+      summary: تغيير البريد الإلكتروني
+      description: |
+        بكلمة المرور الحالية. البريد يُحفظ بأحرف صغيرة بلا مسافات، وفريد. روابط استعادة كلمة المرور
+        المرسلة للبريد القديم تُلغى. (AUDIT1: لم يكن ممكناً تصحيح بريد خاطئ بعد التسجيل.)
+      operationId: changeEmail
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, email]
+              properties:
+                current_password: {type: string}
+                email: {type: string, format: email, maxLength: 190}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/StoreUser'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
   /me/addresses:
     get:
       tags: [Account]
@@ -1901,7 +1967,7 @@ paths:
     post:
       tags: [Admin Auth]
       summary: دخول اللوحة (مالك أو موظف)
-      description: نفس حماية المحاولات في المتجر. حسابات المتجر لا تدخل من هنا.
+      description: نفس حماية المحاولات في المتجر. حسابات المتجر لا تدخل من هنا. رمز اللوحة صالح 7 أيام (ADMIN_TOKEN_DAYS)، ثم 401 ودخول جديد. (AUDIT1)
       operationId: adminLogin
       requestBody:
         required: true
@@ -1978,6 +2044,30 @@ paths:
                 properties:
                   data: {$ref: '#/components/schemas/AdminUser'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
+
+  /admin/me/password:
+    put:
+      tags: [Admin Auth]
+      summary: تغيير كلمة مرور الحساب الحالي (مالك أو موظف)
+      description: |
+        بكلمة المرور الحالية. تُلغى جلسات الحساب الأخرى ويبقى الرمز الحالي، ويُسجَّل في التدقيق
+        (account.password_changed). (AUDIT1: كانت الاستعادة بالبريد هي الطريق الوحيد.)
+      operationId: adminChangePassword
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [current_password, password]
+              properties:
+                current_password: {type: string}
+                password: {type: string, minLength: 8}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 
   # ───────────────────────────── الرئيسية والتنبيهات ─────────────────────────────
   /admin/dashboard:
@@ -2175,7 +2265,10 @@ paths:
   /admin/orders/{id}/advance:
     post:
       tags: [Admin Orders]
-      summary: التقدم لحالة لاحقة (القفز للأمام مسموح، والرجوع ممنوع)
+      summary: التقدم لحالة لاحقة (القفز للأمام بتأكيد، والرجوع ممنوع)
+      description: |
+        تخطّي خطوة (مثلاً CONFIRMED إلى DELIVERED) يرسل للزبون رسائل لا تُسترجع، فيحتاج `confirm=true`؛
+        بدونه 409 CONFIRMATION_REQUIRED مع `details.skipped` (الحالات المتخطّاة). (AUDIT1)
       operationId: adminAdvanceOrder
       x-ability: orders.manage
       security: [{adminToken: []}]
@@ -2189,6 +2282,36 @@ paths:
               required: [to]
               properties:
                 to: {type: string, enum: [PREPARING, OUT_FOR_DELIVERY, DELIVERED]}
+                confirm: {type: boolean, default: false, description: لازم عند تخطّي خطوة}
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/revert:
+    post:
+      tags: [Admin Orders]
+      summary: إرجاع الطلب خطوة واحدة بعد تقدّم خاطئ (المالك فقط)
+      description: |
+        من PREPARING أو OUT_FOR_DELIVERY أو DELIVERED إلى الحالة التي جاء منها حسب السجل (`revert_to`
+        في تفاصيل الطلب)، ولا يرجع قبل CONFIRMED ولا من CANCELLED (وإلا 409 STATE_CONFLICT). السبب
+        إلزامي ويظهر في admin_timeline. لا يُرسل بريد للزبون. يُسجَّل في التدقيق order.revert. (AUDIT1)
+      operationId: adminRevertOrder
+      x-ability: orders.revert
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: {type: string, maxLength: 1000}
       responses:
         '200': {$ref: '#/components/responses/AdminOrder'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
@@ -3101,6 +3224,33 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/customers/{id}/email:
+    put:
+      tags: [Admin Customers]
+      summary: تصحيح بريد حساب متجر (المالك)
+      description: |
+        لبريد خاطئ عند التسجيل أو صندوق بريد ضاع. فريد، ويُحفظ بأحرف صغيرة. روابط الاستعادة المرسلة
+        للبريد القديم تُلغى. يُسجَّل في التدقيق customer.email_changed (before/after). حسابات اللوحة 404. (AUDIT1)
+      operationId: adminChangeCustomerEmail
+      x-ability: customers.block
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: {type: string, format: email, maxLength: 190}
+      responses:
+        '200': {$ref: '#/components/responses/AdminCustomer'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 
   /admin/customers/{id}/convert-to-trader:
     post:
@@ -4446,6 +4596,7 @@ components:
       type: string
       enum:
         - orders.manage
+        - orders.revert
         - dashboard.sales
         - products.manage
         - prices.manage
@@ -5122,11 +5273,13 @@ components:
       properties:
         pending:
           type: object
-          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, products_pending_pricing]
+          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, receipts_rejected, out_for_delivery, products_pending_pricing]
           properties:
             receipts_to_review: {type: integer}
             cod_to_confirm: {type: integer}
             confirmed_not_shipped: {type: integer, description: مؤكد أو قيد التجهيز}
+            receipts_rejected: {type: integer, description: 'وصل مرفوض، بانتظار وصل جديد من الزبون (AUDIT1)'}
+            out_for_delivery: {type: integer, description: 'بالطريق، بانتظار تعليمه مُسلَّماً (AUDIT1)'}
             products_pending_pricing: {type: integer}
             traders_pending: {type: integer, nullable: true}
         sales:
@@ -5154,20 +5307,24 @@ components:
         id: {type: integer}
         type:
           type: string
-          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected]
+          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected, email.failed]
           description: |
+            email.failed (AUDIT1) لمن عنده settings.manage فقط - بريد فشل بعد كل المحاولات (عادة واجهة
+            MAIL_RENDER_URL أو حساب SMTP معطّل)، مرة كل ساعة على الأكثر مهما فشل من رسائل.
             exchange_rate.* (FX1) لمن عنده settings.manage فقط - stale حين لم يُقرأ SP Today يوماً كاملاً
             (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 25% (data.rate وdata.previous_rate).
             الواجهة تفتح شاشة سعر الصرف.
-        subject_type: {type: string, enum: [order, trader, exchange_rate]}
+        subject_type: {type: string, enum: [order, trader, exchange_rate, email_log]}
         subject_id: {type: integer}
         data:
           type: object
           description: |
             معلومات مختصرة للعرض تحت التنبيه، محفوظة لحظة إنشائه. المفاتيح حسب type:
             - order.created وorder.receipt_uploaded وorder.cancelled_by_customer - number وcustomer_name وtotal.
+              order.cancelled_by_customer معه refund_due أيضاً (AUDIT1).
             - trader.applied وtrader.reapplied - shop_name وcustomer_name (قد يكون null).
             - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate.
+            - email.failed - type (حدث البريد مثل order.placed) وto_email وerror (مختصر).
             لا مفاتيح غيرها اليوم؛ مفتاح يُضاف لاحقاً يُذكر هنا أولاً.
           properties:
             number: {type: string, example: SL-10001, description: order.*}
@@ -5176,6 +5333,10 @@ components:
             shop_name: {type: string, description: trader.*}
             rate: {type: string, nullable: true, example: '155.25', description: 'exchange_rate.* - ليرة جديدة لكل دولار'}
             previous_rate: {type: string, example: '155.25', description: exchange_rate.rejected - السعر المستعمل الذي بقي}
+            refund_due: {type: boolean, description: 'order.cancelled_by_customer - طلب شام كاش أُلغي ووصله لم يُرفض: افحص التحويل وأرجع المبلغ'}
+            type: {type: string, example: order.placed, description: email.failed - حدث البريد}
+            to_email: {type: string, description: email.failed}
+            error: {type: string, description: email.failed - سبب الفشل مختصراً}
         read_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
 
@@ -5217,12 +5378,21 @@ components:
             id: {type: integer}
             user_id: {type: integer}
             is_fraud: {type: boolean}
+            refund_due:
+              type: boolean
+              description: |
+                طلب شام كاش ملغى ووصله لم يُرفض (مقبول، أو كان قيد المراجعة عند الإلغاء): الزبون دفع غالباً،
+                فافحص التحويل وأرجع المبلغ. أوسع من refund_notice الذي يَعِد الزبون فقط بعد قبول الوصل. (AUDIT1)
+            revert_to:
+              allOf: [{$ref: '#/components/schemas/OrderStatus'}]
+              nullable: true
+              description: الحالة التي يعيدها POST /admin/orders/{id}/revert، لمن عنده orders.revert فقط، وإلا null (AUDIT1)
             phone_matches_blocked: {type: boolean, description: الهاتف يطابق حساباً محظوراً، صاحب الطلب نفسه ضمناً (م 4.4، T21)}
             map_url: {type: string, format: uri, description: رابط Google Maps للإحداثيات}
             available_actions:
               type: array
               description: الإجراءات المسموحة للحالة الحالية ولقدرات المستخدم
-              items: {type: string, enum: [confirm, reject_receipt, advance, cancel, block_customer]}
+              items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer]}
             advance_to:
               type: array
               description: الحالات التي يمكن التقدم إليها

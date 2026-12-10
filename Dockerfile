@@ -11,7 +11,9 @@ ARG PHP_VERSION=8.3
 FROM php:${PHP_VERSION}-fpm-alpine AS base
 
 # gd (jpeg, png, webp) and exif: product images and uploads are converted to WebP (T12).
-RUN apk add --no-cache icu-libs libzip mysql-client libpng libjpeg-turbo libwebp \
+# mysql-client + mariadb-connector-c: mysqldump for backups; the connector brings the
+# caching_sha2_password plugin MySQL 8.4 users need (without it every backup fails to log in).
+RUN apk add --no-cache icu-libs libzip mysql-client mariadb-connector-c libpng libjpeg-turbo libwebp \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev linux-headers libpng-dev libjpeg-turbo-dev libwebp-dev \
     && docker-php-ext-configure gd --with-jpeg --with-webp \
     && docker-php-ext-install bcmath intl pdo_mysql opcache pcntl zip gd exif \

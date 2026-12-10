@@ -68,6 +68,7 @@ Route::middleware('store.auth')->prefix('me')->name('store.me.')->group(function
         Route::get('/', 'show')->name('show');
         Route::patch('/', 'update')->name('update');
         Route::put('password', 'changePassword')->name('password');
+        Route::put('email', 'changeEmail')->name('email');
         Route::get('trader', 'trader')->name('trader');
         Route::post('trader-application', 'applyAsTrader')->name('trader-application');
     });

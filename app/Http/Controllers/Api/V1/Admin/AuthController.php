@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Auth\ChangePasswordRequest;
 use App\Http\Requests\Auth\ForgotPasswordRequest;
 use App\Http\Requests\Auth\LoginRequest;
 use App\Http\Requests\Auth\ResetPasswordRequest;
@@ -26,6 +27,17 @@ class AuthController extends Controller
                 'user' => AdminUserResource::make($user)->resolve(),
             ],
         ]);
+    }
+
+    public function changePassword(ChangePasswordRequest $request): Response
+    {
+        $this->auth->changePassword(
+            $request->user(),
+            $request->string('current_password')->toString(),
+            $request->string('password')->toString(),
+        );
+
+        return response()->noContent();
     }
 
     public function logout(Request $request): Response

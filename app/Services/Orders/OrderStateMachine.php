@@ -31,7 +31,7 @@ class OrderStateMachine
     /** The customer may cancel in these statuses only. */
     public const CUSTOMER_CANCELLABLE = [OrderStatus::PendingReceiptReview, OrderStatus::ReceiptRejected, OrderStatus::PendingConfirmation];
 
-    /** The delivery steps, in order; advance() moves forward only, and may skip a step. */
+    /** The delivery steps, in order; advance() moves forward only, and skips a step only with confirm. */
     public const DELIVERY_STEPS = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
 
     public function __construct(
@@ -80,15 +80,55 @@ class OrderStateMachine
     }
 
     /**
-     * Moves a confirmed order forward in the delivery steps; skipping a step is allowed, going
-     * back or staying is STATE_CONFLICT.
+     * Moves a confirmed order forward in the delivery steps; going back or staying is
+     * STATE_CONFLICT. Skipping a step (CONFIRMED straight to DELIVERED, say) is easy to do by
+     * mistake and sends the customer emails that cannot be taken back, so it needs $confirmed:
+     * without it, 409 CONFIRMATION_REQUIRED with details.skipped.
      */
-    public function advance(Order $order, User $admin, OrderStatus $to): Order
+    public function advance(Order $order, User $admin, OrderStatus $to, bool $confirmed = false): Order
     {
         $index = array_search($to, self::DELIVERY_STEPS, true);
         $from = $index === false || $index === 0 ? [] : array_slice(self::DELIVERY_STEPS, 0, $index);
+        $current = array_search($order->status, self::DELIVERY_STEPS, true);
+
+        if (! $confirmed && $index !== false && $current !== false && $index > $current + 1) {
+            throw ApiException::make('CONFIRMATION_REQUIRED', 409, [
+                'skipped' => array_map(fn (OrderStatus $status) => $status->value, array_slice(self::DELIVERY_STEPS, $current + 1, $index - $current - 1)),
+            ]);
+        }
 
         return $this->transition($order, $from, $to, ActorType::Admin, $admin);
+    }
+
+    /**
+     * Takes an order back to the delivery step it came from (after a mistaken advance), the owner
+     * only, with a reason. Only PREPARING, OUT_FOR_DELIVERY and DELIVERED go back, never past
+     * CONFIRMED and never out of CANCELLED. No email: the history and the audit keep the record.
+     */
+    public function revert(Order $order, User $owner, string $reason): Order
+    {
+        $target = $this->revertTarget($order);
+
+        if ($target === null) {
+            throw $this->conflict($order);
+        }
+
+        return $this->transition($order, [$order->status], $target, ActorType::Admin, $owner, $reason, revert: true);
+    }
+
+    /**
+     * The status revert() would go back to: the one the order had before its current delivery
+     * step, as the history records it; null when the order cannot go back.
+     */
+    public function revertTarget(Order $order): ?OrderStatus
+    {
+        if (! in_array($order->status, [OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered], true)) {
+            return null;
+        }
+
+        $from = $order->statusHistory()->reorder()->where('to_status', $order->status)->latest('id')->value('from_status');
+
+        return in_array($from, [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery], true) ? $from : null;
     }
 
     /**
@@ -113,6 +153,19 @@ class OrderStateMachine
     }
 
     /**
+     * For the panel: a cancelled ShamCash order whose receipt was not rejected (accepted, or still
+     * pending review when it was cancelled). The customer has probably paid, so the store should
+     * check the transfer and refund it. Wider than needsRefundNotice, which promises the customer
+     * a refund only once a receipt was accepted.
+     */
+    public static function refundDue(Order $order): bool
+    {
+        return $order->status === OrderStatus::Cancelled
+            && $order->payment_method === PaymentMethod::Shamcash
+            && $order->receipts->contains(fn ($receipt) => in_array($receipt->status, [ReceiptStatus::Accepted, ReceiptStatus::Pending], true));
+    }
+
+    /**
      * Whether the order shows the "we will contact you for a refund" line: cancelled, paid by
      * ShamCash, with an accepted receipt.
      */
@@ -128,9 +181,9 @@ class OrderStateMachine
      * @param  (callable(Order): void)|null  $effects
      * @param  array<string, mixed>  $attributes  more order columns to set with the status
      */
-    private function transition(Order $order, array $from, OrderStatus $to, ActorType $actorType, User $actor, ?string $reason = null, ?callable $effects = null, array $attributes = []): Order
+    private function transition(Order $order, array $from, OrderStatus $to, ActorType $actorType, User $actor, ?string $reason = null, ?callable $effects = null, array $attributes = [], bool $revert = false): Order
     {
-        DB::transaction(function () use ($order, $from, $to, $actorType, $actor, $reason, $effects, $attributes): void {
+        DB::transaction(function () use ($order, $from, $to, $actorType, $actor, $reason, $effects, $attributes, $revert): void {
             // Locks the row so the history records the status this update actually replaced.
             $previous = Order::query()->whereKey($order->id)->lockForUpdate()->value('status');
             $changed = $from === [] ? 0 : Order::query()
@@ -158,14 +211,14 @@ class OrderStateMachine
             ]);
 
             if ($actorType !== ActorType::Customer) {
-                $this->audit->log(AuditType::Order, self::auditAction($to), $order, ['status' => $fromStatus?->value], [
+                $this->audit->log(AuditType::Order, $revert ? 'order.revert' : self::auditAction($to), $order, ['status' => $fromStatus?->value], [
                     'status' => $to->value,
                     ...($reason !== null && ! array_key_exists('cancel_reason', $attributes) ? ['reason' => $reason] : []),
                     ...$attributes,
                 ]);
             }
 
-            OrderStatusChanged::dispatch($order, $fromStatus, $to, $actorType, $reason);
+            OrderStatusChanged::dispatch($order, $fromStatus, $to, $actorType, $reason, $revert);
         });
 
         return $order->refresh()->load(['items', 'receipts', 'statusHistory']);

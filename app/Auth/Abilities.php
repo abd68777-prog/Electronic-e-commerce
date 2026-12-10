@@ -13,6 +13,9 @@ final class Abilities
 {
     public const ORDERS_MANAGE = 'orders.manage';
 
+    /** Taking an order back one delivery step after a mistaken advance: the owner only. */
+    public const ORDERS_REVERT = 'orders.revert';
+
     public const DASHBOARD_SALES = 'dashboard.sales';
 
     public const PRODUCTS_MANAGE = 'products.manage';
@@ -45,6 +48,7 @@ final class Abilities
     /** Every ability, in the contract's order. */
     public const ALL = [
         self::ORDERS_MANAGE,
+        self::ORDERS_REVERT,
         self::DASHBOARD_SALES,
         self::PRODUCTS_MANAGE,
         self::PRICES_MANAGE,

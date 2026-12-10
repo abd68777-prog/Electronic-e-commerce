@@ -45,6 +45,7 @@ it('counts what waits for action', function () {
     soldOrder(OrderStatus::Confirmed, '10.00');
     soldOrder(OrderStatus::Preparing, '10.00');
     soldOrder(OrderStatus::OutForDelivery, '10.00');
+    soldOrder(OrderStatus::ReceiptRejected, '10.00');
     $unpriced = Product::factory()->create();
     Variant::factory()->for($unpriced)->create(['retail_price' => null, 'wholesale_price' => null]);
     Variant::factory()->for(Product::factory())->create();
@@ -54,6 +55,8 @@ it('counts what waits for action', function () {
         'receipts_to_review' => 1,
         'cod_to_confirm' => 2,
         'confirmed_not_shipped' => 2,
+        'receipts_rejected' => 1,
+        'out_for_delivery' => 1,
         'products_pending_pricing' => 1,
         'traders_pending' => 1,
     ]);

@@ -62,7 +62,7 @@ class DashboardService
     private function pending(User $user): array
     {
         $byStatus = Order::query()
-            ->whereIn('status', [OrderStatus::PendingReceiptReview, OrderStatus::PendingConfirmation, OrderStatus::Confirmed, OrderStatus::Preparing])
+            ->whereIn('status', [OrderStatus::PendingReceiptReview, OrderStatus::ReceiptRejected, OrderStatus::PendingConfirmation, OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery])
             ->selectRaw('status, COUNT(*) as orders')
             ->groupBy('status')
             ->toBase()
@@ -73,6 +73,10 @@ class DashboardService
             'receipts_to_review' => $count(OrderStatus::PendingReceiptReview),
             'cod_to_confirm' => $count(OrderStatus::PendingConfirmation),
             'confirmed_not_shipped' => $count(OrderStatus::Confirmed, OrderStatus::Preparing),
+            // Waiting on the customer's new receipt, and on the delivery being marked done: neither
+            // shows anywhere else on the home page, so such orders were easy to forget.
+            'receipts_rejected' => $count(OrderStatus::ReceiptRejected),
+            'out_for_delivery' => $count(OrderStatus::OutForDelivery),
             // As the products list filter pending_pricing: an active variant without a retail price.
             'products_pending_pricing' => Product::query()->whereHas('activeVariants', fn ($variant) => $variant->whereNull('retail_price'))->count(),
             'traders_pending' => $user->can(Abilities::TRADERS_MANAGE)

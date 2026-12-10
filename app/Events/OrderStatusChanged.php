@@ -23,5 +23,7 @@ class OrderStatusChanged implements ShouldDispatchAfterCommit
         public readonly OrderStatus $to,
         public readonly ActorType $actorType,
         public readonly ?string $reason = null,
+        /** A step taken back by the owner (revert): no email, no notification. */
+        public readonly bool $reverted = false,
     ) {}
 }

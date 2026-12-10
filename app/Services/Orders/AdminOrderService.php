@@ -98,7 +98,7 @@ class AdminOrderService
     }
 
     /**
-     * @return list<string> among confirm, reject_receipt, advance, cancel, block_customer
+     * @return list<string> among confirm, reject_receipt, advance, revert, cancel, block_customer
      */
     public function availableActions(Order $order, User $viewer): array
     {
@@ -115,6 +115,10 @@ class AdminOrderService
 
         if ($this->advanceTo($order) !== []) {
             $actions[] = 'advance';
+        }
+
+        if ($viewer->can(Abilities::ORDERS_REVERT) && $this->machine->revertTarget($order) !== null) {
+            $actions[] = 'revert';
         }
 
         if (! in_array($status, [OrderStatus::Delivered, OrderStatus::Cancelled], true)) {

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Customers\CustomerEmailRequest;
 use App\Http\Requests\Admin\Customers\CustomerIndexRequest;
 use App\Http\Requests\Admin\Customers\ReasonRequest;
 use App\Http\Requests\Admin\Customers\ShopRequest;
@@ -43,6 +44,13 @@ class CustomerController extends Controller
     public function block(ReasonRequest $request, int $id): AdminCustomerResource
     {
         $this->blocks->block($this->customers->findStoreUser($id), $request->validated('reason'), $request->user());
+
+        return AdminCustomerResource::make($this->customers->findStoreUser($id));
+    }
+
+    public function changeEmail(CustomerEmailRequest $request, int $id): AdminCustomerResource
+    {
+        $this->customers->changeEmail($this->customers->findStoreUser($id), $request->validated('email'));
 
         return AdminCustomerResource::make($this->customers->findStoreUser($id));
     }

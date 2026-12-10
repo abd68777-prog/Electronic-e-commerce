@@ -42,6 +42,7 @@ Route::prefix('auth')->name('auth.')->controller(AuthController::class)->group(f
 // except auth, me and notifications.
 Route::middleware('admin.auth')->group(function () {
     Route::get('me', [AuthController::class, 'me'])->name('me');
+    Route::put('me/password', [AuthController::class, 'changePassword'])->name('me.password');
 
     Route::controller(NotificationController::class)->prefix('notifications')->name('notifications.')->group(function () {
         Route::get('/', 'index')->name('index');
@@ -140,12 +141,14 @@ Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(O
         Route::post('{order}/confirm', 'confirm')->whereNumber('order')->name('confirm');
         Route::post('{order}/reject-receipt', 'rejectReceipt')->whereNumber('order')->name('reject-receipt');
         Route::post('{order}/advance', 'advance')->whereNumber('order')->name('advance');
+        Route::post('{order}/revert', 'revert')->whereNumber('order')->middleware('can:'.Abilities::ORDERS_REVERT)->name('revert');
         Route::post('{order}/cancel', 'cancel')->whereNumber('order')->name('cancel');
         Route::post('{order}/notes', 'addNote')->whereNumber('order')->name('notes.store');
         Route::get('{order}/receipts/{receiptId}', 'receiptUrl')->whereNumber(['order', 'receiptId'])->name('receipts.show');
     });
 
-// Customers: viewing, blocking and converting to a trader. {id} is the user's id.
+// Customers: viewing, blocking (and correcting the email, the owner only) and converting to a
+// trader. {id} is the user's id.
 Route::middleware('admin.auth')->controller(CustomerController::class)->prefix('customers')->name('customers.')
     ->whereNumber('id')->group(function () {
         Route::middleware('can:'.Abilities::CUSTOMERS_VIEW)->group(function () {
@@ -155,6 +158,7 @@ Route::middleware('admin.auth')->controller(CustomerController::class)->prefix('
         Route::middleware('can:'.Abilities::CUSTOMERS_BLOCK)->group(function () {
             Route::post('{id}/block', 'block')->name('block');
             Route::post('{id}/unblock', 'unblock')->name('unblock');
+            Route::put('{id}/email', 'changeEmail')->name('email');
         });
         Route::post('{id}/convert-to-trader', 'convertToTrader')->middleware('can:'.Abilities::TRADERS_MANAGE)->name('convert-to-trader');
     });

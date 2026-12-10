@@ -84,10 +84,14 @@ it('takes a new receipt after a rejection', function () {
         ->and($order->statusHistory()->sole()->actor_type)->toBe(ActorType::Customer);
 });
 
-it('advances forward, skipping a step if needed, and never back', function () {
+it('advances forward, skipping a step only when confirmed, and never back', function () {
     $order = orderIn(OrderStatus::Confirmed);
 
-    expect($this->machine->advance($order, $this->admin, OrderStatus::OutForDelivery)->status)->toBe(OrderStatus::OutForDelivery);
+    expect(fn () => $this->machine->advance($order, $this->admin, OrderStatus::OutForDelivery))
+        ->toThrow(fn (ApiException $e) => expect([$e->errorCode, $e->httpStatus, $e->details])->toBe(['CONFIRMATION_REQUIRED', 409, ['skipped' => ['PREPARING']]]));
+    expect($order->fresh()->status)->toBe(OrderStatus::Confirmed);
+
+    expect($this->machine->advance($order, $this->admin, OrderStatus::OutForDelivery, confirmed: true)->status)->toBe(OrderStatus::OutForDelivery);
 
     expectConflict(fn () => $this->machine->advance($order, $this->admin, OrderStatus::Preparing));
     expectConflict(fn () => $this->machine->advance($order, $this->admin, OrderStatus::OutForDelivery));

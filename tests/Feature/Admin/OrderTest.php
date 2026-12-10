@@ -135,7 +135,7 @@ describe('actions', function () {
         PaymentReceipt::factory()->for($shamcash)->create();
 
         $this->postJson(route('admin.orders.confirm', $cod))->assertOk()->assertJsonPath('data.status', 'CONFIRMED');
-        $this->postJson(route('admin.orders.advance', $cod), ['to' => 'OUT_FOR_DELIVERY'])->assertOk()->assertJsonPath('data.status', 'OUT_FOR_DELIVERY');
+        $this->postJson(route('admin.orders.advance', $cod), ['to' => 'OUT_FOR_DELIVERY', 'confirm' => true])->assertOk()->assertJsonPath('data.status', 'OUT_FOR_DELIVERY');
         $this->postJson(route('admin.orders.reject-receipt', $shamcash), ['reason' => 'غير واضح'])
             ->assertOk()
             ->assertJsonPath('data.status', 'RECEIPT_REJECTED')

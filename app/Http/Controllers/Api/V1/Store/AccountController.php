@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Store;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Store\Account\ChangeEmailRequest;
 use App\Http\Requests\Store\Account\ChangePasswordRequest;
 use App\Http\Requests\Store\Account\TraderApplicationRequest;
 use App\Http\Requests\Store\Account\UpdateMeRequest;
@@ -39,6 +40,17 @@ class AccountController extends Controller
         );
 
         return response()->noContent();
+    }
+
+    public function changeEmail(ChangeEmailRequest $request): StoreUserResource
+    {
+        $user = $this->account->changeEmail(
+            $request->user(),
+            $request->string('current_password')->toString(),
+            $request->string('email')->toString(),
+        );
+
+        return StoreUserResource::make($user->load('traderProfile'));
     }
 
     public function trader(Request $request): JsonResponse

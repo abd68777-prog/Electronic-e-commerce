@@ -16,6 +16,7 @@ class AdvanceOrderRequest extends FormRequest
     {
         return [
             'to' => ['required', Rule::in([OrderStatus::Preparing->value, OrderStatus::OutForDelivery->value, OrderStatus::Delivered->value])],
+            'confirm' => ['sometimes', 'boolean'],
         ];
     }
 }

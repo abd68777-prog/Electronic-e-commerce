@@ -3,11 +3,13 @@
 namespace App\Services;
 
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The store user's own profile and password ("My account").
+ * The store user's own profile, email and password ("My account"), and the email change the
+ * panel makes for a store account.
  */
 class AccountService
 {
@@ -29,14 +31,45 @@ class AccountService
      */
     public function changePassword(User $user, string $currentPassword, string $newPassword): void
     {
-        if ($user->password === null || ! Hash::check($currentPassword, $user->password)) {
-            throw ValidationException::withMessages(['current_password' => __('validation.current_password')]);
-        }
+        $this->checkPassword($user, $currentPassword);
 
         $user->forceFill(['password' => $newPassword])->save();
 
         $currentTokenId = $user->currentAccessToken()?->getKey();
 
         $user->tokens()->when($currentTokenId, fn ($query) => $query->whereKeyNot($currentTokenId))->delete();
+    }
+
+    /**
+     * The user's own email change: the current password is asked, as for the password.
+     */
+    public function changeEmail(User $user, string $currentPassword, string $email): User
+    {
+        $this->checkPassword($user, $currentPassword);
+
+        return $this->replaceEmail($user, $email);
+    }
+
+    /**
+     * Sets the email (unique, checked by the request) and drops any reset link sent to the old
+     * one, so a link in the old mailbox cannot take the account over.
+     */
+    public function replaceEmail(User $user, string $email): User
+    {
+        $old = $user->email;
+
+        if ($old !== $email) {
+            $user->forceFill(['email' => $email])->save();
+            DB::table(config('auth.passwords.users.table'))->where('email', $old)->delete();
+        }
+
+        return $user;
+    }
+
+    private function checkPassword(User $user, string $currentPassword): void
+    {
+        if ($user->password === null || ! Hash::check($currentPassword, $user->password)) {
+            throw ValidationException::withMessages(['current_password' => __('validation.current_password')]);
+        }
     }
 }

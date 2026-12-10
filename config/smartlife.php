@@ -78,6 +78,9 @@ return [
         'timeout' => (int) env('MAIL_RENDER_TIMEOUT', 10),
     ],
 
+    // Panel tokens (owner and staff) expire after this many days; store tokens use SANCTUM_EXPIRATION.
+    'admin_token_days' => (int) env('ADMIN_TOKEN_DAYS', 7),
+
     'owner' => [
         'name' => env('OWNER_NAME'),
         'email' => env('OWNER_EMAIL'),

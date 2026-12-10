@@ -17,7 +17,7 @@ use Illuminate\Support\Facades\DB;
  */
 class NotificationService
 {
-    public const TYPES = ['order.created', 'order.receipt_uploaded', 'order.cancelled_by_customer', 'trader.applied', 'trader.reapplied', 'exchange_rate.stale', 'exchange_rate.rejected'];
+    public const TYPES = ['order.created', 'order.receipt_uploaded', 'order.cancelled_by_customer', 'trader.applied', 'trader.reapplied', 'exchange_rate.stale', 'exchange_rate.rejected', 'email.failed'];
 
     /**
      * @param  array<string, mixed>  $data
@@ -103,7 +103,7 @@ class NotificationService
     }
 
     /**
-     * trader.* only for traders.manage, exchange_rate.* only for settings.manage.
+     * trader.* only for traders.manage; exchange_rate.* and email.* only for settings.manage.
      *
      * @param  Builder<AdminNotification>  $query
      */
@@ -111,6 +111,8 @@ class NotificationService
     {
         $query
             ->when(! $user->can(Abilities::TRADERS_MANAGE), fn (Builder $query) => $query->where('admin_notifications.type', 'not like', 'trader.%'))
-            ->when(! $user->can(Abilities::SETTINGS_MANAGE), fn (Builder $query) => $query->where('admin_notifications.type', 'not like', 'exchange\\_rate.%'));
+            ->when(! $user->can(Abilities::SETTINGS_MANAGE), fn (Builder $query) => $query
+                ->where('admin_notifications.type', 'not like', 'exchange\\_rate.%')
+                ->where('admin_notifications.type', 'not like', 'email.%'));
     }
 }

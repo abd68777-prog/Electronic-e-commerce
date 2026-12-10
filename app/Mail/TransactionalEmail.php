@@ -3,9 +3,9 @@
 namespace App\Mail;
 
 use App\Enums\EmailEvent;
-use App\Enums\EmailStatus;
 use App\Models\EmailLog;
 use App\Services\Mail\EmailRenderer;
+use App\Services\Mail\MailService;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Mail\Factory;
 use Illuminate\Contracts\Mail\Mailer;
@@ -13,7 +13,6 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Mail\Mailable;
 use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -73,10 +72,7 @@ class TransactionalEmail extends Mailable implements ShouldQueue
      */
     public function failed(Throwable $exception): void
     {
-        EmailLog::query()->whereKey($this->logId)->update([
-            'status' => EmailStatus::Failed,
-            'error' => Str::limit($exception->getMessage(), 1000),
-        ]);
+        app(MailService::class)->markFailed($this->logId, $exception);
     }
 
     /**

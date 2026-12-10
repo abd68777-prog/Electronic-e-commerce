@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditType;
 use App\Enums\OrderStatus;
 use App\Enums\TraderStatus;
 use App\Enums\UserStatus;
@@ -10,6 +11,7 @@ use App\Models\TraderProfile;
 use App\Models\User;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The panel's lists and pages of store accounts (customers and traders).
@@ -18,6 +20,28 @@ class CustomerService
 {
     /** Orders that count towards confirmed_total: confirmed and every later step. */
     public const CONFIRMED_STATUSES = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
+
+    public function __construct(
+        private readonly AccountService $account,
+        private readonly AuditLogger $audit,
+    ) {}
+
+    /**
+     * The panel corrects a store account's email (a typo at sign-up, a lost mailbox), audited.
+     */
+    public function changeEmail(User $user, string $email): User
+    {
+        return DB::transaction(function () use ($user, $email): User {
+            $before = $user->email;
+            $this->account->replaceEmail($user, $email);
+
+            if ($before !== $email) {
+                $this->audit->log(AuditType::Customer, 'customer.email_changed', 'user', ['email' => $before], ['email' => $email], $user->id);
+            }
+
+            return $user;
+        });
+    }
 
     /**
      * Store accounts, newest first, with orders_count and confirmed_total.

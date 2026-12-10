@@ -251,7 +251,7 @@ it('5: blocking a customer revokes their tokens and keeps their open order, whic
     $id = orderId($number);
     $this->getJson("/api/v1/admin/orders/{$id}")->assertOk()->assertJsonPath('data.status', 'PENDING_CONFIRMATION');
     $this->postJson("/api/v1/admin/orders/{$id}/confirm")->assertOk();
-    $this->postJson("/api/v1/admin/orders/{$id}/advance", ['to' => 'DELIVERED'])->assertOk()->assertJsonPath('data.status', 'DELIVERED');
+    $this->postJson("/api/v1/admin/orders/{$id}/advance", ['to' => 'DELIVERED', 'confirm' => true])->assertOk()->assertJsonPath('data.status', 'DELIVERED');
 
     expect(Order::query()->sole()->status)->toBe(OrderStatus::Delivered);
 });

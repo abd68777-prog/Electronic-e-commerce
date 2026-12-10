@@ -58,7 +58,8 @@ php artisan schedule:work
 
 - `ProductionSeeder` (كل البيئات، يُعاد تشغيله بأمان): سوريا ومحافظاتها وأحياء دمشق، وحساب المالك من `OWNER_*`، والإعدادات الافتراضية، والصفحات الأربع.
   **لا توجد كلمة مرور افتراضية للمالك:** يُنشأ الحساب من `OWNER_NAME` و`OWNER_EMAIL` و`OWNER_PASSWORD` مرة واحدة (إن كانت فارغة يُتخطى مع تحذير).
-  اختر كلمة مرور قوية، وبعد أول دخول غيّرها من «نسيت كلمة المرور» في اللوحة، ثم امسح `OWNER_PASSWORD` من `.env` على الخادم.
+  اختر كلمة مرور قوية، وبعد أول دخول غيّرها من «تغيير كلمة المرور» في اللوحة، ثم امسح `OWNER_PASSWORD` من `.env` على الخادم.
+  إن ضاع الدخول: `php artisan owner:reset-password` (انظر «استعادة حساب المالك»).
 - `DemoSeeder` (في `local` و`staging` فقط): تصنيفات وماركات ونحو 10 منتجات، وكوبون `WELCOME10`، ومستخدمون بكلمة المرور `password`:
   `customer@smartlife.test`، `trader@smartlife.test`، `pending-trader@smartlife.test`، `staff@smartlife.test`.
   هذه حسابات تجريبية بكلمة مرور معروفة: لا تشغّل `DemoSeeder` على خادم عام.
@@ -126,6 +127,37 @@ docker compose -f compose.prod.yaml exec app php artisan db:seed --force   # أ�
 - `DemoSeeder` لا يعمل في production.
 - الحاويات `queue` و`scheduler` تقوم مقام supervisor وcron، وتعيد Docker تشغيلها تلقائياً (`restart: unless-stopped`).
 
+### النسخ الاحتياطي والاسترجاع
+
+كل يوم 03:00 بتوقيت دمشق: dump القاعدة و`storage/app` في zip على `BACKUP_DISK` (يُحفظ 14 يوماً). يدوياً:
+
+```bash
+docker compose -f compose.prod.yaml exec app php artisan backup:run
+docker compose -f compose.prod.yaml exec app php artisan backup:list
+```
+
+**النسخة على نفس الخادم لا تحمي من ضياع الخادم.** انسخ مجلد `storage/app/private/smartlife-backups` (volume `storage-app`) دورياً لمكان آخر،
+أو أضف قرصاً خارجياً: `BACKUP_DISK=local,s3` (يحتاج الحزمة `league/flysystem-aws-s3-v3` ومتغيرات `AWS_*`).
+
+الاسترجاع (يمسح القاعدة الحالية؛ جرّبه أولاً على قاعدة أخرى):
+
+```bash
+# داخل حاوية app، من zip منسوخ إلى /tmp/backup.zip
+cd /tmp && unzip -o backup.zip
+mariadb --skip-ssl-verify-server-cert -h mysql -u"$DB_USERNAME" -p"$DB_PASSWORD" "$DB_DATABASE" < db-dumps/mysql-*.sql
+# ملفات storage/app في المسار var/www/html/storage/app داخل الـ zip: انسخها إلى /var/www/html/storage/app
+```
+
+### استعادة حساب المالك
+
+إن نسي المالك كلمة المرور ولا يصله البريد:
+
+```bash
+docker compose -f compose.prod.yaml exec app php artisan owner:reset-password
+```
+
+يطبع كلمة مرور عشوائية مرة واحدة، ويغلق كل الجلسات، ويُسجَّل في التدقيق. غيّرها بعد الدخول من «تغيير كلمة المرور» في اللوحة.
+
 ### الإنتاج بلا Docker
 
 على خادم PHP عادي (PHP-FPM وNginx إلى `public/`)، النشر هو الخطوات نفسها بأوامر مباشرة:
@@ -178,7 +210,8 @@ stdout_logfile=/var/www/smartlife/storage/logs/worker.log
 | `STORE_URL`, `ADMIN_URL` | رابطا واجهتي المتجر واللوحة: روابط البريد، وCORS |
 | `CORS_ALLOWED_ORIGINS` | أصول إضافية لـ CORS، مفصولة بفواصل |
 | `TRUSTED_PROXIES` | البروكسيات الموثوقة لـ `X-Forwarded-For` (عناوين أو `*`)، فارغ في التطوير |
-| `SANCTUM_EXPIRATION` | عمر رمز الدخول بالدقائق (43200 = 30 يوماً) |
+| `SANCTUM_EXPIRATION` | عمر رمز دخول المتجر بالدقائق (43200 = 30 يوماً) |
+| `ADMIN_TOKEN_DAYS` | عمر رمز دخول اللوحة بالأيام (7) |
 | `STORE_REVALIDATE_URL`, `REVALIDATE_SECRET` | إبلاغ المتجر بإبطال صفحاته (`x-revalidate` في العقد). فارغ: لا يُرسل شيء |
 | `MAIL_MAILER`, `MAIL_SCHEME`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | البريد عبر Brevo: `smtp` على `smtp-relay.brevo.com:587` (STARTTLS). `log` في التطوير |
 | `MAIL_RENDER_URL`, `MAIL_RENDER_SECRET` | الواجهة التي تبني HTML الرسائل (`x-email-render` في العقد) والسر المشترك |
@@ -186,7 +219,8 @@ stdout_logfile=/var/www/smartlife/storage/logs/worker.log
 | `CLOUDINARY_URL`, `CLOUDINARY_FOLDER` | حساب Cloudinary (`cloudinary://KEY:SECRET@CLOUD`، سرّي) ومجلد الصور |
 | `SPTODAY_API_KEY` | مفتاح SP Today لسعر الدولار (سرّي). فارغ: لا يُجلب السعر |
 | `OWNER_NAME`, `OWNER_EMAIL`, `OWNER_PASSWORD` | حساب المالك الذي ينشئه `ProductionSeeder` مرة واحدة |
-| `BACKUP_DISK`, `BACKUP_NAME`, `BACKUP_ARCHIVE_PASSWORD` | النسخ الاحتياطي اليومي (القاعدة و`storage/app`، 14 يوماً): القرص، والاسم، وكلمة مرور الأرشيف |
+| `BACKUP_DISK`, `BACKUP_NAME`, `BACKUP_ARCHIVE_PASSWORD` | النسخ الاحتياطي اليومي (القاعدة و`storage/app`، 14 يوماً): القرص أو عدة أقراص بفواصل، والاسم، وكلمة مرور الأرشيف |
+| `DB_DUMP_OPTIONS` | خيار إضافي لـ mysqldump في النسخ. يضبطه compose على `--skip-ssl-verify-server-cert`؛ فارغ مع Laragon |
 | `APP_PORT`, `FORWARD_DB_PORT` | منفذا Docker (8010 و3310 في التطوير، 80 في الإنتاج) |
 | `APP_ENV_FILE` | ملف البيئة لـ `compose.prod.yaml` (`.env` افتراضياً) |
 | `RUN_MIGRATIONS` | ترحيل تلقائي عند تشغيل حاوية الإنتاج (`true` افتراضياً، و`deploy.sh` يجعله `false` ويرحّل بنفسه) |

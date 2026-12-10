@@ -4,12 +4,12 @@ use App\Auth\Abilities;
 use App\Enums\UserType;
 use App\Models\User;
 
-it('gives the owner all fifteen abilities and staff the six of the matrix', function () {
+it('gives the owner all sixteen abilities and staff the six of the matrix', function () {
     $owner = new User(['type' => UserType::Owner]);
     $staff = new User(['type' => UserType::Staff]);
 
     expect(Abilities::for($owner))->toBe([
-        'orders.manage', 'dashboard.sales', 'products.manage', 'prices.manage', 'catalog.manage',
+        'orders.manage', 'orders.revert', 'dashboard.sales', 'products.manage', 'prices.manage', 'catalog.manage',
         'catalog.delete', 'customers.view', 'customers.block', 'traders.manage', 'coupons.manage', 'locations.manage',
         'content.manage', 'settings.manage', 'staff.manage', 'audit.view',
     ])->and(Abilities::for($staff))->toBe([

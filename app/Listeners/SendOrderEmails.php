@@ -32,6 +32,11 @@ class SendOrderEmails
 
     public function handleOrderStatusChanged(OrderStatusChanged $event): void
     {
+        // Taking a step back corrects the panel; the customer is not emailed about it.
+        if ($event->reverted) {
+            return;
+        }
+
         $mail = match ($event->to) {
             OrderStatus::ReceiptRejected => EmailEvent::OrderReceiptRejected,
             OrderStatus::Confirmed => EmailEvent::OrderConfirmed,

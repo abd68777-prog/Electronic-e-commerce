@@ -164,9 +164,7 @@ return [
             /*
              * The disk names on which the backups will be stored.
              */
-            'disks' => [
-                env('BACKUP_DISK', 'local'),
-            ],
+            'disks' => array_values(array_filter(array_map('trim', explode(',', (string) env('BACKUP_DISK', 'local'))))),
 
             /*
              * Determines whether to allow backups to continue when some targets fail instead of failing completely.
@@ -296,7 +294,7 @@ return [
     'monitor_backups' => [
         [
             'name' => env('BACKUP_NAME', 'smartlife-backups'),
-            'disks' => [env('BACKUP_DISK', 'local')],
+            'disks' => array_values(array_filter(array_map('trim', explode(',', (string) env('BACKUP_DISK', 'local'))))),
             'health_checks' => [
                 MaximumAgeInDays::class => 1,
                 MaximumStorageInMegabytes::class => 5000,

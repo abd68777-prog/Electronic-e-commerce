@@ -277,6 +277,7 @@ x-implementation-notes:
       - (قرار المالك) deploy.sh مبني على Docker (compose.prod.yaml) بالترتيب نفسه - git pull، بناء الصورة (composer install --no-dev --optimize-autoloader داخلها)، artisan down --retry=15، migrate --force في حاوية مؤقتة، up -d (نقطة الدخول تعمل config:cache وroute:cache وevent:cache)، queue:restart، artisan up. storage:link غير لازم - الصور العامة على Cloudinary. RUN_MIGRATIONS=false داخل السكربت حتى يتم الترحيل مرة واحدة والموقع متوقف. جُرّب على مشروع Docker نظيف (نشر أول بلا حاويات، ثم نشر ثانٍ مع وضع الصيانة).
       - README في الجذر لا في api/ (التطبيق في الجذر منذ T01). المتطلبات PHP 8.3 لا 8.4 (المشروع والصورة على 8.3). أسماء المتغيرات الفعلية STORE_URL وADMIN_URL وSTORE_REVALIDATE_URL بدل STOREFRONT_*. لا بيانات دخول افتراضية للمالك - ProductionSeeder ينشئه من OWNER_* (الشرح والتنبيه في README). supervisor وcron موثّقان للخادم بلا Docker، وفي Docker تقوم مقامهما حاويتا queue وscheduler.
       - route:cache وconfig:cache وevent:cache بلا أخطاء (ثم optimize:clear محلياً).
+      - (بعد التسليم) Nginx كان يحل عنوان app مرة عند تشغيله، فإعادة إنشاء حاوية app بصورة جديدة (نشر فيه تغيير بالكود) تعطي 502 حتى يُعاد تشغيل web. صار يحله عبر DNS الخاص بـ Docker (resolver 127.0.0.11، كل 10 ثوانٍ). تجربة النشر الثانية لم تكشفه لأن الصورة لم تتغير.
 
   REQ6:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 6)'

@@ -134,6 +134,15 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  T30:
+    title: 'حزمة اختبارات القبول وجاهزية النشر'
+    date: '2026-12-10'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'لا عمل مطلوب - لم يتغيّر أي مسار أو حقل أو رمز خطأ.'
+      - 'اختياري - أثناء النشر (deploy.sh) ترد كل المسارات 503 بالشكل الموحد code=SERVER_ERROR مع ترويسة Retry-After - 15. يكفي عرض "الموقع قيد التحديث، أعد المحاولة بعد لحظات" وإعادة المحاولة بعد Retry-After ثانية، وعادة تستغرق أقل من دقيقة.'
+    behavior:
+      - 'لا تغيير في السلوك. صار مضموناً باختبار أن قائمة المسارات تطابق العقد (150 مساراً)، وأن صلاحيات كل مسار في اللوحة كما في العقد، وأن سعر الجملة وما يقابله بالليرة لا يصل إلا للتاجر المقبول.'
   REQ6:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 6)'
     date: '2026-12-10'
@@ -257,6 +266,18 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  T30:
+    title: 'حزمة اختبارات القبول الشاملة وجاهزية النشر'
+    date: '2026-12-10'
+    notes:
+      - RouteListTest يقارن 150 مساراً، لا 145. الخمسة الزائدة أُضيفت بعد كتابة الوصف - GET /__ping (فحص T01، اختبار ApiConventionsTest يعتمد عليه، وأضيف للعقد الآن فصار العقد يطابق المسارات تماماً)، وGET /barcode/{code} (مسح الباركود)، وGET وPUT /admin/settings/exchange-rate وPOST /admin/settings/exchange-rate/refresh (FX1). مسار الملفات الموقّعة files/{type}/{id} مستثنى كما في الوصف. القائمة في الاختبار بأسماء المعاملات الفعلية ({address}، {governorate}، {optionType}…) بدل {id}.
+      - PermissionMatrixTest يولّد حالة لكل مسار خلف admin.auth (98 مساراً، منها ستة بلا قدرة - me وlogout والتنبيهات الثلاثة وuploads - تُختبر بلا رمز ورمز متجر فقط مع قبول الموظف والمالك)، ومعها 25 مسار متجر محمياً برمز لوحة → 403. اختبار إضافي يقارن القدرات في الـ dataset مع can: الفعلية على المسارات، فأي مسار جديد بلا مدخل يُفشله. حذف التصنيفات والماركات والخيارات وقيمها والمنتجات يتطلب catalog.delete فوق القدرة المذكورة في الوصف (T18R)، فالموظف يأخذ 403 عليها. المعاملات تُملأ بصفوف حقيقية حتى لا يحجب ربط النموذج (404) فحص الصلاحية.
+      - WholesaleLeakTest في tests/FullText لا Feature، لأن البحث FULLTEXT لا يرى إلا صفوفاً مثبّتة. يفحص فوق الوصف ما يقابل السعرين بالليرة (*_syp)، وbarcode، وتفاصيل الطلب بعد إرساله. وفحص "wholesale يكون بالنص "wholesale (بلا علامة الإغلاق) فيمسك القيمة وأي مفتاح يبدأ بها.
+      - (قرار المالك) التغطية تُقاس في Docker - pcov أُضيف لمرحلة dev في Dockerfile فقط (Laragon بلا pcov أو xdebug، والإنتاج لا يحمّله). النتيجة 97.4% لـ app/Services و97.3% للكل، و892 اختباراً تمر بـ --parallel.
+      - (قرار المالك) deploy.sh مبني على Docker (compose.prod.yaml) بالترتيب نفسه - git pull، بناء الصورة (composer install --no-dev --optimize-autoloader داخلها)، artisan down --retry=15، migrate --force في حاوية مؤقتة، up -d (نقطة الدخول تعمل config:cache وroute:cache وevent:cache)، queue:restart، artisan up. storage:link غير لازم - الصور العامة على Cloudinary. RUN_MIGRATIONS=false داخل السكربت حتى يتم الترحيل مرة واحدة والموقع متوقف. جُرّب على مشروع Docker نظيف (نشر أول بلا حاويات، ثم نشر ثانٍ مع وضع الصيانة).
+      - README في الجذر لا في api/ (التطبيق في الجذر منذ T01). المتطلبات PHP 8.3 لا 8.4 (المشروع والصورة على 8.3). أسماء المتغيرات الفعلية STORE_URL وADMIN_URL وSTORE_REVALIDATE_URL بدل STOREFRONT_*. لا بيانات دخول افتراضية للمالك - ProductionSeeder ينشئه من OWNER_* (الشرح والتنبيه في README). supervisor وcron موثّقان للخادم بلا Docker، وفي Docker تقوم مقامهما حاويتا queue وscheduler.
+      - route:cache وconfig:cache وevent:cache بلا أخطاء (ثم optimize:clear محلياً).
+
   REQ6:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 6)'
     date: '2026-12-10'
@@ -1102,6 +1123,27 @@ paths:
                 required: [data]
                 properties:
                   data: {$ref: '#/components/schemas/PublicSettings'}
+
+  /__ping:
+    get:
+      tags: [Content]
+      summary: فحص أن الـ API يعمل
+      description: فحص بسيط من T01 تحت /api/v1 (يعتمد عليه ApiConventionsTest). فحص الصحة للخوادم وموازنات الحمل هو /up خارج /api/v1 (Laravel). (أضيف للعقد في T30 حتى تطابق قائمة المسارات العقد.)
+      operationId: ping
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [pong]
+                    properties:
+                      pong: {type: boolean, enum: [true]}
 
   /sitemap:
     get:

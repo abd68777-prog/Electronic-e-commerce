@@ -36,6 +36,12 @@ RUN apk add --no-cache shadow \
     && mkdir -p /var/www/html/vendor /tmp/composer \
     && chown www-data:www-data /var/www/html/vendor /tmp/composer
 
+# pcov: code coverage for `php artisan test --coverage` (dev only; prod never loads it).
+RUN apk add --no-cache --virtual .pcov-deps $PHPIZE_DEPS \
+    && pecl install pcov \
+    && docker-php-ext-enable pcov \
+    && apk del .pcov-deps
+
 RUN cp "$PHP_INI_DIR/php.ini-development" "$PHP_INI_DIR/php.ini"
 COPY docker/php/dev.ini "$PHP_INI_DIR/conf.d/zz-app.ini"
 

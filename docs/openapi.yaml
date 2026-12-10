@@ -295,7 +295,7 @@ x-implementation-notes:
       - البريد الفاشل بعد كل المحاولات كان يُكتب في email_logs فقط. صار ينشئ تنبيه email.failed للمالك (settings.manage) مرة كل ساعة على الأكثر (MailService::markFailed).
       - (توصية قبلها المالك) refund_due في تفاصيل طلب اللوحة وفي تنبيه order.cancelled_by_customer - شام كاش ملغى ووصله مقبول أو قيد المراجعة. refund_notice للزبون بقي كما هو (بعد قبول الوصل فقط)، حتى لا يَعِد وصلٌ لم يُراجع بإرجاع مال (باب لوصل مزوّر).
       - (توصية قبلها المالك) advance يتخطّى خطوة فقط مع confirm=true (وإلا 409 CONFIRMATION_REQUIRED وdetails.skipped). والقدرة الجديدة orders.revert (للمالك فقط) مع POST /admin/orders/{id}/revert - خطوة واحدة للخلف ضمن خطوات التوصيل حسب السجل، بسبب إلزامي، بلا بريد للزبون (OrderStatusChanged.reverted)، وتدقيق order.revert. لا إرجاع للإلغاء (الكوبون أُعيد والزبون أُبلغ).
-      - لوحة الرئيسية - pending.receipts_rejected وpending.out_for_delivery، لأن هذه الطلبات لم تكن تظهر في أي بطاقة. الإلغاء التلقائي للطلبات المعلّقة طويلاً لم يُنفّذ - يحتاج عدد أيام يحدده المالك.
+      - لوحة الرئيسية - pending.receipts_rejected وpending.out_for_delivery، لأن هذه الطلبات لم تكن تظهر في أي بطاقة. (قرار المالك 2026-12-10) لا إلغاء تلقائي للطلبات المعلّقة - تبقى حتى تُكملها الإدارة أو تلغيها، والعدّادات تُظهرها.
       - compose.yaml (تطوير) - restart unless-stopped لـ queue وscheduler، بعد أن توقف العامل حين أُعيد تشغيل MySQL.
       - المسارات صارت 154 (RouteListTest وPermissionMatrixTest محدّثان).
       - laravel/mcp (أداة تطوير مع Boost) عليها تحذير أمني بلا نسخة مصحّحة بعد.

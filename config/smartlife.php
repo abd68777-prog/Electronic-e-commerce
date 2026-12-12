@@ -23,7 +23,8 @@ return [
 
     'store_url' => rtrim((string) env('STORE_URL', 'http://localhost:3000'), '/'),
 
-    'admin_url' => rtrim((string) env('ADMIN_URL', 'http://localhost:3001'), '/'),
+    // The panel is part of the store's Next.js app, under /admin: https://{site}/admin in production.
+    'admin_url' => rtrim((string) env('ADMIN_URL', 'http://localhost:3000/admin'), '/'),
 
     /*
     | Proxies in front of the app (load balancer, CDN) whose X-Forwarded-* headers are trusted, so

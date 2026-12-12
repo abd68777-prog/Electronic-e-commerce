@@ -8,6 +8,7 @@ use App\Http\Middleware\EnsureStoreUser;
 use App\Http\Middleware\OptionalStoreAuth;
 use App\Http\Middleware\SetLocale;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -78,6 +79,15 @@ return Application::configure(basePath: dirname(__DIR__))
         $exceptions->render(function (AuthenticationException $e, Request $request) use ($isApi) {
             if ($isApi($request)) {
                 return ApiException::respond('UNAUTHENTICATED', 401);
+            }
+        });
+
+        // Safety net: a delete that MySQL refuses because another row still points to it (1451,
+        // ON DELETE RESTRICT) is 409 IN_USE, not 500. Each Service checks its own references first;
+        // reaching this means one was missed, so it is still logged.
+        $exceptions->render(function (QueryException $e, Request $request) use ($isApi) {
+            if ($isApi($request) && ($e->errorInfo[1] ?? null) === 1451) {
+                return ApiException::respond('IN_USE', 409);
             }
         });
 

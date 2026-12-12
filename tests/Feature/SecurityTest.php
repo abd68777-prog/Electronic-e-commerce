@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Support\Origin;
 use Illuminate\Support\Facades\Hash;
 
 beforeEach(function () {
@@ -50,12 +51,14 @@ describe('cors', function () {
         $this->withHeaders(['Origin' => $origin, 'Access-Control-Request-Method' => 'POST'])
             ->options('/api/v1/auth/login')
             ->assertHeader('Access-Control-Allow-Origin', $origin);
-    })->with([fn () => config('smartlife.store_url'), fn () => config('smartlife.admin_url')]);
+    })->with([fn () => Origin::fromUrl(config('smartlife.store_url')), fn () => Origin::fromUrl(config('smartlife.admin_url'))]);
 
     it('gives another site no CORS permission', function () {
         $response = $this->withHeaders(['Origin' => 'https://evil.example', 'Access-Control-Request-Method' => 'POST'])
             ->options('/api/v1/auth/login');
 
-        expect($response->headers->get('Access-Control-Allow-Origin'))->toBeNull();
+        // With one allowed origin (the store and the panel share a site) the header always names it,
+        // and the browser refuses the mismatch; what matters is that it never names this site.
+        expect($response->headers->get('Access-Control-Allow-Origin'))->not->toBe('https://evil.example');
     });
 });

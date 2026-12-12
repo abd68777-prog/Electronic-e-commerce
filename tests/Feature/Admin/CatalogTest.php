@@ -1,9 +1,11 @@
 <?php
 
+use App\Enums\CouponScope;
 use App\Enums\OptionDisplay;
 use App\Jobs\RecomputeCategoryProducts;
 use App\Models\Brand;
 use App\Models\Category;
+use App\Models\Coupon;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -82,7 +84,7 @@ describe('categories', function () {
             ->assertJsonPath('data.slug', 'phones-2');
     });
 
-    it('deletes an empty category and refuses one in use', function (Closure $setup, int $status) {
+    it('deletes an empty category and refuses one in use', function (Closure $setup, int $status, ?string $usedBy) {
         actingAsOwner();
         $category = Category::factory()->create();
         $setup($category);
@@ -90,15 +92,17 @@ describe('categories', function () {
         $response = $this->deleteJson(route('admin.categories.destroy', $category))->assertStatus($status);
 
         if ($status === 409) {
-            $response->assertJsonPath('code', 'IN_USE');
+            $response->assertJsonPath('code', 'IN_USE')
+                ->assertJsonPath('details', array_merge(['products_count' => 0, 'children_count' => 0, 'coupons_count' => 0], [$usedBy => 1]));
             expect($category->fresh())->not->toBeNull();
         } else {
             expect($category->fresh())->toBeNull();
         }
     })->with([
-        'empty' => [fn (Category $category) => null, 204],
-        'with products' => [fn (Category $category) => Product::factory()->create(['category_id' => $category->id]), 409],
-        'with subcategories' => [fn (Category $category) => Category::factory()->create(['parent_id' => $category->id]), 409],
+        'empty' => [fn (Category $category) => null, 204, null],
+        'with products' => [fn (Category $category) => Product::factory()->create(['category_id' => $category->id]), 409, 'products_count'],
+        'with subcategories' => [fn (Category $category) => Category::factory()->create(['parent_id' => $category->id]), 409, 'children_count'],
+        'scope of a coupon' => [fn (Category $category) => Coupon::factory()->create(['scope' => CouponScope::Category, 'category_id' => $category->id]), 409, 'coupons_count'],
     ]);
 
     it('lets staff create a category without the wholesale fields, which they never see', function () {

@@ -10,17 +10,26 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * GET /admin/orders filters. from/to are Damascus dates.
+ * GET /admin/orders filters. from/to are Damascus dates. status is one status or several
+ * (status[]=CONFIRMED&status[]=PREPARING), matched with OR.
  */
 class AdminOrderIndexRequest extends FormRequest
 {
+    protected function prepareForValidation(): void
+    {
+        if (is_string($this->query('status'))) {
+            $this->merge(['status' => [$this->query('status')]]);
+        }
+    }
+
     /**
      * @return array<string, ValidationRule|array<mixed>|string>
      */
     public function rules(): array
     {
         return [
-            'status' => ['sometimes', Rule::enum(OrderStatus::class)],
+            'status' => ['sometimes', 'array', 'min:1'],
+            'status.*' => [Rule::enum(OrderStatus::class)],
             'type' => ['sometimes', Rule::enum(PriceType::class)],
             'payment_method' => ['sometimes', Rule::enum(PaymentMethod::class)],
             'governorate_id' => ['sometimes', 'integer'],

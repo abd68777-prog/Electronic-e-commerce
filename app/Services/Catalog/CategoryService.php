@@ -111,12 +111,19 @@ class CategoryService
     }
 
     /**
-     * Only an empty category (no products, no subcategories) can be deleted; hide it instead.
+     * Only an empty category (no products, no subcategories, no coupon scoped to it) can be deleted;
+     * hide it instead. 409 IN_USE says what still uses it in details.
      */
     public function delete(Category $category): void
     {
-        if ($category->products()->exists() || $category->children()->exists()) {
-            throw ApiException::make('IN_USE', 409);
+        $counts = [
+            'products_count' => $category->products()->count(),
+            'children_count' => $category->children()->count(),
+            'coupons_count' => $category->coupons()->count(),
+        ];
+
+        if (array_sum($counts) > 0) {
+            throw ApiException::make('IN_USE', 409, $counts);
         }
 
         DB::transaction(function () use ($category): void {

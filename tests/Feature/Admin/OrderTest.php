@@ -58,6 +58,27 @@ describe('list', function () {
         $this->getJson(route('admin.orders.index', ['to' => '2026-12-08']))->assertJsonPath('meta.total', 1);
     });
 
+    it('filters by several statuses at once', function () {
+        panelAs('staff');
+        $confirmed = panelOrder(OrderStatus::Confirmed);
+        $preparing = panelOrder(OrderStatus::Preparing);
+        panelOrder(OrderStatus::OutForDelivery);
+
+        $response = $this->getJson('/api/v1/admin/orders?status[]=CONFIRMED&status[]=PREPARING')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        expect(collect($response->json('data'))->pluck('id')->sort()->values()->all())->toBe([$confirmed->id, $preparing->id]);
+    });
+
+    it('refuses an unknown status in the list', function () {
+        panelAs('staff');
+
+        $this->getJson('/api/v1/admin/orders?status[]=CONFIRMED&status[]=SHIPPED')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status.1'], 'details');
+    });
+
     it('lists the newest first', function () {
         panelAs('staff');
         $old = panelOrder(attributes: ['submitted_at' => now()->subDay()]);

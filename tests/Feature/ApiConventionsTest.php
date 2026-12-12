@@ -1,8 +1,11 @@
 <?php
 
 use App\Exceptions\ApiException;
+use App\Models\Category;
+use App\Models\Product;
 use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 
 class ConventionsProbeRequest extends FormRequest
@@ -26,6 +29,7 @@ beforeEach(function () {
         Route::get('__probe/business', fn () => throw ApiException::make('COUPON_INVALID', 422, ['code' => 'X1']));
         Route::get('__probe/auth', fn () => ['data' => []])->middleware('auth:sanctum');
         Route::get('__probe/throttle', fn () => ['data' => []])->middleware('throttle:1,1');
+        Route::delete('__probe/category/{id}', fn (int $id) => DB::table('categories')->where('id', $id)->delete());
     });
 });
 
@@ -114,4 +118,19 @@ it('mounts admin routes under /api/v1/admin', function () {
     $this->getJson('/api/v1/admin/does-not-exist')
         ->assertNotFound()
         ->assertJsonPath('code', 'NOT_FOUND');
+});
+
+it('answers IN_USE, not 500, when the database refuses a delete because a row still points to it', function () {
+    $category = Category::factory()->create();
+    Product::factory()->create(['category_id' => $category->id]);
+
+    $this->deleteJson("/api/v1/__probe/category/{$category->id}", [], ['Accept-Language' => 'en'])
+        ->assertConflict()
+        ->assertExactJson([
+            'code' => 'IN_USE',
+            'message' => 'This item cannot be deleted because it is in use.',
+            'details' => [],
+        ]);
+
+    expect($category->fresh())->not->toBeNull();
 });

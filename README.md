@@ -207,7 +207,7 @@ stdout_logfile=/var/www/smartlife/storage/logs/worker.log
 | `DB_CONNECTION`, `DB_HOST`, `DB_PORT`, `DB_DATABASE`, `DB_USERNAME`, `DB_PASSWORD` | MySQL 8. في Docker الإنتاج `DB_USERNAME` غير root (ينشئه MySQL أول تشغيل) |
 | `DB_ROOT_PASSWORD` | كلمة مرور root لحاوية MySQL في `compose.prod.yaml` |
 | `SESSION_DRIVER`, `CACHE_STORE=database`, `QUEUE_CONNECTION=database` | الجلسات والتخزين المؤقت والطابور في القاعدة (لا حاجة لـ Redis) |
-| `STORE_URL`, `ADMIN_URL` | رابطا واجهتي المتجر واللوحة: روابط البريد، وCORS |
+| `STORE_URL`, `ADMIN_URL` | رابطا المتجر واللوحة: روابط البريد، وCORS (يُؤخذ منهما الأصل فقط). اللوحة جزء من تطبيق المتجر تحت `/admin`: في الإنتاج `STORE_URL=https://{site}` و`ADMIN_URL=https://{site}/admin` |
 | `CORS_ALLOWED_ORIGINS` | أصول إضافية لـ CORS، مفصولة بفواصل |
 | `TRUSTED_PROXIES` | البروكسيات الموثوقة لـ `X-Forwarded-For` (عناوين أو `*`)، فارغ في التطوير |
 | `SANCTUM_EXPIRATION` | عمر رمز دخول المتجر بالدقائق (43200 = 30 يوماً) |

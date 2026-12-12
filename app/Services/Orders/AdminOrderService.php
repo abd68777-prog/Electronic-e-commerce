@@ -35,13 +35,13 @@ class AdminOrderService
      * Newest first. from/to are Damascus dates on submitted_at; q is an exact order number when it
      * starts with SL-, otherwise part of the customer's name or phone.
      *
-     * @param  array{status?: string, type?: string, payment_method?: string, governorate_id?: int, user_id?: int, from?: string, to?: string, q?: string}  $filters
+     * @param  array{status?: list<string>, type?: string, payment_method?: string, governorate_id?: int, user_id?: int, from?: string, to?: string, q?: string}  $filters
      * @return Builder<Order>
      */
     public function listQuery(array $filters): Builder
     {
         return Order::query()
-            ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
+            ->when(isset($filters['status']), fn ($query) => $query->whereIn('status', $filters['status']))
             ->when(isset($filters['type']), fn ($query) => $query->where('type', $filters['type']))
             ->when(isset($filters['payment_method']), fn ($query) => $query->where('payment_method', $filters['payment_method']))
             ->when(isset($filters['governorate_id']), fn ($query) => $query->where('governorate_id', $filters['governorate_id']))

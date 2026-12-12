@@ -134,6 +134,17 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ7:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 7)'
+    date: '2026-12-12'
+    applies_to: اللوحة
+    todo:
+      - 'اللوحة - بطاقة confirmed_not_shipped صارت رابطاً - GET /admin/orders?status[]=CONFIRMED&status[]=PREPARING. الفلتر يقبل أي عدد من الحالات (OR)، والقيمة المفردة status=X ما زالت تعمل.'
+      - 'اللوحة - حذف تصنيف - 409 IN_USE صار مع details {products_count, children_count, coupons_count}. حين coupons_count > 0 اعرضوا "التصنيف مربوط بكوبون - احذف الكوبون أو غيّر نطاقه، أو أخفِ التصنيف إن كان الكوبون مستعملاً".'
+    behavior:
+      - 'حذف تصنيف مربوط بكوبون كان 500 - صار 409 IN_USE. وأي حذف آخر ترفضه القاعدة بسبب ارتباط صار 409 IN_USE (بلا details) بدل 500.'
+      - 'ADMIN_URL الافتراضي http://localhost:3000/admin (في الإنتاج https://{site}/admin) - روابط الدعوة والاستعادة تفتح /admin/reset-password في تطبيق المتجر. CORS يأخذ الأصل فقط من STORE_URL وADMIN_URL.'
+      - 'Docker التطوير - الصور المرفوعة (MEDIA_DRIVER=local) تُخدم من /storage/... على منفذ الـ API، وروابطها تُبنى على APP_URL=http://localhost:{APP_PORT}. بعد السحب - docker compose up -d.'
   AUDIT1:
     title: 'إصلاحات مراجعة ما قبل الرفع'
     date: '2026-12-10'
@@ -283,6 +294,17 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ7:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 7)'
+    date: '2026-12-12'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) أربعة طلبات من فريق الواجهة.
+      - GET /admin/orders - status صار مصفوفة (status[]، OR) كـ brand[] في المتجر، لتطابق بطاقة confirmed_not_shipped (CONFIRMED أو PREPARING) قائمتها. status=X المفردة تُحوَّل لمصفوفة من عنصر فلا ينكسر أحد.
+      - حذف تصنيف نطاقُ كوبون له كان يصل للقاعدة (coupons_category_id_foreign، RESTRICT) فيرجع 500. CategoryService::delete يعدّ الكوبونات مع المنتجات والفروع ويرجع 409 IN_USE مع العدّادات في details، كحذف الأحياء. الكوبون المستعمل لا يُحذف ولا يتغيّر نطاقه (T15)، فالتصنيف حينها يُخفى ولا يُحذف.
+      - شبكة أمان في bootstrap/app.php - QueryException برمز MySQL 1451 (رفض حذف بسبب ارتباط) ← 409 IN_USE بدل 500، ويبقى مسجّلاً في السجل لأنه يعني فحصاً ناقصاً في Service.
+      - Docker التطوير - nginx لم يكن يخدم /storage (حاوية web فيها ./public فقط، ورابط public/storage على Windows لا يتبعه nginx فيرجع 403). compose.yaml يركّب storage/app/public للقراءة فقط، وdefault.conf فيه location ^~ /storage/ بـ alias (الملفات المخفية 403). الإنتاج على Cloudinary فالمسار هناك 404. compose.yaml يضبط APP_URL=http://localhost:${APP_PORT:-8010} للحاويات، لأن APP_URL في .env لـ Laragon (8000) فكانت روابط الملفات على منفذ خاطئ.
+      - ADMIN_URL الافتراضي http://localhost:3000/admin (قرار المالك - اللوحة جزء من تطبيق المتجر تحت /admin؛ قرار TD 03 بتطبيق منفصل على 3001 لم يعد قائماً). لأن الأصل في CORS لا يحمل مساراً، صار config/cors.php يأخذ الأصل فقط من كل رابط (App\Support\Origin). حين يتشارك المتجر واللوحة أصلاً واحداً تُرسل مكتبة CORS هذا الأصل دائماً والمتصفح يرفض غيره، فاختبار "لا CORS لموقع آخر" صار يتحقق أن الترويسة لا تحمل أصل ذلك الموقع.
+
   AUDIT1:
     title: 'إصلاحات مراجعة ما قبل الرفع (طرق مسدودة ونقاط ضعف)'
     date: '2026-12-10'
@@ -2169,9 +2191,16 @@ paths:
       x-ability: orders.manage
       security: [{adminToken: []}]
       parameters:
-        - name: status
+        - name: status[]
           in: query
-          schema: {$ref: '#/components/schemas/OrderStatus'}
+          description: |
+            حالة أو أكثر، تُجمع بـ OR - status[]=CONFIRMED&status[]=PREPARING (بطاقة confirmed_not_shipped).
+            status=CONFIRMED المفردة مقبولة كذلك. حالة غير معروفة ← 422 على status.N.
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/OrderStatus'}
+          style: form
+          explode: true
         - name: type
           in: query
           schema: {$ref: '#/components/schemas/PriceType'}
@@ -2851,8 +2880,13 @@ paths:
         '422': {$ref: '#/components/responses/ValidationFailed'}
     delete:
       tags: [Admin Catalog]
-      summary: حذف تصنيف فارغ من المنتجات والفروع
-      description: 'للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN. غير الفارغ يُرجع 409 `IN_USE`.'
+      summary: حذف تصنيف فارغ من المنتجات والفروع والكوبونات
+      description: |
+        للمالك فقط (م 6.1، قرار T18R): الموظف يأخذ 403 FORBIDDEN.
+        التصنيف المستعمل يُرجع 409 `IN_USE` مع details {products_count, children_count, coupons_count}:
+        منتجات فيه، أو تصنيفات فرعية، أو كوبونات نطاقها هذا التصنيف (scope=category).
+        الكوبون الذي لم يُستعمل يُحذف أو يُغيَّر نطاقه أولاً. الكوبون المستعمل لا يُحذف ولا يتغيّر نطاقه،
+        فيبقى التصنيف: أخفِه (is_visible=false) بدل الحذف.
       operationId: adminDeleteCategory
       x-ability: catalog.delete
       security: [{adminToken: []}]
@@ -4263,7 +4297,8 @@ components:
     Conflict:
       description: |
         `STATE_CONFLICT`، `ITEM_UNAVAILABLE`، `PRICE_CHANGED`، `GOVERNORATE_DISABLED`،
-        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`
+        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`.
+        أي حذف ترفضه القاعدة لأن صفاً آخر يشير إليه يُرجع `IN_USE` (بلا details) بدل 500.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}

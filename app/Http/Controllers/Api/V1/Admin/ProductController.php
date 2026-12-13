@@ -27,7 +27,15 @@ class ProductController extends Controller
 
     public function index(ProductIndexRequest $request): JsonResponse
     {
-        return $this->paginated($this->products->listQuery($request->filters()), AdminProductListItemResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT);
+        $filters = $request->filters();
+
+        return $this->paginated(
+            $this->products->listQuery($filters),
+            AdminProductListItemResource::class,
+            PerPage::ADMIN_MAX,
+            PerPage::ADMIN_DEFAULT,
+            ['counts' => $this->products->tabCounts($filters)],
+        );
     }
 
     public function store(ProductRequest $request): JsonResponse

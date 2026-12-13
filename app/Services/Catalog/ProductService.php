@@ -63,12 +63,58 @@ class ProductService
                 ->orderBy('sort')
                 ->limit(1),
             ])
-            ->when(isset($filters['category_id']), fn ($query) => $query->where('category_id', $filters['category_id']))
-            ->when(isset($filters['brand_id']), fn ($query) => $query->where('brand_id', $filters['brand_id']))
+            ->tap(fn (Builder $query) => $this->applyFilters($query, $filters))
             ->when(isset($filters['is_visible']), fn ($query) => $query->where('is_visible', $filters['is_visible']))
-            ->when(isset($filters['is_available']), fn ($query) => $query->where('is_available', $filters['is_available']))
             ->when($filters['pending_pricing'] ?? false, fn ($query) => $query->whereHas('activeVariants', fn ($variant) => $variant->whereNull('retail_price')))
             ->when($filters['incomplete'] ?? false, fn ($query) => $query->where('is_publishable', false))
+            ->latest('id');
+    }
+
+    /**
+     * The counts on the list's tabs, for the same search, category, brand and availability (the tab
+     * filters is_visible, pending_pricing and incomplete aside), in one query.
+     *
+     * @param  array{category_id?: int, brand_id?: int, is_available?: bool, q?: string}  $filters
+     * @return array{all: int, visible: int, hidden: int, pending_pricing: int, incomplete: int}
+     */
+    public function tabCounts(array $filters): array
+    {
+        $query = Product::query()->tap(fn (Builder $query) => $this->applyFilters($query, $filters));
+        $unpriced = Variant::query()
+            ->selectRaw('1')
+            ->whereColumn('variants.product_id', 'products.id')
+            ->where('status', VariantStatus::Active)
+            ->whereNull('retail_price');
+
+        $row = $query->toBase()
+            ->selectRaw('COUNT(*) as all_count')
+            ->selectRaw('COALESCE(SUM(is_visible = 1), 0) as visible')
+            ->selectRaw('COALESCE(SUM(is_visible = 0), 0) as hidden')
+            ->selectRaw('COALESCE(SUM(EXISTS('.$unpriced->toSql().')), 0) as pending_pricing', $unpriced->getBindings())
+            ->selectRaw('COALESCE(SUM(is_publishable = 0), 0) as incomplete')
+            ->first();
+
+        return [
+            'all' => (int) $row->all_count,
+            'visible' => (int) $row->visible,
+            'hidden' => (int) $row->hidden,
+            'pending_pricing' => (int) $row->pending_pricing,
+            'incomplete' => (int) $row->incomplete,
+        ];
+    }
+
+    /**
+     * The filters shared by the list and its tab counts.
+     *
+     * @param  Builder<Product>  $query
+     * @param  array<string, mixed>  $filters
+     */
+    private function applyFilters(Builder $query, array $filters): void
+    {
+        $query
+            ->when(isset($filters['category_id']), fn ($query) => $query->where('category_id', $filters['category_id']))
+            ->when(isset($filters['brand_id']), fn ($query) => $query->where('brand_id', $filters['brand_id']))
+            ->when(isset($filters['is_available']), fn ($query) => $query->where('is_available', $filters['is_available']))
             ->when(filled($filters['q'] ?? null), function ($query) use ($filters): void {
                 $query->where(function ($match) use ($filters): void {
                     // Every word of the normalized query (including a model number's joined form) must appear.
@@ -84,8 +130,7 @@ class ProductService
                         $match->orWhereHas('variants', fn ($variant) => $variant->where('barcode', $code));
                     }
                 });
-            })
-            ->latest('id');
+            });
     }
 
     /**

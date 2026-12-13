@@ -2,13 +2,16 @@
 
 namespace App\Http\Resources\Admin;
 
+use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Services\ExchangeRateService;
+use App\Services\Orders\AdminOrderService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * AdminOrderListItem.
+ * AdminOrderListItem. available_actions and advance_to as in AdminOrderDetail, for the viewer;
+ * load it from AdminOrderService::listQuery so they cost no query per row.
  *
  * @mixin Order
  */
@@ -19,6 +22,8 @@ class AdminOrderListItemResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $service = app(AdminOrderService::class);
+
         return [
             'id' => $this->id,
             'number' => $this->number,
@@ -31,6 +36,8 @@ class AdminOrderListItemResource extends JsonResource
             'total' => $this->total,
             'total_syp' => app(ExchangeRateService::class)->toSypAt($this->total, $this->exchange_rate),
             'status' => $this->status->value,
+            'available_actions' => $service->availableActions($this->resource, $request->user()),
+            'advance_to' => array_map(fn (OrderStatus $status) => $status->value, $service->advanceTo($this->resource)),
         ];
     }
 }

@@ -37,7 +37,15 @@ class OrderController extends Controller
 
     public function index(AdminOrderIndexRequest $request): JsonResponse
     {
-        return $this->paginated($this->orders->listQuery($request->filters()), AdminOrderListItemResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT);
+        $filters = $request->filters();
+
+        return $this->paginated(
+            $this->orders->listQuery($filters),
+            AdminOrderListItemResource::class,
+            PerPage::ADMIN_MAX,
+            PerPage::ADMIN_DEFAULT,
+            ['status_counts' => $this->orders->statusCounts($filters)],
+        );
     }
 
     public function show(Order $order): AdminOrderResource

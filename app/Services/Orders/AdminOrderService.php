@@ -9,6 +9,7 @@ use App\Enums\OrderStatus;
 use App\Enums\UserStatus;
 use App\Models\Order;
 use App\Models\OrderNote;
+use App\Models\OrderStatusHistory;
 use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\UserBlockService;
@@ -33,15 +34,59 @@ class AdminOrderService
 
     /**
      * Newest first. from/to are Damascus dates on submitted_at; q is an exact order number when it
-     * starts with SL-, otherwise part of the customer's name or phone.
+     * starts with SL-, otherwise part of the customer's name or phone. Each row carries what its
+     * available_actions need without a query per row: the customer, and the status revert would
+     * go back to (revert_from_status).
      *
      * @param  array{status?: list<string>, type?: string, payment_method?: string, governorate_id?: int, user_id?: int, from?: string, to?: string, q?: string}  $filters
      * @return Builder<Order>
      */
     public function listQuery(array $filters): Builder
     {
-        return Order::query()
+        return $this->filtered($filters)
             ->when(isset($filters['status']), fn ($query) => $query->whereIn('status', $filters['status']))
+            ->with('user:id,status')
+            ->select('orders.*')
+            ->addSelect(['revert_from_status' => OrderStatusHistory::query()
+                ->select('from_status')
+                ->whereColumn('order_status_history.order_id', 'orders.id')
+                ->whereColumn('order_status_history.to_status', 'orders.status')
+                ->latest('id')
+                ->limit(1),
+            ])
+            ->latest('submitted_at')
+            ->latest('id');
+    }
+
+    /**
+     * How many orders of each status match the same search and filters, status itself aside: the
+     * counts on the list's status tabs. Every status is present, zero included.
+     *
+     * @param  array{type?: string, payment_method?: string, governorate_id?: int, user_id?: int, from?: string, to?: string, q?: string}  $filters
+     * @return array<string, int>
+     */
+    public function statusCounts(array $filters): array
+    {
+        $counts = $this->filtered($filters)
+            ->toBase()
+            ->selectRaw('status, COUNT(*) as orders')
+            ->groupBy('status')
+            ->pluck('orders', 'status');
+
+        return collect(OrderStatus::cases())
+            ->mapWithKeys(fn (OrderStatus $status) => [$status->value => (int) ($counts[$status->value] ?? 0)])
+            ->all();
+    }
+
+    /**
+     * Every list filter except status.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return Builder<Order>
+     */
+    private function filtered(array $filters): Builder
+    {
+        return Order::query()
             ->when(isset($filters['type']), fn ($query) => $query->where('type', $filters['type']))
             ->when(isset($filters['payment_method']), fn ($query) => $query->where('payment_method', $filters['payment_method']))
             ->when(isset($filters['governorate_id']), fn ($query) => $query->where('governorate_id', $filters['governorate_id']))
@@ -65,9 +110,7 @@ class AdminOrderService
                             ->orWhere('customer_phone', 'like', '%'.preg_replace('/\D/', '', $q).'%');
                     }
                 });
-            })
-            ->latest('submitted_at')
-            ->latest('id');
+            });
     }
 
     /**

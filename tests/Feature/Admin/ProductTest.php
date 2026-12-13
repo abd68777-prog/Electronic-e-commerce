@@ -206,6 +206,22 @@ describe('list', function () {
         $this->getJson(route('admin.products.index', ['q' => 'اطلاله']))->assertJsonPath('meta.total', 1)->assertJsonPath('data.0.id', $product->id);
         $this->getJson(route('admin.products.index', ['q' => 'ds-2cd']))->assertJsonPath('meta.total', 1);
     });
+
+    it('counts each tab for the same search and filters, the tab filters aside', function () {
+        adminAs('staff');
+        $category = Category::factory()->create();
+        Product::factory()->published()->for($category)->create();
+        $pending = Product::factory()->published()->for($category)->create();
+        Variant::factory()->for($pending)->create(['combination_key' => 'x', 'retail_price' => null]);
+        Product::factory()->for($category)->create();
+        $archived = Product::factory()->for($category)->create();
+        Variant::factory()->for($archived)->create(['combination_key' => 'x', 'retail_price' => null, 'status' => VariantStatus::Archived]);
+        Product::factory()->published()->create();
+
+        $this->getJson(route('admin.products.index', ['category_id' => $category->id, 'is_visible' => 1]))
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('meta.counts', ['all' => 4, 'visible' => 2, 'hidden' => 2, 'pending_pricing' => 1, 'incomplete' => 2]);
+    });
 });
 
 it('requires products.manage', function () {

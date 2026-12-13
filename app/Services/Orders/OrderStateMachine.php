@@ -118,7 +118,8 @@ class OrderStateMachine
 
     /**
      * The status revert() would go back to: the one the order had before its current delivery
-     * step, as the history records it; null when the order cannot go back.
+     * step, as the history records it; null when the order cannot go back. A list loads it with
+     * the orders as revert_from_status (AdminOrderService::listQuery), saving a query per row.
      */
     public function revertTarget(Order $order): ?OrderStatus
     {
@@ -126,7 +127,9 @@ class OrderStateMachine
             return null;
         }
 
-        $from = $order->statusHistory()->reorder()->where('to_status', $order->status)->latest('id')->value('from_status');
+        $from = array_key_exists('revert_from_status', $order->getAttributes())
+            ? OrderStatus::tryFrom((string) $order->getAttribute('revert_from_status'))
+            : $order->statusHistory()->reorder()->where('to_status', $order->status)->latest('id')->value('from_status');
 
         return in_array($from, [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery], true) ? $from : null;
     }

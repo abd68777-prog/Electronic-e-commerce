@@ -5,8 +5,10 @@ use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
 use App\Enums\UserStatus;
 use App\Models\Order;
+use App\Models\OrderStatusHistory;
 use App\Models\PaymentReceipt;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Smartlife\Locations\Models\Governorate;
 
@@ -77,6 +79,63 @@ describe('list', function () {
         $this->getJson('/api/v1/admin/orders?status[]=CONFIRMED&status[]=SHIPPED')
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['status.1'], 'details');
+    });
+
+    it('counts each status for the same filters, the status filter aside', function () {
+        panelAs('staff');
+        panelOrder(OrderStatus::PendingConfirmation);
+        panelOrder(OrderStatus::PendingConfirmation);
+        panelOrder(OrderStatus::Confirmed);
+        panelOrder(OrderStatus::Confirmed, ['type' => OrderType::Wholesale]);
+
+        $this->getJson('/api/v1/admin/orders?type=retail&status[]=CONFIRMED')
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.status_counts', [
+                'PENDING_RECEIPT_REVIEW' => 0,
+                'RECEIPT_REJECTED' => 0,
+                'PENDING_CONFIRMATION' => 2,
+                'CONFIRMED' => 1,
+                'PREPARING' => 0,
+                'OUT_FOR_DELIVERY' => 0,
+                'DELIVERED' => 0,
+                'CANCELLED' => 0,
+            ]);
+    });
+
+    it('gives each row its actions for the viewer, as the detail does', function (string $viewer, array $actions) {
+        panelAs($viewer);
+        $order = panelOrder(OrderStatus::Preparing);
+        OrderStatusHistory::factory()->create(['order_id' => $order->id, 'from_status' => OrderStatus::Confirmed, 'to_status' => OrderStatus::Preparing]);
+
+        $row = $this->getJson(route('admin.orders.index'))->json('data.0');
+        $detail = $this->getJson(route('admin.orders.show', $order))->json('data');
+
+        expect($row['available_actions'])->toBe($actions)->toBe($detail['available_actions'])
+            ->and($row['advance_to'])->toBe(['OUT_FOR_DELIVERY', 'DELIVERED'])->toBe($detail['advance_to']);
+    })->with([
+        'owner' => ['owner', ['advance', 'revert', 'cancel', 'block_customer']],
+        'staff' => ['staff', ['advance', 'cancel']],
+    ]);
+
+    it('loads the rows actions without a query per row', function () {
+        panelAs('owner');
+        $count = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->getJson(route('admin.orders.index'))->assertOk();
+
+            return count(DB::getQueryLog());
+        };
+        panelOrder(OrderStatus::Delivered);
+        $count(); // The token is checked on the first request only.
+        $one = $count();
+
+        foreach ([OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered] as $status) {
+            $order = Order::factory()->create(['status' => $status]);
+            OrderStatusHistory::factory()->create(['order_id' => $order->id, 'from_status' => OrderStatus::Confirmed, 'to_status' => $status]);
+        }
+
+        expect($count())->toBe($one);
     });
 
     it('lists the newest first', function () {

@@ -23,9 +23,9 @@ function dashboardAs(string $type): User
     return $admin;
 }
 
-function soldOrder(OrderStatus $status, string $total, string $submittedAt = '2026-03-10 09:00:00', OrderType $type = OrderType::Retail): Order
+function soldOrder(OrderStatus $status, string $total, string $submittedAt = '2026-03-10 09:00:00', OrderType $type = OrderType::Retail, ?string $rate = null): Order
 {
-    return Order::factory()->create(['status' => $status, 'total' => $total, 'submitted_at' => $submittedAt, 'type' => $type]);
+    return Order::factory()->create(['status' => $status, 'total' => $total, 'submitted_at' => $submittedAt, 'type' => $type, 'exchange_rate' => $rate]);
 }
 
 it('hides sales and pending traders from staff', function () {
@@ -55,6 +55,8 @@ it('counts what waits for action', function () {
         'receipts_to_review' => 1,
         'cod_to_confirm' => 2,
         'confirmed_not_shipped' => 2,
+        'confirmed' => 1,
+        'preparing' => 1,
         'receipts_rejected' => 1,
         'out_for_delivery' => 1,
         'products_pending_pricing' => 1,
@@ -77,6 +79,82 @@ it('sums confirmed orders and later at their total, split by type, for the month
         ->assertJsonPath('data.sales.orders_count', 3)
         ->assertJsonPath('data.sales.retail_total', '300.50')
         ->assertJsonPath('data.sales.wholesale_total', '1000.00');
+});
+
+it('sends the combined total and the average order value', function () {
+    dashboardAs('owner');
+    soldOrder(OrderStatus::Confirmed, '10.01');
+    soldOrder(OrderStatus::Delivered, '20.00');
+    soldOrder(OrderStatus::Delivered, '5.00', type: OrderType::Wholesale);
+
+    $this->getJson(route('admin.dashboard'))
+        ->assertJsonPath('data.sales.total', '35.01')
+        ->assertJsonPath('data.sales.average_order_value', '11.67');
+});
+
+it('gives an average of zero for a period without orders', function () {
+    dashboardAs('owner');
+
+    $this->getJson(route('admin.dashboard'))
+        ->assertJsonPath('data.sales.total', '0.00')
+        ->assertJsonPath('data.sales.average_order_value', '0.00');
+});
+
+it('adds up the pounds of each order at its own rate, rounded per order', function () {
+    dashboardAs('owner');
+    // 10.01 × 150 = 1501.5 → 1510; 20.00 × 160 = 3200; 5.00 × 150 = 750.
+    soldOrder(OrderStatus::Confirmed, '10.01', rate: '150.00');
+    soldOrder(OrderStatus::Delivered, '20.00', rate: '160.00');
+    soldOrder(OrderStatus::Delivered, '5.00', type: OrderType::Wholesale, rate: '150.00');
+
+    $this->getJson(route('admin.dashboard'))
+        ->assertJsonPath('data.sales.retail_total_syp', '4710')
+        ->assertJsonPath('data.sales.wholesale_total_syp', '750')
+        ->assertJsonPath('data.sales.total_syp', '5460');
+});
+
+it('leaves the pounds out when an order counted has no rate', function () {
+    dashboardAs('owner');
+    soldOrder(OrderStatus::Confirmed, '10.00', rate: '150.00');
+    soldOrder(OrderStatus::Confirmed, '20.00');
+
+    $this->getJson(route('admin.dashboard'))
+        ->assertJsonPath('data.sales.total', '30.00')
+        ->assertJsonPath('data.sales.retail_total_syp', null)
+        ->assertJsonPath('data.sales.total_syp', null);
+});
+
+it('compares with the same number of days right before the period', function () {
+    dashboardAs('owner');
+    soldOrder(OrderStatus::Delivered, '40.00', '2026-02-20 09:00:00');
+    soldOrder(OrderStatus::Delivered, '60.00', '2026-02-14 09:00:00', OrderType::Wholesale);
+    soldOrder(OrderStatus::Delivered, '999.00', '2026-02-13 09:00:00');
+    soldOrder(OrderStatus::Cancelled, '999.00', '2026-02-20 09:00:00');
+
+    // March 1 to 15 is 15 days, so the period before is February 14 to 28.
+    $this->getJson(route('admin.dashboard'))->assertJsonPath('data.sales.previous', [
+        'from' => '2026-02-14',
+        'to' => '2026-02-28',
+        'orders_count' => 2,
+        'retail_total' => '40.00',
+        'wholesale_total' => '60.00',
+        'total' => '100.00',
+        'average_order_value' => '50.00',
+    ]);
+});
+
+it('lists every Damascus day of the period, days without sales included', function () {
+    dashboardAs('owner');
+    soldOrder(OrderStatus::Confirmed, '50.00', '2026-03-01 22:30:00', rate: '150.00');
+    soldOrder(OrderStatus::Delivered, '25.50', '2026-03-02 10:00:00', rate: '150.00');
+    soldOrder(OrderStatus::Cancelled, '999.00', '2026-03-02 10:00:00', rate: '150.00');
+
+    $this->getJson(route('admin.dashboard', ['period' => 'custom', 'from' => '2026-03-01', 'to' => '2026-03-03']))
+        ->assertJsonPath('data.sales.daily', [
+            ['date' => '2026-03-01', 'orders_count' => 0, 'total' => '0.00', 'total_syp' => '0'],
+            ['date' => '2026-03-02', 'orders_count' => 2, 'total' => '75.50', 'total_syp' => '11330'],
+            ['date' => '2026-03-03', 'orders_count' => 0, 'total' => '0.00', 'total_syp' => '0'],
+        ]);
 });
 
 it('counts the days in Damascus time', function () {

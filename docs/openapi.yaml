@@ -134,6 +134,21 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ8:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 8)'
+    date: '2026-12-13'
+    applies_to: اللوحة
+    todo:
+      - 'اللوحة - الرئيسية - الرقم الكبير من sales.total، وتحته retail_total وwholesale_total. وتحت كل مبلغ دولار *_syp (null - الدولار وحده).'
+      - 'اللوحة - الرئيسية - بطاقات المقارنة من sales.previous (نفس عدد الأيام قبل الفترة) - المبيعات total، الطلبات orders_count، متوسط الطلب average_order_value. نسبة التغيّر تحسبونها من الرقمين.'
+      - 'اللوحة - الرئيسية - الرسم البياني من sales.daily (كل يوم بتوقيت دمشق، الأيام الفارغة أصفار). اليوم الحالي = آخر عنصر في فترة month.'
+      - 'اللوحة - الرئيسية - سطران بدل confirmed_not_shipped - pending.confirmed (رابط status[]=CONFIRMED) وpending.preparing (رابط status[]=PREPARING).'
+      - 'اللوحة - قائمة الطلبات - أعداد التبويبات من meta.status_counts (لا يتأثر بـ status، فيتأثر بباقي الفلاتر والبحث).'
+      - 'اللوحة - قائمة الطلبات - زر الخطوة التالية في السطر حين available_actions فيها advance - الهدف advance_to[0]. الإرسال كالتفاصيل - POST /admin/orders/{id}/advance بـ to.'
+      - 'اللوحة - قائمة المنتجات - أعداد التبويبات من meta.counts (all، visible، hidden، pending_pricing، incomplete).'
+    behavior:
+      - 'لا شيء انكسر - كل الحقول جديدة، وconfirmed_not_shipped باقٍ.'
+      - 'بطاقة "الطلبات المسلّمة" - meta.status_counts.DELIVERED في قائمة الطلبات مع from وto للفترة (ومع الفترة السابقة للمقارنة). العدّ بتاريخ إرسال الطلب لا بتاريخ تسليمه.'
   REQ7:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 7)'
     date: '2026-12-12'
@@ -294,6 +309,19 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ8:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 8)'
+    date: '2026-12-13'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) ثمانية طلبات من فريق الواجهة لتصميم الرئيسية وقوائم الطلبات والمنتجات.
+      - sales.*_syp مجموع total_syp لكل طلب بسعره المحفوظ وتقريبه (CEILING(total × exchange_rate ÷ step) × step في SQL على decimal، مطابق لـ Money::toSyp)، لا تحويل مجموع الدولار. (قرار المالك 2026-12-13) إن كان في الفترة طلب محسوب بلا exchange_rate (قبل أول سعر) فمبالغ الليرة null بدل رقم ناقص.
+      - average_order_value = total ÷ orders_count مقرّب لسنتين HALF_UP (Money::format)، لا تقريب الأسعار (Money::round). previous - نفس عدد الأيام مباشرة قبل الفترة كما في الطلب، لا "نفس الأيام من الشهر الماضي"، وفيه average_order_value أيضاً (بطاقة المتوسط تحتاجه للمقارنة). بلا ليرة في previous.
+      - daily - DATE(CONVERT_TZ(submitted_at, '+00:00', إزاحة دمشق)). دمشق على UTC+3 طوال السنة منذ 2022 فإزاحة واحدة تكفي الفترة. فيه total_syp أيضاً (المالك يريد كل مبلغ بالعملتين).
+      - pending.confirmed وpending.preparing، وconfirmed_not_shipped باقٍ للتوافق.
+      - قائمة الطلبات - meta.status_counts باستعلام GROUP BY واحد على نفس الفلاتر بلا status. available_actions وadvance_to في كل سطر بلا استعلام لكل سطر - الزبون يُحمّل مع الطلبات (user:id,status)، والحالة التي يرجع إليها revert تأتي باستعلام فرعي في نفس الاستعلام (revert_from_status) يقرؤه OrderStateMachine::revertTarget. اختبار يتحقق أن عدد الاستعلامات لا يزيد مع الأسطر.
+      - قائمة المنتجات - meta.counts باستعلام واحد بمجاميع شرطية على فلاتر القائمة المشتركة (ProductService::applyFilters).
+      - PaginatesResponse::paginated يقبل meta إضافية.
+
   REQ7:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 7)'
     date: '2026-12-12'
@@ -2236,7 +2264,19 @@ paths:
                 required: [data, meta]
                 properties:
                   data: {type: array, items: {$ref: '#/components/schemas/AdminOrderListItem'}}
-                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [status_counts]
+                        properties:
+                          status_counts:
+                            type: object
+                            description: |
+                              عدد الطلبات بكل حالة لنفس البحث والفلاتر ما عدا status نفسه (أعداد تبويبات الحالات، REQ8).
+                              كل الحالات الثمانية موجودة دائماً، والصفر صفر.
+                            additionalProperties: {type: integer}
+                            example: {PENDING_RECEIPT_REVIEW: 1, RECEIPT_REJECTED: 0, PENDING_CONFIRMATION: 11, CONFIRMED: 4, PREPARING: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 40, CANCELLED: 5}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
 
@@ -2475,7 +2515,24 @@ paths:
                 required: [data, meta]
                 properties:
                   data: {type: array, items: {$ref: '#/components/schemas/AdminProductListItem'}}
-                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [counts]
+                        properties:
+                          counts:
+                            type: object
+                            description: |
+                              أعداد التبويبات لنفس البحث والتصنيف والماركة والتوفّر، بلا فلاتر التبويبات نفسها
+                              (is_visible وpending_pricing وincomplete) (REQ8).
+                            required: [all, visible, hidden, pending_pricing, incomplete]
+                            properties:
+                              all: {type: integer}
+                              visible: {type: integer}
+                              hidden: {type: integer}
+                              pending_pricing: {type: integer, description: تركيبة نشطة بلا سعر مفرّق، كفلتر pending_pricing}
+                              incomplete: {type: integer, description: غير قابل للنشر، كفلتر incomplete}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
     post:
@@ -5308,11 +5365,13 @@ components:
       properties:
         pending:
           type: object
-          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, receipts_rejected, out_for_delivery, products_pending_pricing]
+          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, confirmed, preparing, receipts_rejected, out_for_delivery, products_pending_pricing]
           properties:
             receipts_to_review: {type: integer}
             cod_to_confirm: {type: integer}
-            confirmed_not_shipped: {type: integer, description: مؤكد أو قيد التجهيز}
+            confirmed_not_shipped: {type: integer, description: 'مؤكد أو قيد التجهيز = confirmed + preparing (باقٍ للتوافق)'}
+            confirmed: {type: integer, description: 'مؤكد، لم يبدأ تجهيزه (REQ8)'}
+            preparing: {type: integer, description: 'قيد التجهيز (REQ8)'}
             receipts_rejected: {type: integer, description: 'وصل مرفوض، بانتظار وصل جديد من الزبون (AUDIT1)'}
             out_for_delivery: {type: integer, description: 'بالطريق، بانتظار تعليمه مُسلَّماً (AUDIT1)'}
             products_pending_pricing: {type: integer}
@@ -5326,6 +5385,42 @@ components:
             orders_count: {type: integer}
             retail_total: {$ref: '#/components/schemas/Money'}
             wholesale_total: {$ref: '#/components/schemas/Money'}
+            total: {allOf: [{$ref: '#/components/schemas/Money'}], description: 'retail_total + wholesale_total (REQ8)'}
+            retail_total_syp:
+              allOf: [{$ref: '#/components/schemas/Syp'}]
+              description: |
+                بالليرة الجديدة (REQ8) - مجموع total_syp لكل طلب بسعر الصرف المحفوظ معه وتقريبه (FX1)، لا تحويل
+                المجموع بسعر اليوم. null إن كان في الفترة طلب محسوب بلا سعر صرف - اعرضوا الدولار وحده حينها.
+            wholesale_total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: كـ retail_total_syp}
+            total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: كـ retail_total_syp}
+            average_order_value: {allOf: [{$ref: '#/components/schemas/Money'}], description: 'total ÷ orders_count مقرّباً لسنتين (HALF_UP)، و"0.00" بلا طلبات (REQ8)'}
+            previous:
+              type: object
+              description: |
+                نفس الأرقام لنفس عدد الأيام مباشرة قبل الفترة (REQ8) - شهر حتى 15 آذار (15 يوماً) يقارَن بـ 14-28 شباط.
+                للمقارنة فقط (نسبة التغيّر تحسبها الواجهة من العددين)، بلا مبالغ بالليرة.
+              required: [from, to, orders_count, retail_total, wholesale_total, total, average_order_value]
+              properties:
+                from: {type: string, format: date}
+                to: {type: string, format: date}
+                orders_count: {type: integer}
+                retail_total: {$ref: '#/components/schemas/Money'}
+                wholesale_total: {$ref: '#/components/schemas/Money'}
+                total: {$ref: '#/components/schemas/Money'}
+                average_order_value: {$ref: '#/components/schemas/Money'}
+            daily:
+              type: array
+              description: |
+                كل يوم من الفترة بتوقيت دمشق، بالترتيب، والأيام بلا مبيعات أصفار (REQ8). نفس الطلبات والتقريب كالمجاميع.
+                total_syp لليوم null إن كان فيه طلب بلا سعر صرف. 366 عنصراً على الأكثر.
+              items:
+                type: object
+                required: [date, orders_count, total, total_syp]
+                properties:
+                  date: {type: string, format: date}
+                  orders_count: {type: integer}
+                  total: {$ref: '#/components/schemas/Money'}
+                  total_syp: {$ref: '#/components/schemas/Syp'}
             top_products:
               type: array
               maxItems: 10
@@ -5378,7 +5473,7 @@ components:
     # ───────────── اللوحة: الطلبات ─────────────
     AdminOrderListItem:
       type: object
-      required: [id, number, submitted_at, customer_name, customer_phone, governorate_name, type, payment_method, total, status]
+      required: [id, number, submitted_at, customer_name, customer_phone, governorate_name, type, payment_method, total, status, available_actions, advance_to]
       properties:
         id: {type: integer}
         number: {type: string}
@@ -5391,6 +5486,14 @@ components:
         total: {$ref: '#/components/schemas/Money'}
         total_syp: {$ref: '#/components/schemas/Syp'}
         status: {$ref: '#/components/schemas/OrderStatus'}
+        available_actions:
+          type: array
+          description: كما في AdminOrderDetail - الإجراءات المسموحة للحالة الحالية ولقدرات المستخدم (REQ8)
+          items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer]}
+        advance_to:
+          type: array
+          description: كما في AdminOrderDetail - الحالات التي يمكن التقدم إليها، الأولى هي الخطوة التالية (REQ8)
+          items: {$ref: '#/components/schemas/OrderStatus'}
     OrderNote:
       type: object
       required: [id, body, author, created_at]

@@ -115,7 +115,9 @@ class CartService
      */
     public function add(User $user, int $variantId, int $qty): array
     {
-        $priced = $this->pricing->priceLines($user, [['variant_id' => $variantId, 'qty' => $qty]])->lines[0];
+        // Priced at the quantity the cart will hold, so the stock check (REQ12) sees the whole line.
+        $inCart = (int) CartItem::query()->whereHas('cart', fn ($cart) => $cart->where('user_id', $user->id))->where('variant_id', $variantId)->value('qty');
+        $priced = $this->pricing->priceLines($user, [['variant_id' => $variantId, 'qty' => min(self::MAX_QTY, $inCart + $qty)]])->lines[0];
 
         if ($priced->status !== CartLineStatus::Ok) {
             throw ApiException::make('ITEM_UNAVAILABLE', 409, ['lines' => [['variant_id' => $variantId, 'status' => $priced->status->value]]]);
@@ -142,11 +144,20 @@ class CartService
     }
 
     /**
+     * A quantity above what the variant has left is 409 ITEM_UNAVAILABLE with not_enough_stock (REQ12).
+     *
      * @return array<string, mixed>
      */
     public function updateQty(User $user, int $itemId, int $qty): array
     {
-        $this->ownItem($user, $itemId)->update(['qty' => $qty]);
+        $item = $this->ownItem($user, $itemId);
+        $priced = $this->pricing->priceLines($user, [['variant_id' => $item->variant_id, 'qty' => $qty]])->lines[0];
+
+        if ($priced->status === CartLineStatus::NotEnoughStock) {
+            throw ApiException::make('ITEM_UNAVAILABLE', 409, ['lines' => [['variant_id' => $item->variant_id, 'status' => $priced->status->value]]]);
+        }
+
+        $item->update(['qty' => $qty]);
 
         return $this->show($user);
     }
@@ -162,7 +173,8 @@ class CartService
     }
 
     /**
-     * Deletes every unavailable or removed line.
+     * Deletes every unavailable or removed line. A line with not enough stock stays: lowering its
+     * quantity fixes it.
      *
      * @return array<string, mixed>
      */
@@ -171,7 +183,7 @@ class CartService
         $items = CartItem::query()->whereHas('cart', fn ($cart) => $cart->where('user_id', $user->id))->get();
         $priced = $this->pricing->priceLines($user, $items->map(fn (CartItem $item) => ['variant_id' => $item->variant_id, 'qty' => $item->qty]));
 
-        $blocked = $items->values()->filter(fn (CartItem $item, int $index) => $priced->lines[$index]->status !== CartLineStatus::Ok);
+        $blocked = $items->values()->filter(fn (CartItem $item, int $index) => ! in_array($priced->lines[$index]->status, [CartLineStatus::Ok, CartLineStatus::NotEnoughStock], true));
         CartItem::query()->whereKey($blocked->modelKeys())->delete();
 
         return $this->show($user);

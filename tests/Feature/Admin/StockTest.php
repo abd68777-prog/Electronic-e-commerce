@@ -171,3 +171,36 @@ describe('confirming and cancelling', function () {
         expect($variant->fresh()->stock_qty)->toBe(4);
     });
 });
+
+describe('the store', function () {
+    it('refuses to put more in the cart than is left, counting what is already there', function () {
+        $variant = stockedVariant(3);
+        $customer = User::factory()->customer()->create();
+        $this->withToken($customer->createToken('store', ['store'])->plainTextToken);
+
+        $this->postJson(route('store.cart.items.store'), ['variant_id' => $variant->id, 'qty' => 2])->assertOk();
+        $this->postJson(route('store.cart.items.store'), ['variant_id' => $variant->id, 'qty' => 2])
+            ->assertStatus(409)
+            ->assertJsonPath('code', 'ITEM_UNAVAILABLE')
+            ->assertJsonPath('details.lines.0', ['variant_id' => $variant->id, 'status' => 'not_enough_stock']);
+
+        $itemId = $customer->cart->items()->value('id');
+        $this->patchJson(route('store.cart.items.update', $itemId), ['qty' => 4])
+            ->assertStatus(409)
+            ->assertJsonPath('details.lines.0.status', 'not_enough_stock');
+        $this->patchJson(route('store.cart.items.update', $itemId), ['qty' => 3])->assertOk();
+    });
+
+    it('flags a cart line that asks for more than is left, and keeps it when unavailable lines are cleared', function () {
+        $variant = stockedVariant(5);
+        $customer = User::factory()->customer()->create();
+        $this->withToken($customer->createToken('store', ['store'])->plainTextToken);
+        $this->postJson(route('store.cart.items.store'), ['variant_id' => $variant->id, 'qty' => 4])->assertOk();
+        $variant->update(['stock_qty' => 2]);
+
+        $this->getJson(route('store.cart.show'))
+            ->assertJsonPath('data.lines.0.status', 'not_enough_stock')
+            ->assertJsonPath('data.has_blocking_lines', true);
+        $this->deleteJson(route('store.cart.unavailable'))->assertJsonCount(1, 'data.lines');
+    });
+});

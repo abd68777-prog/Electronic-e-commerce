@@ -240,6 +240,34 @@ describe('quote', function () {
             ->assertJsonPath('details.lines.0', ['variant_id' => $variant->id, 'status' => 'removed']);
     });
 
+    it('refuses a line asking for more than is left, without saying how many are left', function () {
+        $variant = checkoutVariant(['stock_qty' => 2]);
+        fillCart($this->user, [$variant->id => 3]);
+
+        $response = quote()->assertStatus(409)
+            ->assertJsonPath('code', 'ITEM_UNAVAILABLE')
+            ->assertJsonPath('details.lines.0', ['variant_id' => $variant->id, 'status' => 'not_enough_stock']);
+        expect($response->getContent())->not->toContain('stock_qty');
+
+        $variant->update(['stock_qty' => 3]);
+        quote()->assertOk();
+    });
+
+    it('refuses to place the order when the stock ran short after the quote', function () {
+        $variant = checkoutVariant(['stock_qty' => 5]);
+        fillCart($this->user, [$variant->id => 3]);
+        $hash = quote()->assertOk()->json('data.quote_hash');
+        $variant->update(['stock_qty' => 2]);
+
+        $this->postJson('/api/v1/orders', [
+            'idempotency_key' => fake()->uuid(), 'quote_hash' => $hash, 'payment_method' => 'cod',
+            'governorate_id' => $this->governorate->id, 'district_other' => 'المزة', 'address_line' => 'شارع الثورة 12',
+            'lat' => 33.51, 'lng' => 36.29, 'customer_name' => 'أحمد', 'customer_phone' => '0944123456',
+        ])->assertStatus(409)->assertJsonPath('details.lines.0.status', 'not_enough_stock');
+
+        expect($this->user->orders()->count())->toBe(0);
+    });
+
     it('refuses an empty cart', function () {
         $this->withToken($this->user->createToken('store', ['store'])->plainTextToken);
 

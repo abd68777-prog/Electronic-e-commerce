@@ -165,6 +165,21 @@ class PricingService
 
         $statuses = $lines->map(fn (array $line): CartLineStatus => $this->lineStatus($variants->get($line['variant_id'])));
 
+        // A tracked variant cannot be asked for more than it has left (REQ12), counting every line of it.
+        $wanted = [];
+        foreach ($lines as $index => $line) {
+            if ($statuses[$index] === CartLineStatus::Ok) {
+                $wanted[$line['variant_id']] = ($wanted[$line['variant_id']] ?? 0) + $line['qty'];
+            }
+        }
+        $statuses = $statuses->map(function (CartLineStatus $status, int $index) use ($lines, $variants, $wanted): CartLineStatus {
+            $stock = $variants->get($lines[$index]['variant_id'])?->stock_qty;
+
+            return $status === CartLineStatus::Ok && $stock !== null && $wanted[$lines[$index]['variant_id']] > $stock
+                ? CartLineStatus::NotEnoughStock
+                : $status;
+        });
+
         $isApprovedTrader = $this->isApprovedTrader($user);
         $qtyPerProduct = [];
 

@@ -134,6 +134,17 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ12:
+    title: 'المتجر يرفض كمية أكبر من المخزون'
+    date: '2026-12-14'
+    applies_to: المتجر
+    todo:
+      - 'المتجر - حالة سطر جديدة not_enough_stock في CartLine.status - "الكمية المطلوبة غير متوفرة، أنقص الكمية". لا يُعرض عدد القطع الباقية (لا يصل للمتجر).'
+      - 'المتجر - الإضافة للسلة وتعديل الكمية - 409 ITEM_UNAVAILABLE مع details.lines[0].status = not_enough_stock - اعرضوا الرسالة نفسها وأبقوا الكمية السابقة.'
+      - 'المتجر - quote وإرسال الطلب - ITEM_UNAVAILABLE قد يحمل not_enough_stock كباقي الحالات؛ أرجعوا الزبون للسلة.'
+    behavior:
+      - 'زر "إزالة غير المتوفر" (DELETE /cart/unavailable) لا يحذف أسطر not_enough_stock - تُصلح بإنقاص الكمية.'
+      - 'الفحص بالمخزون الحالي؛ الخصم يبقى عند تأكيد الإدارة (REQ11)، فطلبان قيد التأكيد قد يتجاوزان المخزون معاً والتأكيد يرفض الثاني بـ OUT_OF_STOCK.'
   REQ11:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 10 و11)'
     date: '2026-12-14'
@@ -334,6 +345,15 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ12:
+    title: 'المتجر يرفض كمية أكبر من المخزون'
+    date: '2026-12-14'
+    notes:
+      - (قرار المالك 2026-12-14) المتجر يرفض الكمية الأكبر مما بقي، بدل الاكتفاء بالرفض عند التأكيد. حالة سطر جديدة CartLineStatus::NotEnoughStock تحسبها PricingService::priceLines (مجموع كل أسطر التركيبة مقابل stock_qty)، فتصل لكل مسارات السلة والـ quote والطلب دون تكرار - placeOrder يقفل التركيبات ويعيد الفحص فلا يمر طلب بعد نقص المخزون.
+      - الإضافة تُسعّر بكمية السطر بعد الإضافة، وتعديل الكمية يُرفض بـ 409 ITEM_UNAVAILABLE (لم يكن يفحص شيئاً قبل ذلك). removeUnavailable لا يحذف هذه الأسطر. merge بعد الدخول يتجاهلها كغير المتاح (كما كان).
+      - لا يُرسل للمتجر عدد القطع الباقية (قرار REQ11) - الحالة وحدها.
+      - الحجز يبقى عند التأكيد لا عند الطلب، فعدة طلبات معلّقة قد تتجاوز المخزون معاً؛ التأكيد يرفض ما زاد بـ OUT_OF_STOCK.
+
   REQ11:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 10 و11)'
     date: '2026-12-14'
@@ -1752,7 +1772,9 @@ paths:
     post:
       tags: [Cart]
       summary: إضافة تركيبة للسلة
-      description: إن وُجد السطر تُضاف الكمية إليه (والمجموع بحد أقصى 999).
+      description: |
+        إن وُجد السطر تُضاف الكمية إليه (والمجموع بحد أقصى 999). مجموعٌ أكبر مما بقي من تركيبة متابعة المخزون يُرجع
+        409 ITEM_UNAVAILABLE مع details.lines [{variant_id, status: not_enough_stock}] ولا يتغيّر السطر (REQ12).
       operationId: addCartItem
       security: [{storeToken: []}]
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
@@ -1772,6 +1794,7 @@ paths:
     patch:
       tags: [Cart]
       summary: تعديل كمية سطر
+      description: كمية أكبر مما بقي من تركيبة متابعة المخزون تُرجع 409 ITEM_UNAVAILABLE بـ not_enough_stock ولا تُحفظ (REQ12).
       operationId: updateCartItem
       security: [{storeToken: []}]
       requestBody:
@@ -5372,8 +5395,11 @@ components:
         variant_label: {type: string, nullable: true}
         status:
           type: string
-          enum: [ok, price_changed, unavailable, removed]
-          description: '`unavailable` و`removed` (مخفي أو مؤرشف) لا يدخلان الإجمالي ويمنعان الإرسال (م 5.1)'
+          enum: [ok, price_changed, unavailable, removed, not_enough_stock]
+          description: |
+            `unavailable` و`removed` (مخفي أو مؤرشف) لا يدخلان الإجمالي ويمنعان الإرسال (م 5.1).
+            `not_enough_stock` (REQ12) - السطر يطلب أكثر مما بقي من تركيبة متابعة المخزون (كل أسطرها معاً)؛ لا يدخل
+            الإجمالي ويمنع الإرسال، ويُصلحه إنقاص الكمية. الكمية الباقية لا تُرسل للمتجر أبداً. DELETE /cart/unavailable لا يحذفه.
         unit_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         unit_price_syp: {$ref: '#/components/schemas/Syp'}
         price_type: {$ref: '#/components/schemas/PriceType'}

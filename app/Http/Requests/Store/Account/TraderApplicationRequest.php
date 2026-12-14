@@ -39,8 +39,18 @@ class TraderApplicationRequest extends FormRequest
             ],
             'district_other' => ['nullable', 'required_without:district_id', 'string', 'max:120'],
             'address' => ['required', 'string', 'max:255'],
-            'phone' => [Rule::requiredIf($this->user()->phone === null), 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN],
+            'phone' => [Rule::requiredIf($this->user()->phone === null), 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN, Rule::unique('users', 'phone')->ignore($this->user()->id)],
             'cr_image' => ['nullable', File::types(['jpg', 'jpeg', 'png', 'webp'])->max(5 * 1024)],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'phone.unique' => __('auth.phone_taken'),
         ];
     }
 }

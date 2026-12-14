@@ -81,6 +81,17 @@ describe('/me', function () {
             ->assertJsonPath('data.email', 'a@example.com');
     });
 
+    it('keeps one account per phone when the phone changes', function () {
+        $user = User::factory()->create(['phone' => '+963944123456']);
+        User::factory()->create(['phone' => '+963933000111']);
+        $token = storeUserToken($user);
+
+        $this->withToken($token)->patchJson(route('store.me.update'), ['phone' => '0944 123 456'])->assertOk();
+        $this->withToken($token)->patchJson(route('store.me.update'), ['phone' => '0933000111'])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.phone.0', 'رقم الهاتف مستخدم بحساب آخر.');
+    });
+
     it('does not let a trader clear their phone', function () {
         $trader = User::factory()->trader()->create(['phone' => '+963944123456']);
 
@@ -230,6 +241,15 @@ describe('trader application', function () {
             ->assertJsonPath('data.trader_status', 'pending')
             ->assertJsonPath('data.pricing_tier', 'retail')
             ->assertJsonPath('data.can_checkout', true);
+    });
+
+    it('refuses an application with a phone used by another account', function () {
+        User::factory()->create(['phone' => '+963933000111']);
+
+        $this->withToken(storeUserToken(User::factory()->create(['phone' => null])))
+            ->postJson(route('store.me.trader-application'), shopInput(['phone' => '0933000111']))
+            ->assertUnprocessable()
+            ->assertJsonPath('details.phone.0', 'رقم الهاتف مستخدم بحساب آخر.');
     });
 
     it('requires a phone when the account has none', function () {

@@ -4,6 +4,7 @@ use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
 use App\Enums\UserStatus;
+use App\Models\AuditLog;
 use App\Models\Order;
 use App\Models\OrderStatusHistory;
 use App\Models\PaymentReceipt;
@@ -254,7 +255,7 @@ describe('actions', function () {
             ->assertJsonPath('data.cancelled_by', 'admin')
             ->assertJsonPath('data.is_fraud', true)
             ->assertJsonPath('data.phone_matches_blocked', true)
-            ->assertJsonPath('data.available_actions', []);
+            ->assertJsonPath('data.available_actions', ['unmark_fraud']);
 
         expect($this->customer->fresh())
             ->status->toBe(UserStatus::Blocked)
@@ -264,6 +265,36 @@ describe('actions', function () {
 
         $this->app['auth']->forgetGuards();
         $this->withToken($customerToken)->getJson('/api/v1/me')->assertUnauthorized();
+    });
+
+    it('lets the owner take off a fraud mark set by mistake, keeping the block', function () {
+        panelAs('owner');
+        $order = panelOrder(OrderStatus::Cancelled, ['is_fraud' => true]);
+        $this->customer->update(['status' => UserStatus::Blocked]);
+
+        $this->postJson(route('admin.orders.unmark-fraud', $order))
+            ->assertOk()
+            ->assertJsonPath('data.is_fraud', false)
+            ->assertJsonPath('data.status', 'CANCELLED')
+            ->assertJsonPath('data.available_actions', []);
+
+        expect($this->customer->fresh()->status)->toBe(UserStatus::Blocked)
+            ->and(AuditLog::query()->where('action', 'order.fraud_removed')->sole())
+            ->before->toBe(['is_fraud' => true])
+            ->after->toBe(['is_fraud' => false]);
+
+        $this->postJson(route('admin.orders.unmark-fraud', $order))
+            ->assertConflict()
+            ->assertJsonPath('code', 'STATE_CONFLICT');
+    });
+
+    it('does not let staff take off a fraud mark', function () {
+        panelAs('staff');
+        $order = panelOrder(OrderStatus::Cancelled, ['is_fraud' => true]);
+
+        expect($this->getJson(route('admin.orders.show', $order))->json('data.available_actions'))->not->toContain('unmark_fraud');
+        $this->postJson(route('admin.orders.unmark-fraud', $order))->assertForbidden();
+        expect($order->fresh()->is_fraud)->toBeTrue();
     });
 
     it('cancels without blocking', function () {

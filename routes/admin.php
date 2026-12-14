@@ -143,6 +143,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(O
         Route::post('{order}/advance', 'advance')->whereNumber('order')->name('advance');
         Route::post('{order}/revert', 'revert')->whereNumber('order')->middleware('can:'.Abilities::ORDERS_REVERT)->name('revert');
         Route::post('{order}/cancel', 'cancel')->whereNumber('order')->name('cancel');
+        Route::post('{order}/unmark-fraud', 'unmarkFraud')->whereNumber('order')->middleware('can:'.Abilities::ORDERS_REVERT)->name('unmark-fraud');
         Route::post('{order}/notes', 'addNote')->whereNumber('order')->name('notes.store');
         Route::get('{order}/receipts/{receiptId}', 'receiptUrl')->whereNumber(['order', 'receiptId'])->name('receipts.show');
     });

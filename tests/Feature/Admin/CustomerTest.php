@@ -60,6 +60,53 @@ describe('list', function () {
         'local phone' => [fn () => User::factory()->customer()->create(['phone' => '+963944123456']), fn () => ['q' => '0944 123 456']],
     ]);
 
+    it('sorts by orders, confirmed purchases and sign-up date, newest first on equal values', function (string $sort, array $order) {
+        customersPanelAs('staff');
+        $users = [
+            'a' => User::factory()->customer()->create(['created_at' => '2026-03-01 10:00:00']),
+            'b' => User::factory()->customer()->create(['created_at' => '2026-03-03 10:00:00']),
+            'c' => User::factory()->customer()->create(['created_at' => '2026-03-02 10:00:00']),
+            'd' => User::factory()->customer()->create(['created_at' => '2026-03-04 10:00:00']),
+        ];
+        // a: 3 orders, 30.00 confirmed. c: 2 orders, 50.00 confirmed. b and d: none (a tie, d is newer).
+        Order::factory()->count(3)->for($users['a'])->create(['status' => OrderStatus::Delivered, 'total' => '10.00']);
+        Order::factory()->for($users['c'])->create(['status' => OrderStatus::Delivered, 'total' => '50.00']);
+        Order::factory()->for($users['c'])->create(['status' => OrderStatus::Cancelled, 'total' => '999.00']);
+
+        $ids = collect($this->getJson(route('admin.customers.index', ['sort' => $sort]))->assertOk()->json('data'))->pluck('id')->all();
+
+        expect($ids)->toBe(array_map(fn (string $key) => $users[$key]->id, $order));
+    })->with([
+        'most orders' => ['-orders', ['a', 'c', 'd', 'b']],
+        'fewest orders' => ['orders', ['d', 'b', 'c', 'a']],
+        'most purchases' => ['-total', ['c', 'a', 'd', 'b']],
+        'fewest purchases, none first' => ['total', ['d', 'b', 'a', 'c']],
+        'newest sign-up' => ['-created', ['d', 'b', 'c', 'a']],
+        'oldest sign-up' => ['created', ['a', 'c', 'b', 'd']],
+    ]);
+
+    it('filters by sign-up date in Damascus days', function () {
+        customersPanelAs('staff');
+        $late = User::factory()->customer()->create(['created_at' => '2026-03-01 22:30:00']);
+        User::factory()->customer()->create(['created_at' => '2026-03-01 20:00:00']);
+
+        $this->getJson(route('admin.customers.index', ['from' => '2026-03-02', 'to' => '2026-03-02']))
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $late->id);
+    });
+
+    it('validates the sort and the dates', function (array $query, string $field) {
+        customersPanelAs('staff');
+
+        $this->getJson(route('admin.customers.index', $query))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors([$field], 'details');
+    })->with([
+        'unknown sort' => [['sort' => 'name'], 'sort'],
+        'to before from' => [['from' => '2026-03-05', 'to' => '2026-03-01'], 'to'],
+        'not a date' => [['from' => '05/03/2026'], 'from'],
+    ]);
+
     it('gives the trader status of traders', function () {
         customersPanelAs('staff');
         User::factory()->trader(TraderStatus::Suspended)->create();

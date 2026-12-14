@@ -134,6 +134,18 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ9:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 9)'
+    date: '2026-12-14'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'اللوحة - قائمة الزبائن - رؤوس الأعمدة ترسل sort - orders/-orders (الطلبات)، total/-total (المشتريات المؤكدة)، created/-created (التسجيل). الافتراضي -created.'
+      - 'اللوحة - بطاقة "زبائن جدد هذا الشهر" - GET /admin/customers?from={أول الشهر}&to={اليوم} ثم meta.total، والنقر يفتح القائمة بنفس الفلتر (أيام دمشق).'
+      - 'المتجر - التسجيل وحسابي وطلب التاجر - 422 على phone برسالة "رقم الهاتف مستخدم بحساب آخر."؛ اعرضوا details.phone.0 تحت الحقل كما هي.'
+      - 'اللوحة - زر "إزالة علامة الاحتيال" في بطاقة حالة الطلب حين available_actions فيها unmark_fraud (المالك) - POST /admin/orders/{id}/unmark-fraud بلا body، والرد تفاصيل الطلب. حظر الزبون يبقى (زره منفصل).'
+    behavior:
+      - 'رقم الهاتف لحساب واحد، والحساب المحظور يحجز رقمه. الهاتف الاختياري لا يُفحص إن لم يُرسل.'
+      - 'phone_matches_blocked في تفاصيل التاجر يبقى false (لا حساب آخر بنفس الرقم). في تفاصيل الطلب لم يتغيّر - يقارن هاتف المستلم بالحسابات المحظورة.'
   REQ8:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 8)'
     date: '2026-12-13'
@@ -309,6 +321,17 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ9:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 9)'
+    date: '2026-12-14'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) أربعة طلبات من فريق الواجهة.
+      - قائمة الزبائن - sort (orders وtotal وcreated، و"-" تنازلي، الافتراضي -created) ثم id تنازلياً عند التساوي. confirmed_total لمن بلا طلبات NULL، وMySQL يرتّبه أدنى القيم فيطابق الصفر. from وto على created_at بأيام دمشق كقائمة الطلبات.
+      - (قرار المالك 2026-12-14) رقم الهاتف لحساب واحد، ورقم الحساب المحظور محجوز. فهرس unique على users.phone (أكثر من NULL مسموح) بدل الفهرس العادي، وRule::unique بعد التطبيع في التسجيل و/me وطلب التاجر (رسالة auth.phone_taken). الـ migration يتوقف ويسرد الحسابات إن وجد أرقاماً مشتركة، ليقرر أحد أي حساب يبقى له الرقم. قاعدة التطوير في Docker لم يكن فيها تكرار.
+      - phone_matches_blocked في تفاصيل التاجر (حساب محظور آخر بنفس الرقم) صار false دائماً، باقٍ للتوافق. اختبار TraderTest الذي كان ينشئ حسابين بنفس الرقم صار يتحقق أن القاعدة ترفض ذلك، ومساعده pendingTrader يعطي كل متقدّم رقماً.
+      - (قرار المالك 2026-12-14) POST /admin/orders/{id}/unmark-fraud بقدرة orders.revert (المالك فقط، بلا قدرة جديدة فالمالك يبقى بـ 16). تحديث مشروط (is_fraud = true) فطلبان معاً لا يُسجّلان مرتين، وتدقيق order.fraud_removed. لا سطر في admin_timeline لأن الخط الزمني هو سجل الحالات الذي يراه الزبون أيضاً. الحظر لا يتغيّر.
+      - المسارات صارت 155 (RouteListTest وPermissionMatrixTest محدّثان).
+
   REQ8:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 8)'
     date: '2026-12-13'
@@ -1310,6 +1333,9 @@ paths:
       description: |
         يُرجع رمزاً فوراً، فلا يُشترط تفعيل البريد (م 4.1). حساب التاجر يبدأ `pending` بمصدر `signup`
         ولا يطلب حتى يُقبل. البريد المكرر يُرجع 422 على الحقل `email`.
+        الهاتف لحساب واحد (REQ9): رقم يستعمله حساب آخر، محظوراً كان أو لا، يُرجع 422 على `phone`
+        («رقم الهاتف مستخدم بحساب آخر.»). المقارنة بعد التطبيع، فـ 0944 123 456 و+963944123456 رقم واحد.
+        الهاتف الاختياري لا يُفحص إن لم يُرسل.
       operationId: register
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
       requestBody:
@@ -1443,7 +1469,7 @@ paths:
     patch:
       tags: [Account]
       summary: تعديل الاسم والهاتف ولغة الرسائل
-      description: البريد لا يُعدّل من هنا (م 4.2).
+      description: البريد لا يُعدّل من هنا (م 4.2). هاتف يستعمله حساب آخر يُرجع 422 على `phone` (REQ9)، ورقم الحساب نفسه مقبول.
       operationId: updateMe
       security: [{storeToken: []}]
       requestBody:
@@ -1641,7 +1667,7 @@ paths:
       summary: طلب ترقية لتاجر، أو إعادة التقديم بعد الرفض
       description: |
         مسموح لزبون بلا ملف تاجر (المصدر `upgrade`) أو لتاجر `rejected`. غير ذلك يُرجع 409 `STATE_CONFLICT`.
-        الزبون يبقى يطلب بالمفرق أثناء الانتظار (م 4.3).
+        الزبون يبقى يطلب بالمفرق أثناء الانتظار (م 4.3). هاتف يستعمله حساب آخر يُرجع 422 على `phone` (REQ9).
       operationId: submitTraderApplication
       security: [{storeToken: []}]
       requestBody:
@@ -2388,6 +2414,25 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/orders/{id}/unmark-fraud:
+    post:
+      tags: [Admin Orders]
+      summary: إزالة علامة الاحتيال عن طلب عُلّم بالخطأ (المالك فقط)
+      description: |
+        is_fraud يصير false، بلا body. الطلب غير المعلّم يُرجع 409 STATE_CONFLICT. حظر الزبون لا يتغيّر
+        (له زره). يُسجَّل في التدقيق order.fraud_removed، ولا سطر في admin_timeline (الخط الزمني هو سجل
+        الحالات الذي يرى الزبونُ نسخته). available_actions فيها unmark_fraud حين يُسمح. (REQ9)
+      operationId: adminUnmarkOrderFraud
+      x-ability: orders.revert
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {$ref: '#/components/responses/AdminOrder'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
 
   /admin/orders/{id}/cancel:
     post:
@@ -3249,6 +3294,20 @@ paths:
           in: query
           description: الاسم أو البريد أو الهاتف
           schema: {type: string}
+        - name: sort
+          in: query
+          description: |
+            الترتيب (REQ9)، و"-" تنازلي. orders بـ orders_count، وtotal بـ confirmed_total (من بلا طلبات أدنى)،
+            وcreated بتاريخ التسجيل. الافتراضي -created (الأحدث أولاً). عند التساوي الأحدث تسجيلاً أولاً.
+          schema: {type: string, enum: [orders, -orders, total, -total, created, -created], default: -created}
+        - name: from
+          in: query
+          description: من تاريخ التسجيل، يوم بتوقيت دمشق شاملاً (REQ9)
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          description: إلى تاريخ التسجيل، يوم بتوقيت دمشق شاملاً. قبل from ← 422 على to (REQ9)
+          schema: {type: string, format: date}
         - {$ref: '#/components/parameters/Page'}
         - {$ref: '#/components/parameters/AdminPerPage'}
       responses:
@@ -5489,7 +5548,7 @@ components:
         available_actions:
           type: array
           description: كما في AdminOrderDetail - الإجراءات المسموحة للحالة الحالية ولقدرات المستخدم (REQ8)
-          items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer]}
+          items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer, unmark_fraud]}
         advance_to:
           type: array
           description: كما في AdminOrderDetail - الحالات التي يمكن التقدم إليها، الأولى هي الخطوة التالية (REQ8)
@@ -5530,7 +5589,7 @@ components:
             available_actions:
               type: array
               description: الإجراءات المسموحة للحالة الحالية ولقدرات المستخدم
-              items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer]}
+              items: {type: string, enum: [confirm, reject_receipt, advance, revert, cancel, block_customer, unmark_fraud]}
             advance_to:
               type: array
               description: الحالات التي يمكن التقدم إليها
@@ -5833,7 +5892,7 @@ components:
               format: uri
               nullable: true
               description: رابط موقّع صالح 5 دقائق لصورة السجل التجاري
-            phone_matches_blocked: {type: boolean, description: حساب محظور آخر بنفس الهاتف (T22)}
+            phone_matches_blocked: {type: boolean, description: 'حساب محظور آخر بنفس الهاتف (T22). منذ REQ9 الهاتف لحساب واحد، فيبقى false؛ باقٍ للتوافق'}
             user_status: {type: string, enum: [active, blocked]}
             history:
               type: array

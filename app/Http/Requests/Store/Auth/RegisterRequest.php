@@ -36,7 +36,8 @@ class RegisterRequest extends FormRequest
             'name' => ['required', 'string', 'max:120'],
             'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')],
             'password' => ['required', 'string', 'min:8'],
-            'phone' => [Rule::requiredIf($isTrader), 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN],
+            // One account per phone, a blocked one's included (REQ9); compared after normalizing.
+            'phone' => [Rule::requiredIf($isTrader), 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN, Rule::unique('users', 'phone')],
             'locale' => ['nullable', Rule::in(['ar', 'en'])],
 
             'shop_name' => ['exclude_unless:type,trader', 'required', 'string', 'max:150'],
@@ -58,6 +59,7 @@ class RegisterRequest extends FormRequest
     {
         return [
             'email.unique' => __('auth.email_taken'),
+            'phone.unique' => __('auth.phone_taken'),
         ];
     }
 }

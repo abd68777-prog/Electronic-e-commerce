@@ -9,8 +9,10 @@ use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Models\TraderProfile;
 use App\Models\User;
+use App\Services\Orders\AdminOrderService;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -20,6 +22,11 @@ class CustomerService
 {
     /** Orders that count towards confirmed_total: confirmed and every later step. */
     public const CONFIRMED_STATUSES = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
+
+    /** The customers list's sorts: a leading "-" is descending. */
+    public const SORTS = ['orders', '-orders', 'total', '-total', 'created', '-created'];
+
+    private const SORT_COLUMNS = ['orders' => 'orders_count', 'total' => 'confirmed_total', 'created' => 'created_at'];
 
     public function __construct(
         private readonly AccountService $account,
@@ -44,20 +51,28 @@ class CustomerService
     }
 
     /**
-     * Store accounts, newest first, with orders_count and confirmed_total.
+     * Store accounts with orders_count and confirmed_total, newest first unless sorted. from/to are
+     * Damascus dates on the sign-up date. Equal values keep the newest account first.
      *
-     * @param  array{type?: string, status?: string, q?: string}  $filters
+     * @param  array{type?: string, status?: string, q?: string, sort?: string, from?: string, to?: string}  $filters
      * @return Builder<User>
      */
     public function customersQuery(array $filters): Builder
     {
+        $sort = $filters['sort'] ?? '-created';
+        $column = self::SORT_COLUMNS[ltrim($sort, '-')];
+
         return $this->withOrderTotals(User::query())
             ->whereIn('type', [UserType::Customer, UserType::Trader])
             ->with('traderProfile')
             ->when(isset($filters['type']), fn ($query) => $query->where('type', $filters['type']))
             ->when(isset($filters['status']), fn ($query) => $query->where('status', $filters['status']))
+            ->when(isset($filters['from']), fn ($query) => $query->where('created_at', '>=', Carbon::parse($filters['from'], AdminOrderService::TIMEZONE)->startOfDay()->utc()))
+            ->when(isset($filters['to']), fn ($query) => $query->where('created_at', '<=', Carbon::parse($filters['to'], AdminOrderService::TIMEZONE)->endOfDay()->utc()))
             ->when(filled($filters['q'] ?? null), fn ($query) => $query->where(fn ($match) => $this->matchPerson($match, $filters['q'])))
-            ->latest('id');
+            // A customer without orders has a NULL confirmed_total, which MySQL sorts as the lowest.
+            ->orderBy($column, str_starts_with($sort, '-') ? 'desc' : 'asc')
+            ->orderByDesc('id');
     }
 
     /**

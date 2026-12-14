@@ -10,6 +10,7 @@ use App\Models\TraderProfile;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\ProductDisplayService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Event;
 use Smartlife\Locations\Models\Governorate;
 
@@ -29,7 +30,8 @@ function tradersPanelAs(string $type): User
 
 function pendingTrader(array $attributes = []): User
 {
-    $user = User::factory()->customer()->create(['phone' => '+963944123456']);
+    // Each applicant gets its own phone: a phone belongs to one account (REQ9).
+    $user = User::factory()->customer()->create();
     TraderProfile::factory()->for($user)->create($attributes);
 
     return $user;
@@ -68,7 +70,7 @@ describe('list', function () {
             ->assertJsonPath('data.0.id', $old->id)
             ->assertJsonPath('data.1.id', $new->id)
             ->assertJsonPath('data.0.status', 'pending')
-            ->assertJsonPath('data.0.phone', '+963944123456');
+            ->assertJsonPath('data.0.phone', $old->phone);
     });
 
     it('lists other statuses by the latest decision first', function () {
@@ -127,13 +129,15 @@ describe('detail', function () {
             ->assertJson(fn ($json) => $json->where('data.cr_image_url', fn (string $url) => str_contains($url, 'signature='))->etc());
     });
 
-    it('flags a phone used by another blocked account', function () {
+    it('cannot meet a blocked account with the same phone any more, since a phone has one account', function () {
         tradersPanelAs('owner');
         $trader = pendingTrader();
-        User::factory()->customer()->blocked()->create(['phone' => '+963944123456']);
+
+        // REQ9: users.phone is unique, so phone_matches_blocked of a trader stays false.
+        expect(fn () => User::factory()->customer()->blocked()->create(['phone' => $trader->phone]))->toThrow(UniqueConstraintViolationException::class);
 
         $this->getJson(route('admin.traders.show', $trader->id))
-            ->assertJsonPath('data.phone_matches_blocked', true)
+            ->assertJsonPath('data.phone_matches_blocked', false)
             ->assertJsonPath('data.cr_image_url', null);
     });
 

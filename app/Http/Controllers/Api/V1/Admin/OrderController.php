@@ -73,6 +73,11 @@ class OrderController extends Controller
         return AdminOrderResource::make($this->machine->revert($order, $request->user(), $request->validated('reason')));
     }
 
+    public function unmarkFraud(Request $request, Order $order): AdminOrderResource
+    {
+        return AdminOrderResource::make($this->orders->unmarkFraud($order, $request->user()));
+    }
+
     public function cancel(AdminCancelOrderRequest $request, Order $order): AdminOrderResource
     {
         return AdminOrderResource::make($this->orders->cancel(

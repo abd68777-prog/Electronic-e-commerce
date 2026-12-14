@@ -95,6 +95,7 @@ function adminRouteMatrix(): array
         'GET admin/orders/{order}/receipts/{receiptId}' => ['GET', 'admin/orders/{order}/receipts/{receiptId}', ['orders.manage']],
         'POST admin/orders/{order}/reject-receipt' => ['POST', 'admin/orders/{order}/reject-receipt', ['orders.manage']],
         'POST admin/orders/{order}/revert' => ['POST', 'admin/orders/{order}/revert', ['orders.manage', 'orders.revert']],
+        'POST admin/orders/{order}/unmark-fraud' => ['POST', 'admin/orders/{order}/unmark-fraud', ['orders.manage', 'orders.revert']],
         'GET admin/pages' => ['GET', 'admin/pages', ['content.manage']],
         'GET admin/pages/{key}' => ['GET', 'admin/pages/{key}', ['content.manage']],
         'PUT admin/pages/{key}' => ['PUT', 'admin/pages/{key}', ['content.manage']],

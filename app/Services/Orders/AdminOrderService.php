@@ -7,6 +7,7 @@ use App\Enums\ActorType;
 use App\Enums\AuditType;
 use App\Enums\OrderStatus;
 use App\Enums\UserStatus;
+use App\Exceptions\ApiException;
 use App\Models\Order;
 use App\Models\OrderNote;
 use App\Models\OrderStatusHistory;
@@ -130,6 +131,27 @@ class AdminOrderService
         });
     }
 
+    /**
+     * Takes the fraud mark off an order marked by mistake (the owner, orders.revert). The customer's
+     * block, if any, stays: it has its own action. Audited; no timeline line, since the timeline is
+     * the status history the customer sees too. 409 STATE_CONFLICT when the order is not marked.
+     */
+    public function unmarkFraud(Order $order, User $owner): Order
+    {
+        return DB::transaction(function () use ($order): Order {
+            $changed = Order::query()->whereKey($order->id)->where('is_fraud', true)->update(['is_fraud' => false]);
+
+            if ($changed === 0) {
+                throw ApiException::make('STATE_CONFLICT', 409, ['current_status' => $order->status->value]);
+            }
+
+            $order->refresh();
+            $this->audit->log(AuditType::Order, 'order.fraud_removed', $order, ['is_fraud' => true], ['is_fraud' => false]);
+
+            return $order;
+        });
+    }
+
     public function addNote(Order $order, User $admin, string $body): OrderNote
     {
         return DB::transaction(function () use ($order, $admin, $body): OrderNote {
@@ -141,7 +163,7 @@ class AdminOrderService
     }
 
     /**
-     * @return list<string> among confirm, reject_receipt, advance, revert, cancel, block_customer
+     * @return list<string> among confirm, reject_receipt, advance, revert, cancel, block_customer, unmark_fraud
      */
     public function availableActions(Order $order, User $viewer): array
     {
@@ -170,6 +192,10 @@ class AdminOrderService
 
         if (! $order->user->isBlocked() && $viewer->can(Abilities::CUSTOMERS_BLOCK)) {
             $actions[] = 'block_customer';
+        }
+
+        if ($order->is_fraud && $viewer->can(Abilities::ORDERS_REVERT)) {
+            $actions[] = 'unmark_fraud';
         }
 
         return $actions;

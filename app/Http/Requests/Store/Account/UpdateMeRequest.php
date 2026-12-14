@@ -32,8 +32,18 @@ class UpdateMeRequest extends FormRequest
 
         return [
             'name' => ['sometimes', 'required', 'string', 'max:120'],
-            'phone' => ['sometimes', $needsPhone ? 'required' : 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN],
+            'phone' => ['sometimes', $needsPhone ? 'required' : 'nullable', 'string', 'max:20', 'regex:'.Phone::PATTERN, Rule::unique('users', 'phone')->ignore($this->user()->id)],
             'locale' => ['sometimes', 'required', Rule::in(['ar', 'en'])],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'phone.unique' => __('auth.phone_taken'),
         ];
     }
 }

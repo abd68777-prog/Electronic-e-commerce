@@ -136,6 +136,27 @@ describe('POST /auth/register', function () {
             'type' => 'customer', 'name' => 'أحمد', 'email' => 'a@example.com', 'password' => 'secret-pass', 'phone' => '0944 123 456',
         ])->assertCreated()->assertJsonPath('data.user.phone', '+963944123456');
     });
+
+    it('rejects a phone already used by another account, written in any form', function (Closure $owner) {
+        $owner();
+
+        $this->postJson(route('store.auth.register'), [
+            'type' => 'customer', 'name' => 'أحمد', 'email' => 'a@example.com', 'password' => 'secret-pass', 'phone' => '0944 123 456',
+        ])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.phone.0', 'رقم الهاتف مستخدم بحساب آخر.');
+    })->with([
+        'an active account' => [fn () => User::factory()->customer()->create(['phone' => '+963944123456'])],
+        'a blocked account' => [fn () => User::factory()->customer()->blocked()->create(['phone' => '+963944123456'])],
+    ]);
+
+    it('lets several accounts sign up without a phone', function () {
+        User::factory()->customer()->create(['phone' => null]);
+
+        $this->postJson(route('store.auth.register'), [
+            'type' => 'customer', 'name' => 'أحمد', 'email' => 'a@example.com', 'password' => 'secret-pass',
+        ])->assertCreated()->assertJsonPath('data.user.phone', null);
+    });
 });
 
 describe('POST /auth/login', function () {

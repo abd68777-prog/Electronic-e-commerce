@@ -96,6 +96,10 @@ Route::middleware(['admin.auth', 'can:'.Abilities::PRODUCTS_MANAGE])->controller
     ->prefix('products')->name('products.')->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
+        // Several products at once (REQ11): {ids: [...]}, at most ProductService::BULK_MAX.
+        Route::patch('visibility', 'bulkVisibility')->name('bulk-visibility');
+        Route::patch('category', 'bulkCategory')->name('bulk-category');
+        Route::delete('/', 'bulkDestroy')->middleware('can:'.Abilities::CATALOG_DELETE)->name('bulk-destroy');
         Route::get('{product}', 'show')->whereNumber('product')->name('show');
         Route::patch('{product}', 'update')->whereNumber('product')->name('update');
         Route::delete('{product}', 'destroy')->whereNumber('product')->middleware('can:'.Abilities::CATALOG_DELETE)->name('destroy');

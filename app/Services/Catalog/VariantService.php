@@ -183,7 +183,13 @@ class VariantService
 
             foreach ($updates as $update) {
                 $variant = $variants->get($update['id']);
-                $variant->fill(array_intersect_key($update, array_flip([...self::PRICE_FIELDS, 'is_available', 'sort', 'barcode'])));
+                $variant->fill(array_intersect_key($update, array_flip([...self::PRICE_FIELDS, 'is_available', 'stock_qty', 'sort', 'barcode'])));
+
+                // A tracked stock that changes sets the availability (none left: not available,
+                // some: available again), unless the same update says otherwise (REQ11).
+                if ($variant->isDirty('stock_qty') && $variant->stock_qty !== null && ! array_key_exists('is_available', $update)) {
+                    $variant->is_available = $variant->stock_qty > 0;
+                }
 
                 $variant->save();
 

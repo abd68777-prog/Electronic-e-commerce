@@ -27,6 +27,9 @@ use Illuminate\Validation\ValidationException;
  */
 class ProductService
 {
+    /** The most products one bulk action takes. */
+    public const BULK_MAX = 100;
+
     /** Columns ProductDisplayService derives; they are not audited. */
     public const DERIVED = [
         'search_text', 'display_variant_id', 'display_retail_price', 'display_compare_at_price',
@@ -56,6 +59,8 @@ class ProductService
                 'activeVariants as active_variants_count',
                 'activeVariants as priced_variants_count' => fn ($query) => $query->whereNotNull('retail_price'),
             ])
+            // The stock of the active variants that track it; NULL when none does (REQ11).
+            ->withSum('activeVariants as stock_qty', 'stock_qty')
             ->addSelect(['single_variant_id' => Variant::query()
                 ->select('id')
                 ->whereColumn('variants.product_id', 'products.id')
@@ -204,6 +209,85 @@ class ProductService
         });
 
         return $product;
+    }
+
+    /**
+     * Shows or hides several products, each as setVisibility() (audited one by one), in one
+     * transaction.
+     *
+     * @param  list<int>  $ids
+     * @return int How many products changed
+     */
+    public function bulkSetVisibility(array $ids, bool $visible): int
+    {
+        return DB::transaction(function () use ($ids, $visible): int {
+            $changed = 0;
+
+            foreach (Product::query()->whereKey($ids)->orderBy('id')->get() as $product) {
+                $before = $product->is_visible;
+                $this->setVisibility($product, $visible);
+                $changed += (int) ($before !== $product->is_visible);
+            }
+
+            return $changed;
+        });
+    }
+
+    /**
+     * Moves several products to one leaf category, each audited as product.updated, in one
+     * transaction. The wholesale price follows the new category's percentage (recompute).
+     *
+     * @param  list<int>  $ids
+     * @return int How many products changed
+     */
+    public function bulkMoveToCategory(array $ids, int $categoryId): int
+    {
+        $this->assertLeafCategory($categoryId);
+
+        return DB::transaction(function () use ($ids, $categoryId): int {
+            $changed = 0;
+
+            foreach (Product::query()->whereKey($ids)->orderBy('id')->get() as $product) {
+                $product->category_id = $categoryId;
+                $product->save();
+
+                if (! $product->wasChanged('category_id')) {
+                    continue;
+                }
+
+                $changed++;
+                $this->audit->logChanges(AuditType::Product, 'product.updated', $product, ['category_id']);
+                $this->revalidateMoved($product);
+                $this->display->recompute($product);
+            }
+
+            return $changed;
+        });
+    }
+
+    /**
+     * Deletes several products as delete() does, each in its own transaction (its image files go
+     * after it commits). A product in an order is kept and listed in in_use.
+     *
+     * @param  list<int>  $ids
+     * @return array{deleted: list<int>, in_use: list<int>}
+     */
+    public function bulkDelete(array $ids): array
+    {
+        $result = ['deleted' => [], 'in_use' => []];
+
+        foreach (Product::query()->whereKey($ids)->orderBy('id')->get() as $product) {
+            if ($product->orderItems()->exists()) {
+                $result['in_use'][] = $product->id;
+
+                continue;
+            }
+
+            $this->delete($product);
+            $result['deleted'][] = $product->id;
+        }
+
+        return $result;
     }
 
     /**

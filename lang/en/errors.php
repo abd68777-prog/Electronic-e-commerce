@@ -12,6 +12,7 @@ return [
     'LOGIN_THROTTLED' => 'Too many login attempts. Please try again shortly.',
     'PRODUCT_UNAVAILABLE' => 'This product is currently unavailable.',
     'ITEM_UNAVAILABLE' => 'An item is no longer available.',
+    'OUT_OF_STOCK' => 'There is not enough stock for this order.',
     'PRICE_CHANGED' => 'Some prices have changed, please review your order',
     'COUPON_INVALID' => 'The coupon is not valid.',
     'GOVERNORATE_DISABLED' => 'Delivery is not available to this governorate.',

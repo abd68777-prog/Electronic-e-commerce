@@ -41,6 +41,8 @@ class AdminVariantResource extends JsonResource
             ]),
             'compare_at_price' => $this->compare_at_price,
             'is_available' => $this->is_available,
+            // Pieces left; null = not tracked (REQ11). Panel only, never in a store response.
+            'stock_qty' => $this->stock_qty,
             'sort' => $this->sort,
             'status' => $this->status->value,
         ];

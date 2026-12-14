@@ -1,9 +1,12 @@
 <?php
 
+use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\TraderStatus;
 use App\Enums\UserType;
 use App\Events\TraderStatusChanged;
 use App\Models\Category;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\ProductImage;
 use App\Models\TraderProfile;
@@ -11,6 +14,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\ProductDisplayService;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Smartlife\Locations\Models\Governorate;
 
@@ -100,6 +104,96 @@ describe('list', function () {
         $this->getJson(route('admin.traders.index'))
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['status'], 'details');
+    });
+
+    it('gives each trader its orders, confirmed wholesale purchases and who decided', function () {
+        $owner = tradersPanelAs('owner');
+        $trader = User::factory()->trader()->create();
+        $trader->traderProfile->update(['decided_by' => $owner->id]);
+        Order::factory()->for($trader)->create(['type' => OrderType::Wholesale, 'status' => OrderStatus::Delivered, 'total' => '100.50']);
+        Order::factory()->for($trader)->create(['type' => OrderType::Wholesale, 'status' => OrderStatus::Confirmed, 'total' => '50.00']);
+        Order::factory()->for($trader)->create(['type' => OrderType::Wholesale, 'status' => OrderStatus::Cancelled, 'total' => '999.00']);
+        Order::factory()->for($trader)->create(['type' => OrderType::Retail, 'status' => OrderStatus::Delivered, 'total' => '999.00']);
+
+        $this->getJson(route('admin.traders.index', ['status' => 'approved']))
+            ->assertJsonPath('data.0.orders_count', 4)
+            ->assertJsonPath('data.0.wholesale_total', '150.50')
+            ->assertJsonPath('data.0.decided_by', ['id' => $owner->id, 'name' => 'المالك']);
+        $this->getJson(route('admin.traders.show', $trader->id))
+            ->assertJsonPath('data.orders_count', 4)
+            ->assertJsonPath('data.wholesale_total', '150.50')
+            ->assertJsonPath('data.decided_by.id', $owner->id);
+    });
+
+    it('gives no decider to a pending application and zero to a trader without orders', function () {
+        tradersPanelAs('owner');
+        pendingTrader();
+
+        $this->getJson(route('admin.traders.index', ['status' => 'pending']))
+            ->assertJsonPath('data.0.decided_by', null)
+            ->assertJsonPath('data.0.orders_count', 0)
+            ->assertJsonPath('data.0.wholesale_total', '0.00');
+    });
+
+    it('sorts by orders and wholesale purchases, then in the default order', function (string $sort, array $order) {
+        tradersPanelAs('owner');
+        $traders = [];
+        foreach (['a' => 2, 'b' => 0, 'c' => 1] as $key => $orders) {
+            $traders[$key] = User::factory()->trader()->create();
+            $traders[$key]->traderProfile->update(['decided_at' => now()->subDays(count($traders))]);
+            Order::factory()->count($orders)->for($traders[$key])->create(['type' => OrderType::Wholesale, 'status' => OrderStatus::Delivered, 'total' => $key === 'c' ? '500.00' : '10.00']);
+        }
+
+        $ids = collect($this->getJson(route('admin.traders.index', ['status' => 'approved', 'sort' => $sort]))->assertOk()->json('data'))->pluck('id')->all();
+
+        expect($ids)->toBe(array_map(fn (string $key) => $traders[$key]->id, $order));
+    })->with([
+        'most orders' => ['-orders', ['a', 'c', 'b']],
+        'fewest orders' => ['orders', ['b', 'c', 'a']],
+        'most purchases' => ['-total', ['c', 'a', 'b']],
+        'fewest purchases, none first' => ['total', ['b', 'a', 'c']],
+    ]);
+
+    it('refuses an unknown sort', function () {
+        tradersPanelAs('owner');
+
+        $this->getJson(route('admin.traders.index', ['status' => 'approved', 'sort' => 'name']))
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['sort'], 'details');
+    });
+
+    it('counts each status for the same search', function () {
+        tradersPanelAs('owner');
+        pendingTrader(['shop_name' => 'محل النور']);
+        pendingTrader(['shop_name' => 'متجر آخر']);
+        User::factory()->trader()->create()->traderProfile->update(['shop_name' => 'النور للجملة']);
+        User::factory()->trader(TraderStatus::Suspended)->create()->traderProfile->update(['shop_name' => 'النور']);
+
+        $this->getJson(route('admin.traders.index', ['status' => 'pending', 'q' => 'النور']))
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.status_counts', ['pending' => 1, 'approved' => 1, 'rejected' => 0, 'suspended' => 1]);
+    });
+
+    it('loads the list without a query per row', function () {
+        $owner = tradersPanelAs('owner');
+        $count = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->getJson(route('admin.traders.index', ['status' => 'approved']))->assertOk();
+
+            return count(DB::getQueryLog());
+        };
+        User::factory()->trader()->create()->traderProfile->update(['decided_by' => $owner->id]);
+        $count(); // The token is checked on the first request only.
+        $one = $count();
+
+        foreach (range(1, 3) as $index) {
+            $trader = User::factory()->trader()->create();
+            $trader->traderProfile->update(['decided_by' => User::factory()->staff()->create()->id]);
+            Order::factory()->for($trader)->create(['type' => OrderType::Wholesale, 'status' => OrderStatus::Delivered]);
+        }
+
+        expect($count())->toBe($one);
     });
 
     it('is forbidden to staff', function () {

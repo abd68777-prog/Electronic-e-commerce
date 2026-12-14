@@ -14,7 +14,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class VariantsUpdateRequest extends FormRequest
 {
-    private const PRICE_FIELDS = ['retail_price', 'wholesale_price', 'compare_at_price'];
+    /** Fields only prices.manage may send: the prices, and the stock (REQ11, set like prices). */
+    private const PRICE_FIELDS = ['retail_price', 'wholesale_price', 'compare_at_price', 'stock_qty'];
 
     private const MONEY = ['sometimes', 'nullable', 'string', 'regex:/^\d{1,8}\.\d{2}$/', 'not_regex:/^0+\.00$/'];
 
@@ -38,6 +39,7 @@ class VariantsUpdateRequest extends FormRequest
             'variants.*.wholesale_price' => self::MONEY,
             'variants.*.compare_at_price' => self::MONEY,
             'variants.*.is_available' => ['sometimes', 'boolean'],
+            'variants.*.stock_qty' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:1000000'],
             'variants.*.sort' => ['sometimes', 'integer', 'min:0'],
             'variants.*.barcode' => ['sometimes', 'nullable', 'string', 'regex:'.VariantService::BARCODE_PATTERN, 'distinct'],
         ];

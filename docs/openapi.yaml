@@ -134,6 +134,19 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ11:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 10 و11)'
+    date: '2026-12-14'
+    applies_to: اللوحة
+    todo:
+      - 'اللوحة - التجار - عمودا orders_count وwholesale_total ("—" للصفر)، و"بواسطة {decided_by.name}" تحت decided_at، وsort (orders/-orders، total/-total)، وأعداد التبويبات من meta.status_counts بدل أربعة طلبات.'
+      - 'اللوحة - المنتجات - تحت السعر "جملة {display_wholesale_price}" للمالك (الحقل غائب للموظف، و null - "—").'
+      - 'اللوحة - المنتجات - شريط العمليات الجماعية - PATCH /admin/products/visibility {ids, is_visible}، PATCH /admin/products/category {ids, category_id}، DELETE /admin/products {ids} (المالك). حتى 100 معرّف. الرد {changed} أو {deleted, in_use} - اعرضوا in_use كـ "بقيت n لأنها في طلبات".'
+      - 'اللوحة - المخزون - عمود stock_qty في قائمة المنتجات (null - لا متابعة)، وحقل stock_qty لكل تركيبة في جدول التركيبات يرسله المالك مع PUT .../variants (للموظف للقراءة فقط).'
+      - 'اللوحة - تأكيد الطلب - 409 OUT_OF_STOCK - اعرضوا details.items (اسم المنتج، المطلوب qty، الباقي stock_qty) في صفحة الطلب.'
+    behavior:
+      - 'تأكيد الطلب (وقبول وصل شام كاش) يخصم من التركيبات المتابعة، والصفر يجعلها غير متوفرة. إلغاء طلب مؤكد يُرجع ما خُصم. المتجر لا يرى الكمية ويقبل الطلبات كما اليوم؛ النقص يظهر عند التأكيد.'
+      - 'تغيير stock_qty يضبط is_available للتركيبة ما لم يُرسل is_available في نفس البند.'
   REQ9:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 9)'
     date: '2026-12-14'
@@ -321,6 +334,17 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ11:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 10 و11)'
+    date: '2026-12-14'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) الملف 11 يضم طلب الملف 10 (التجار) وثلاثة طلبات للمنتجات.
+      - التجار - orders_count وwholesale_total باستعلامين فرعيين في استعلام القائمة، وdecidedBy محمّل معه، فلا استعلام لكل سطر (اختبار يعدّ الاستعلامات). wholesale_total لطلبات type=wholesale المؤكدة فما بعدها كما اقترحت الواجهة. التفاصيل ترث الحقول وتحسبها وحدها. decided_by مقرون بـ decided_at لا بالحالة - من أعاد التقديم بعد الرفض يبقى معه تاريخ الرفض وصاحبه. sort ثم الترتيب الافتراضي عند التساوي. status_counts بـ GROUP BY واحد على نفس q.
+      - display_wholesale_price موجود أصلاً في products (يُحسب في ProductDisplayService::recompute لتركيبة العرض) فأُظهر للقائمة لمن عنده prices.manage.
+      - العمليات الجماعية - حتى 100 معرّف (ProductService::BULK_MAX)، تعيد استعمال setVisibility وdelete وassertLeafCategory فالتدقيق لكل منتج كالمفرد. الإظهار والنقل في transaction واحدة؛ الحذف كل منتج في transaction لأن ملفات الصور تُحذف بعد الالتزام. الحذف الجزئي 200 مع in_use بدل details في خطأ.
+      - (قرار المالك 2026-12-14) المخزون - variants.stock_qty (null غير متابع، فالمنتجات الحالية كما هي) وorder_items.stock_taken (ما خُصم فعلاً، فالإلغاء يُرجعه بالضبط حتى لو بدأت متابعة التركيبة بعد التأكيد). StockService::take داخل transition التأكيد بعد قفل الطلب، يقفل التركيبات بترتيب id؛ النقص يرمي OUT_OF_STOCK فيُلغى كل شيء. restore في الإلغاء. التعديل للمالك (prices.manage كالأسعار) ويُدقّق في variant.updated؛ الخصم بالطلبات لا يُدقّق لكل تركيبة (يظهر في stock_taken وتدقيق order.confirm). المتجر يقبل الطلب بأي كمية كما اليوم - التحقق عند التأكيد كما طلب المالك.
+      - المسارات صارت 158.
+
   REQ9:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 9)'
     date: '2026-12-14'
@@ -2324,7 +2348,11 @@ paths:
     post:
       tags: [Admin Orders]
       summary: تأكيد الطلب
-      description: من `PENDING_RECEIPT_REVIEW` (والوصل المعلّق يصير مقبولاً) أو `PENDING_CONFIRMATION`. التزامن يُرجع `STATE_CONFLICT`.
+      description: |
+        من `PENDING_RECEIPT_REVIEW` (والوصل المعلّق يصير مقبولاً) أو `PENDING_CONFIRMATION`. التزامن يُرجع `STATE_CONFLICT`.
+        المخزون (REQ11): كل بند تركيبته متابعة (stock_qty ليس null) يُخصم منها، والتركيبة التي تصل للصفر تصير
+        غير متوفرة. إن طلب بندٌ أكثر مما بقي يُرجع 409 `OUT_OF_STOCK` ولا يتغيّر شيء (لا تأكيد ولا خصم)، و
+        details.items فيها لكل بند ناقص {order_item_id, variant_id, product_name, qty, stock_qty}.
       operationId: adminConfirmOrder
       x-ability: orders.manage
       security: [{adminToken: []}]
@@ -2441,6 +2469,7 @@ paths:
       description: |
         من أي حالة غير نهائية. `fraud=true` يعلّم الطلب احتيالاً. `block=true` يحظر صاحب الطلب ويتطلب
         `customers.block` وإلا 403. إن كان مدفوعاً بشام كاش وفيه وصل تحمل الاستجابة `refund_notice=true`.
+        الطلب المؤكد يُرجع ما خُصم من المخزون عند تأكيده، والتركيبة التي كانت صفراً تعود متوفرة (REQ11).
       operationId: adminCancelOrder
       x-ability: orders.manage
       security: [{adminToken: []}]
@@ -2596,6 +2625,112 @@ paths:
             schema: {$ref: '#/components/schemas/AdminProductInput'}
       responses:
         '201': {$ref: '#/components/responses/AdminProduct'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Products]
+      summary: حذف عدة منتجات (المالك فقط، REQ11)
+      description: |
+        كل منتج كما في DELETE /admin/products/{id}، كلٌّ في transaction (ملفات صوره تُحذف بعدها). المنتج الذي في
+        طلب يبقى ويُذكر في in_use - حذف جزئي لا خطأ، فالرد 200 دائماً. يُدقّق product.deleted لكل محذوف.
+      operationId: adminBulkDeleteProducts
+      x-ability: catalog.delete
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: {type: integer}
+                  description: معرّفات منتجات موجودة (غير الموجود 422 على ids.N)
+      responses:
+        '200':
+          description: ما حُذف وما بقي لأنه في طلب
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [deleted, in_use]
+                    properties:
+                      deleted: {type: array, items: {type: integer}}
+                      in_use: {type: array, items: {type: integer}, description: في طلب - أخفِه بدل الحذف}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/visibility:
+    patch:
+      tags: [Admin Products]
+      summary: إظهار أو إخفاء عدة منتجات معاً (REQ11)
+      description: |
+        كل منتج كما في PATCH /admin/products/{id}/visibility (يُدقّق product.visibility_changed لكل منتج تغيّر)،
+        في transaction واحدة. changed عدد المنتجات التي تغيّرت فعلاً.
+      operationId: adminBulkProductVisibility
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, is_visible]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: {type: integer}
+                  description: معرّفات منتجات موجودة (غير الموجود 422 على ids.N)
+                is_visible: {type: boolean}
+      responses:
+        '200': {$ref: '#/components/responses/BulkChanged'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/products/category:
+    patch:
+      tags: [Admin Products]
+      summary: نقل عدة منتجات إلى تصنيف (REQ11)
+      description: |
+        التصنيف يجب أن يكون فرعياً (بلا تصنيفات تحته) وإلا 422 على category_id. كل منتج يُدقّق product.updated،
+        ويُعاد حساب سعر الجملة بنسبة التصنيف الجديد. transaction واحدة. changed عدد المنتجات التي تغيّرت فعلاً.
+      operationId: adminBulkProductCategory
+      x-ability: products.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ids, category_id]
+              properties:
+                ids:
+                  type: array
+                  minItems: 1
+                  maxItems: 100
+                  uniqueItems: true
+                  items: {type: integer}
+                  description: معرّفات منتجات موجودة (غير الموجود 422 على ids.N)
+                category_id: {type: integer}
+      responses:
+        '200': {$ref: '#/components/responses/BulkChanged'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
@@ -3439,6 +3574,12 @@ paths:
         - name: q
           in: query
           schema: {type: string}
+        - name: sort
+          in: query
+          description: |
+            اختياري (REQ11)، و"-" تنازلي. orders بـ orders_count، وtotal بـ wholesale_total (من بلا مشتريات أدنى).
+            بعده، وبلا sort، الترتيب الافتراضي - المعلّق الأقدم تقديماً أولاً، والباقي الأحدث قراراً أولاً. غير ذلك 422.
+          schema: {type: string, enum: [orders, -orders, total, -total]}
         - {$ref: '#/components/parameters/Page'}
         - {$ref: '#/components/parameters/AdminPerPage'}
       responses:
@@ -3451,7 +3592,21 @@ paths:
                 required: [data, meta]
                 properties:
                   data: {type: array, items: {$ref: '#/components/schemas/AdminTraderListItem'}}
-                  meta: {$ref: '#/components/schemas/PaginationMeta'}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [status_counts]
+                        properties:
+                          status_counts:
+                            type: object
+                            description: عدد التجار بكل حالة لنفس البحث q، بلا status (أعداد التبويبات، REQ11)
+                            required: [pending, approved, rejected, suspended]
+                            properties:
+                              pending: {type: integer}
+                              approved: {type: integer}
+                              rejected: {type: integer}
+                              suspended: {type: integer}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
 
@@ -4410,10 +4565,23 @@ components:
                 code: COUPON_INVALID
                 message: انتهت صلاحية هذا الكوبون
                 details: {reason: inactive_period}
+    BulkChanged:
+      description: عدد المنتجات التي تغيّرت فعلاً (REQ11)
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data:
+                type: object
+                required: [changed]
+                properties:
+                  changed: {type: integer}
     Conflict:
       description: |
         `STATE_CONFLICT`، `ITEM_UNAVAILABLE`، `PRICE_CHANGED`، `GOVERNORATE_DISABLED`،
-        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`.
+        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`، `OUT_OF_STOCK` (REQ11).
         أي حذف ترفضه القاعدة لأن صفاً آخر يشير إليه يُرجع `IN_USE` (بلا details) بدل 500.
       content:
         application/json:
@@ -4672,6 +4840,7 @@ components:
         - STATE_CONFLICT
         - IN_USE
         - CONFIRMATION_REQUIRED
+        - OUT_OF_STOCK
         - EXCHANGE_RATE_UNAVAILABLE
         - METHOD_NOT_ALLOWED
         - BAD_REQUEST
@@ -5623,8 +5792,19 @@ components:
         category: {$ref: '#/components/schemas/AdminRef'}
         brand: {allOf: [{$ref: '#/components/schemas/AdminRef'}], nullable: true}
         display_retail_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        display_wholesale_price:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: |
+            سعر الجملة المطبّق على تركيبة display_retail_price نفسها (اليدوي أو نسبة التصنيف). لمن عنده prices.manage
+            فقط، ويسقط للموظف كباقي حقول الجملة (REQ11).
         is_visible: {type: boolean}
         is_available: {type: boolean}
+        stock_qty:
+          type: integer
+          nullable: true
+          description: |
+            مجموع stock_qty للتركيبات النشطة المتابعة، وnull إن لم تُتابع أي تركيبة (REQ11). للوحة فقط.
         is_publishable: {type: boolean}
         missing_requirements: {type: array, items: {$ref: '#/components/schemas/MissingRequirement'}}
         single_variant_id:
@@ -5687,6 +5867,11 @@ components:
           nullable: true
           description: سعر الجملة المحسوب فعلياً (يدوي أو من نسبة التصنيف)، للعرض فقط
         is_available: {type: boolean}
+        stock_qty:
+          type: integer
+          nullable: true
+          minimum: 0
+          description: القطع الباقية، وnull غير متابع (REQ11). يراه الموظف أيضاً. لا يُرسل للمتجر أبداً.
         sort: {type: integer}
         status: {type: string, enum: [active, archived]}
     AdminVariantUpdate:
@@ -5698,6 +5883,14 @@ components:
         wholesale_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         compare_at_price: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         is_available: {type: boolean}
+        stock_qty:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 1000000
+          description: |
+            المالك فقط (prices.manage) كالأسعار - الموظف يأخذ 403 (REQ11). null يوقف المتابعة. تغيّر الكمية يضبط
+            is_available (صفر - غير متوفر، أكثر - متوفر) ما لم يُرسل is_available في نفس البند. يُدقّق في variant.updated.
         sort: {type: integer}
         barcode:
           type: string
@@ -5868,7 +6061,7 @@ components:
             blocked_at: {type: string, format: date-time, nullable: true}
     AdminTraderListItem:
       type: object
-      required: [id, name, email, shop_name, governorate_name, status, source]
+      required: [id, name, email, shop_name, governorate_name, status, source, decided_by, orders_count, wholesale_total]
       properties:
         id: {type: integer, description: معرّف المستخدم}
         name: {type: string}
@@ -5880,6 +6073,16 @@ components:
         source: {$ref: '#/components/schemas/TraderSource'}
         submitted_at: {type: string, format: date-time, nullable: true}
         decided_at: {type: string, format: date-time, nullable: true}
+        decided_by:
+          allOf: [{$ref: '#/components/schemas/ActorRef'}]
+          nullable: true
+          description: |
+            من اتخذ القرار الذي يظهر تاريخه في decided_at (قبول، رفض، إيقاف، إعادة تفعيل، تحويل من المالك)؛ null
+            حين decided_at null. من أعاد التقديم بعد الرفض يبقى decided_at وdecided_by للرفض (REQ11).
+        orders_count: {type: integer, description: كل طلبات التاجر، كـ orders_count في قائمة الزبائن (REQ11)}
+        wholesale_total:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          description: مشترياته بالجملة المؤكدة - طلبات type=wholesale مؤكدة فما بعدها (حالات confirmed_total)، "0.00" بلا شيء (REQ11)
     AdminTraderDetail:
       allOf:
         - {$ref: '#/components/schemas/AdminTraderListItem'}

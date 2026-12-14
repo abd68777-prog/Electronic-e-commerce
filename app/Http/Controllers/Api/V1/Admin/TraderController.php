@@ -30,9 +30,12 @@ class TraderController extends Controller
 
     public function index(TraderIndexRequest $request): JsonResponse
     {
-        $query = $this->customers->tradersQuery(TraderStatus::from($request->validated('status')), $request->validated('q'));
+        $q = $request->validated('q');
+        $query = $this->customers->tradersQuery(TraderStatus::from($request->validated('status')), $q, $request->validated('sort'));
 
-        return $this->paginated($query, AdminTraderListItemResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT);
+        return $this->paginated($query, AdminTraderListItemResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT, [
+            'status_counts' => $this->customers->traderStatusCounts($q),
+        ]);
     }
 
     public function show(int $id): AdminTraderResource

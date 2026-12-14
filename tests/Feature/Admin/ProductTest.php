@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\VariantStatus;
+use App\Models\AuditLog;
 use App\Models\Category;
 use App\Models\OptionValue;
 use App\Models\OrderItem;
@@ -207,6 +208,38 @@ describe('list', function () {
         $this->getJson(route('admin.products.index', ['q' => 'ds-2cd']))->assertJsonPath('meta.total', 1);
     });
 
+    it('shows the wholesale price applied to the display variant to the owner only', function (string $viewer, bool $sees) {
+        adminAs($viewer);
+        $product = Product::factory()->published()->create();
+        $product->variants()->update(['retail_price' => '100.00', 'wholesale_price' => '80.00']);
+        app(ProductDisplayService::class)->recompute($product);
+
+        $row = $this->getJson(route('admin.products.index'))->assertOk()->json('data.0');
+
+        expect($row['display_retail_price'])->toBe('100.00');
+        $sees
+            ? expect($row['display_wholesale_price'])->toBe('80.00')
+            : expect($row)->not->toHaveKey('display_wholesale_price');
+    })->with([
+        'owner' => ['owner', true],
+        'staff' => ['staff', false],
+    ]);
+
+    it('gives the stock of the tracked active variants, or null when none is tracked', function () {
+        adminAs('staff');
+        $tracked = Product::factory()->create();
+        Variant::factory()->for($tracked)->create(['combination_key' => 'a', 'stock_qty' => 3]);
+        Variant::factory()->for($tracked)->create(['combination_key' => 'b', 'stock_qty' => 4]);
+        Variant::factory()->for($tracked)->create(['combination_key' => 'c', 'stock_qty' => 50, 'status' => VariantStatus::Archived]);
+        $untracked = Product::factory()->create();
+        Variant::factory()->for($untracked)->create(['combination_key' => 'x', 'stock_qty' => null]);
+
+        $rows = collect($this->getJson(route('admin.products.index'))->json('data'))->keyBy('id');
+
+        expect($rows[$tracked->id]['stock_qty'])->toBe(7)
+            ->and($rows[$untracked->id]['stock_qty'])->toBeNull();
+    });
+
     it('counts each tab for the same search and filters, the tab filters aside', function () {
         adminAs('staff');
         $category = Category::factory()->create();
@@ -241,4 +274,70 @@ it('drops the barcodes in a duplicated product', function () {
 
     expect($source->variants()->value('barcode'))->toBe('6281234567890')
         ->and(Variant::where('product_id', $response->json('data.id'))->value('barcode'))->toBeNull();
+});
+
+describe('several products at once', function () {
+    it('shows or hides them, auditing each product that changed', function () {
+        adminAs('staff');
+        $hidden = Product::factory()->count(2)->create(['is_visible' => false]);
+        $shown = Product::factory()->create(['is_visible' => true]);
+
+        $this->patchJson(route('admin.products.bulk-visibility'), ['ids' => [...$hidden->modelKeys(), $shown->id], 'is_visible' => true])
+            ->assertOk()
+            ->assertExactJson(['data' => ['changed' => 2]]);
+
+        expect(Product::query()->where('is_visible', true)->count())->toBe(3)
+            ->and(AuditLog::query()->where('action', 'product.visibility_changed')->count())->toBe(2);
+    });
+
+    it('moves them to a leaf category, auditing each product', function () {
+        adminAs('staff');
+        $target = Category::factory()->create();
+        $products = Product::factory()->count(2)->create();
+
+        $this->patchJson(route('admin.products.bulk-category'), ['ids' => $products->modelKeys(), 'category_id' => $target->id])
+            ->assertOk()
+            ->assertExactJson(['data' => ['changed' => 2]]);
+
+        expect(Product::query()->where('category_id', $target->id)->count())->toBe(2)
+            ->and(AuditLog::query()->where('action', 'product.updated')->count())->toBe(2);
+
+        Category::factory()->create(['parent_id' => $target->id]);
+        $this->patchJson(route('admin.products.bulk-category'), ['ids' => $products->modelKeys(), 'category_id' => $target->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['category_id'], 'details');
+    });
+
+    it('deletes them and keeps those in an order, naming them', function () {
+        adminAs('owner');
+        [$free, $ordered] = Product::factory()->count(2)->create()->all();
+        OrderItem::factory()->create(['product_id' => $ordered->id]);
+
+        $this->deleteJson(route('admin.products.bulk-destroy'), ['ids' => [$free->id, $ordered->id]])
+            ->assertOk()
+            ->assertExactJson(['data' => ['deleted' => [$free->id], 'in_use' => [$ordered->id]]]);
+
+        expect($free->fresh())->toBeNull()
+            ->and($ordered->fresh())->not->toBeNull()
+            ->and(AuditLog::query()->where('action', 'product.deleted')->count())->toBe(1);
+    });
+
+    it('leaves deleting to the owner', function () {
+        adminAs('staff');
+        $product = Product::factory()->create();
+
+        $this->deleteJson(route('admin.products.bulk-destroy'), ['ids' => [$product->id]])->assertForbidden();
+        expect($product->fresh())->not->toBeNull();
+    });
+
+    it('validates the ids', function (Closure $ids) {
+        adminAs('staff');
+
+        $this->patchJson(route('admin.products.bulk-visibility'), ['ids' => $ids(), 'is_visible' => true])
+            ->assertUnprocessable();
+    })->with([
+        'none' => [fn () => []],
+        'an unknown id' => [fn () => [999999]],
+        'more than 100' => [fn () => range(1, 101)],
+    ]);
 });

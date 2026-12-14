@@ -4,6 +4,9 @@ namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Enums\VariantStatus;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Catalog\ProductBulkCategoryRequest;
+use App\Http\Requests\Admin\Catalog\ProductBulkDeleteRequest;
+use App\Http\Requests\Admin\Catalog\ProductBulkVisibilityRequest;
 use App\Http\Requests\Admin\Catalog\ProductIndexRequest;
 use App\Http\Requests\Admin\Catalog\ProductOptionsRequest;
 use App\Http\Requests\Admin\Catalog\ProductRequest;
@@ -51,6 +54,25 @@ class ProductController extends Controller
     public function update(ProductRequest $request, Product $product): AdminProductResource
     {
         return $this->present($this->products->update($product, $request->validated()));
+    }
+
+    public function bulkVisibility(ProductBulkVisibilityRequest $request): JsonResponse
+    {
+        return response()->json(['data' => [
+            'changed' => $this->products->bulkSetVisibility($request->validated('ids'), $request->boolean('is_visible')),
+        ]]);
+    }
+
+    public function bulkCategory(ProductBulkCategoryRequest $request): JsonResponse
+    {
+        return response()->json(['data' => [
+            'changed' => $this->products->bulkMoveToCategory($request->validated('ids'), (int) $request->validated('category_id')),
+        ]]);
+    }
+
+    public function bulkDestroy(ProductBulkDeleteRequest $request): JsonResponse
+    {
+        return response()->json(['data' => $this->products->bulkDelete($request->validated('ids'))]);
     }
 
     public function destroy(Product $product): Response

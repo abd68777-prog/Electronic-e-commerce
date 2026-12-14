@@ -12,6 +12,7 @@ use App\Exceptions\ApiException;
 use App\Models\Order;
 use App\Models\User;
 use App\Services\AuditLogger;
+use App\Services\Catalog\StockService;
 use App\Services\CouponService;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Http\UploadedFile;
@@ -35,17 +36,20 @@ class OrderStateMachine
     public const DELIVERY_STEPS = [OrderStatus::Confirmed, OrderStatus::Preparing, OrderStatus::OutForDelivery, OrderStatus::Delivered];
 
     public function __construct(
+        private readonly StockService $stock,
         private readonly CouponService $coupons,
         private readonly PrivateFileService $files,
         private readonly AuditLogger $audit,
     ) {}
 
     /**
-     * Confirms a cash order, or a ShamCash order whose pending receipt becomes accepted.
+     * Confirms a cash order, or a ShamCash order whose pending receipt becomes accepted. The items
+     * come off the stock of tracked variants; one short is 409 OUT_OF_STOCK and nothing changes.
      */
     public function confirm(Order $order, User $admin): Order
     {
         return $this->transition($order, [OrderStatus::PendingReceiptReview, OrderStatus::PendingConfirmation], OrderStatus::Confirmed, ActorType::Admin, $admin, null, function (Order $order) use ($admin): void {
+            $this->stock->take($order);
             $order->receipts()->where('status', ReceiptStatus::Pending)->update([
                 'status' => ReceiptStatus::Accepted, 'reviewed_by' => $admin->id, 'reviewed_at' => now(),
             ]);
@@ -152,6 +156,8 @@ class OrderStateMachine
 
         return $this->transition($order, $from, OrderStatus::Cancelled, $actorType, $actor, $reason, function (Order $order): void {
             $this->coupons->release($order);
+            // A confirmed order gives its stock back (REQ11).
+            $this->stock->restore($order);
         }, $attributes);
     }
 

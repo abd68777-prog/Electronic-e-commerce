@@ -30,6 +30,7 @@ class OrderItem extends Model
         'price_type',
         'unit_price',
         'qty',
+        'stock_taken',
         'line_total',
         'coupon_eligible',
     ];
@@ -43,6 +44,7 @@ class OrderItem extends Model
             'price_type' => PriceType::class,
             'unit_price' => 'decimal:2',
             'qty' => 'integer',
+            'stock_taken' => 'integer',
             'line_total' => 'decimal:2',
             'coupon_eligible' => 'boolean',
         ];

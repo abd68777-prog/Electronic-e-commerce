@@ -25,6 +25,7 @@ class Variant extends Model
         'wholesale_price',
         'compare_at_price',
         'is_available',
+        'stock_qty',
         'sort',
         'status',
     ];
@@ -39,6 +40,7 @@ class Variant extends Model
             'wholesale_price' => 'decimal:2',
             'compare_at_price' => 'decimal:2',
             'is_available' => 'boolean',
+            'stock_qty' => 'integer',
             'sort' => 'integer',
             'status' => VariantStatus::class,
         ];

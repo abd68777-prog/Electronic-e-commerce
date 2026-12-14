@@ -4,12 +4,15 @@ namespace App\Services;
 
 use App\Enums\AuditType;
 use App\Enums\OrderStatus;
+use App\Enums\OrderType;
 use App\Enums\TraderStatus;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
+use App\Models\Order;
 use App\Models\TraderProfile;
 use App\Models\User;
 use App\Services\Orders\AdminOrderService;
+use App\Support\Money;
 use App\Support\Phone;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -27,6 +30,9 @@ class CustomerService
     public const SORTS = ['orders', '-orders', 'total', '-total', 'created', '-created'];
 
     private const SORT_COLUMNS = ['orders' => 'orders_count', 'total' => 'confirmed_total', 'created' => 'created_at'];
+
+    /** The traders list's sorts: a leading "-" is descending; total is wholesale_total. */
+    public const TRADER_SORTS = ['orders', '-orders', 'total', '-total'];
 
     public function __construct(
         private readonly AccountService $account,
@@ -76,24 +82,84 @@ class CustomerService
     }
 
     /**
-     * Trader profiles in one status: pending ones oldest application first, the others latest
-     * decision first.
+     * Trader profiles in one status with orders_count, wholesale_total and the decider, in this
+     * query (no query per row). Sorted by sort when given, then by the default order: pending ones
+     * oldest application first, the others latest decision first.
      *
      * @return Builder<TraderProfile>
      */
-    public function tradersQuery(TraderStatus $status, ?string $q): Builder
+    public function tradersQuery(TraderStatus $status, ?string $q, ?string $sort = null): Builder
     {
-        $query = TraderProfile::query()
-            ->with(['user', 'governorate'])
+        $query = $this->tradersMatching($q)
+            ->with(['user', 'governorate', 'decidedBy:id,name'])
             ->where('status', $status)
-            ->when(filled($q), fn ($query) => $query->where(function ($match) use ($q): void {
-                $match->where('shop_name', 'like', '%'.trim($q).'%')
-                    ->orWhereHas('user', fn ($user) => $this->matchPerson($user, $q));
-            }));
+            ->select('trader_profiles.*')
+            ->addSelect([
+                'orders_count' => Order::query()->selectRaw('COUNT(*)')->whereColumn('orders.user_id', 'trader_profiles.user_id'),
+                'wholesale_total' => $this->wholesaleTotal(),
+            ]);
+
+        if ($sort !== null) {
+            // A trader without wholesale orders has a NULL total, which MySQL sorts as the lowest.
+            $query->orderBy(ltrim($sort, '-') === 'orders' ? 'orders_count' : 'wholesale_total', str_starts_with($sort, '-') ? 'desc' : 'asc');
+        }
 
         return $status === TraderStatus::Pending
             ? $query->orderBy('submitted_at')->orderBy('id')
             : $query->orderByDesc('decided_at')->orderByDesc('id');
+    }
+
+    /**
+     * How many traders of each status match the same search: the counts on the list's tabs.
+     *
+     * @return array<string, int>
+     */
+    public function traderStatusCounts(?string $q): array
+    {
+        $counts = $this->tradersMatching($q)->toBase()
+            ->selectRaw('status, COUNT(*) as traders')
+            ->groupBy('status')
+            ->pluck('traders', 'status');
+
+        return collect(TraderStatus::cases())
+            ->mapWithKeys(fn (TraderStatus $status) => [$status->value => (int) ($counts[$status->value] ?? 0)])
+            ->all();
+    }
+
+    /**
+     * A trader's confirmed wholesale purchases: wholesale orders confirmed and at every later step.
+     */
+    public function traderWholesaleTotal(TraderProfile $profile): string
+    {
+        return Money::format((string) (Order::query()
+            ->where('user_id', $profile->user_id)
+            ->where('type', OrderType::Wholesale)
+            ->whereIn('status', self::CONFIRMED_STATUSES)
+            ->sum('total')));
+    }
+
+    /**
+     * @return Builder<TraderProfile>
+     */
+    private function tradersMatching(?string $q): Builder
+    {
+        return TraderProfile::query()
+            ->when(filled($q), fn ($query) => $query->where(function ($match) use ($q): void {
+                $match->where('shop_name', 'like', '%'.trim($q).'%')
+                    ->orWhereHas('user', fn ($user) => $this->matchPerson($user, $q));
+            }));
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private function wholesaleTotal(): Builder
+    {
+        return Order::query()
+            ->selectRaw('SUM(total)')
+            ->whereColumn('orders.user_id', 'trader_profiles.user_id')
+            ->where('type', OrderType::Wholesale)
+            ->whereIn('status', self::CONFIRMED_STATUSES);
     }
 
     /**

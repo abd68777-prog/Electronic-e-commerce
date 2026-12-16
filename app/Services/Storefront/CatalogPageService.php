@@ -159,14 +159,14 @@ class CatalogPageService
     }
 
     /**
-     * Active banners in order. A link to a product, category or brand the store does not show
+     * Active banners inside their dates, in order. A link to a product, category or brand the store does not show
      * (or that no longer exists) becomes type none.
      *
      * @return list<array{banner: Banner, link: array{type: string, slug?: string, url?: string}}>
      */
     private function banners(): array
     {
-        $banners = Banner::query()->where('is_active', true)->orderBy('sort')->orderBy('id')->get();
+        $banners = Banner::query()->showing()->orderBy('sort')->orderBy('id')->get();
         $targets = fn (BannerLinkType $type) => $banners->where('link_type', $type)->pluck('link_target')->filter()->map(fn ($id) => (int) $id)->all();
 
         $slugs = [

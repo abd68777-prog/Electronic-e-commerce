@@ -76,7 +76,7 @@ it('revalidates the home page for banners, the page for its key, and settings', 
 
     $request();
 
-    expect(revalidatedTags())->toBe([$tag]);
+    expect(revalidatedTags())->toContain($tag);
 })->with([
     'a page' => [fn () => test()->putJson(route('admin.pages.update', 'about'), ['title_ar' => 'من نحن', 'content_ar' => '<p>نص</p>'])->assertOk(), 'page:about'],
     'payment settings' => [fn () => test()->putJson(route('admin.settings.payments.update'), ['cod' => true, 'shamcash' => false])->assertOk(), 'settings'],

@@ -21,6 +21,7 @@ describe('pages', function () {
             'content_ar' => '<p>نحن متجر</p>',
             'content_en' => null,
             'seo_title_ar' => 'عن المتجر',
+            'show_updated_at' => false,
         ]);
     });
 
@@ -31,6 +32,8 @@ describe('pages', function () {
                 'key' => 'about',
                 'title' => 'من نحن',
                 'content_html' => '<p>نحن متجر</p>',
+                'image' => null,
+                'updated_at' => null,
                 'seo' => ['title' => 'عن المتجر', 'description' => null],
             ]]);
     });
@@ -43,11 +46,13 @@ describe('pages', function () {
             ->assertJsonPath('data.seo.title', 'عن المتجر');
     });
 
-    it('returns a page not edited yet with its default title and no content', function () {
-        $this->getJson('/api/v1/pages/terms')
-            ->assertOk()
-            ->assertJsonPath('data.title', 'الشروط والخصوصية')
-            ->assertJsonPath('data.content_html', '');
+    it('does not find a page that is hidden, empty or not edited yet', function () {
+        Page::factory()->create(['key' => PageKey::Warranty, 'content_ar' => '<p>&nbsp;</p>']);
+        $this->getJson('/api/v1/pages/warranty')->assertNotFound();
+        $this->getJson('/api/v1/pages/terms')->assertNotFound();
+
+        Page::query()->where('key', 'about')->update(['is_visible' => false]);
+        $this->getJson('/api/v1/pages/about')->assertNotFound()->assertJsonPath('code', 'NOT_FOUND');
     });
 
     it('returns 404 for an unknown key', function () {

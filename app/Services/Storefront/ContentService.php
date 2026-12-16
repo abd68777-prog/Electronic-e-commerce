@@ -42,15 +42,60 @@ class ContentService
     }
 
     /**
+     * A page as the store shows it: hidden and empty pages are not found (REQ13).
+     */
+    public function publicPage(string $key): Page
+    {
+        $page = $this->page($key);
+
+        return $this->isPublic($page) ? $page : throw ApiException::make('NOT_FOUND', 404);
+    }
+
+    /**
+     * The pages of the store footer, in PageKey order.
+     *
+     * @return list<Page>
+     */
+    public function publicPages(): array
+    {
+        $pages = Page::query()->where('is_visible', true)->get()->keyBy(fn (Page $page) => $page->key->value);
+
+        return array_values(array_filter(
+            array_map(fn (PageKey $key) => $pages->get($key->value), PageKey::cases()),
+            fn (?Page $page) => $page !== null && $this->isPublic($page),
+        ));
+    }
+
+    /**
+     * The contact page is the store's phone or WhatsApp; the others are their Arabic text.
+     */
+    public function hasContent(Page $page): bool
+    {
+        if ($page->key !== PageKey::Contact) {
+            return $page->hasContent();
+        }
+
+        $store = (array) $this->settings->get(SettingsService::STORE, []);
+
+        return filled($store['phone'] ?? null) || filled($store['whatsapp'] ?? null);
+    }
+
+    private function isPublic(Page $page): bool
+    {
+        return $page->is_visible && $this->hasContent($page);
+    }
+
+    /**
      * The store's contact details and the payment methods turned on. Nothing of the ShamCash
      * account (number, name, QR) is here: it is shown only at checkout (T18).
      *
-     * @return array{store: array<string, mixed>, payment_methods: list<PaymentMethod>}
+     * @return array{store: array<string, mixed>, pages: list<Page>, payment_methods: list<PaymentMethod>}
      */
     public function publicSettings(): array
     {
         return [
             'store' => (array) $this->settings->get(SettingsService::STORE, []),
+            'pages' => $this->publicPages(),
             'payment_methods' => $this->settings->enabledPaymentMethods(),
         ];
     }
@@ -72,9 +117,7 @@ class ContentService
                 'categories',
             ),
             'brands' => $this->entries(Brand::query()->where('is_visible', true), 'brands'),
-            'pages' => Page::query()->whereIn('key', PageKey::values())->orderBy('id')->get(['key', 'updated_at'])
-                ->map(fn (Page $page) => ['slug' => $page->key->value, 'updated_at' => self::time($page->updated_at)])
-                ->all(),
+            'pages' => array_map(fn (Page $page) => ['slug' => $page->key->value, 'updated_at' => self::time($page->updated_at)], $this->publicPages()),
         ]);
     }
 

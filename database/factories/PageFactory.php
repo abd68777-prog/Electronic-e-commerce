@@ -22,6 +22,8 @@ class PageFactory extends Factory
             'title_en' => 'Page',
             'content_ar' => '<p>محتوى</p>',
             'content_en' => '<p>Content</p>',
+            'is_visible' => true,
+            'auto_shown_at' => now(),
         ];
     }
 }

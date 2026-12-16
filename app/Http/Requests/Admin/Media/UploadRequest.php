@@ -25,6 +25,7 @@ class UploadRequest extends FormRequest
         'category' => [Abilities::CATALOG_MANAGE],
         'brand' => [Abilities::CATALOG_MANAGE],
         'banner' => [Abilities::CONTENT_MANAGE],
+        'page' => [Abilities::CONTENT_MANAGE],
         'store_logo' => [Abilities::SETTINGS_MANAGE],
         'shamcash_qr' => [Abilities::SETTINGS_MANAGE],
     ];

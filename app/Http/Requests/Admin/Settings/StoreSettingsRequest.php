@@ -11,6 +11,9 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 class StoreSettingsRequest extends FormRequest
 {
+    /** A link copied from Google Maps, long or short. */
+    private const GOOGLE_MAPS = '~^https://((www\.)?google\.[a-z]{2,3}(\.[a-z]{2})?/maps|maps\.google\.[a-z]{2,3}(\.[a-z]{2})?(/|\?)|maps\.app\.goo\.gl/|goo\.gl/maps/)~i';
+
     public const SOCIAL = ['facebook', 'instagram', 'telegram', 'tiktok', 'youtube'];
 
     /**
@@ -26,6 +29,9 @@ class StoreSettingsRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'address_ar' => ['nullable', 'string', 'max:255'],
             'address_en' => ['nullable', 'string', 'max:255'],
+            'hours_ar' => ['nullable', 'string', 'max:255'],
+            'hours_en' => ['nullable', 'string', 'max:255'],
+            'map_url' => ['nullable', 'string', 'max:500', 'url:https', 'regex:'.self::GOOGLE_MAPS],
             'map' => ['nullable', 'array:lat,lng'],
             'map.lat' => ['nullable', 'required_with:map.lng', 'numeric', 'between:-90,90'],
             'map.lng' => ['nullable', 'required_with:map.lat', 'numeric', 'between:-180,180'],

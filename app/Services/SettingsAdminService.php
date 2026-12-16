@@ -14,7 +14,7 @@ use Illuminate\Validation\ValidationException;
  */
 class SettingsAdminService
 {
-    public function __construct(private readonly SettingsService $settings, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly ContentAdminService $content, private readonly SettingsService $settings, private readonly AuditLogger $audit) {}
 
     /**
      * @return array<string, mixed>
@@ -38,10 +38,14 @@ class SettingsAdminService
             'phone' => $data['phone'] ?? null,
             'address_ar' => $data['address_ar'] ?? null,
             'address_en' => $data['address_en'] ?? null,
+            'hours_ar' => $data['hours_ar'] ?? null,
+            'hours_en' => $data['hours_en'] ?? null,
+            'map_url' => $data['map_url'] ?? null,
             'map' => ['lat' => $data['map']['lat'] ?? null, 'lng' => $data['map']['lng'] ?? null],
             'email' => $data['email'] ?? null,
             'social' => (object) array_filter($data['social'] ?? [], fn (mixed $url) => filled($url)),
         ]);
+        $this->content->showContactOnce();
 
         return $this->store();
     }

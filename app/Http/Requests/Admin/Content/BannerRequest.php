@@ -5,9 +5,11 @@ namespace App\Http\Requests\Admin\Content;
 use App\Enums\BannerLinkType;
 use App\Models\Banner;
 use App\Rules\UploadedPath;
+use App\Support\LocalTime;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Validator;
 
 /**
  * AdminBannerInput: the Arabic images are required on create, every field is optional on edit.
@@ -42,7 +44,34 @@ class BannerRequest extends FormRequest
             'image_mobile_en' => ['sometimes', 'nullable', 'string', new UploadedPath('banner')],
             'link_type' => ['sometimes', Rule::enum(BannerLinkType::class)],
             'link_target' => $linkChanges && $type !== BannerLinkType::None ? $target : ['sometimes', 'nullable'],
+            'alt_ar' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'alt_en' => ['sometimes', 'nullable', 'string', 'max:255'],
             'is_active' => ['sometimes', 'boolean'],
+            'starts_at' => ['sometimes', 'nullable', 'date'],
+            'ends_at' => ['sometimes', 'nullable', 'date'],
         ];
+    }
+
+    /**
+     * The dates are checked together with the saved ones, since a PATCH may send only one of them.
+     *
+     * @return list<callable>
+     */
+    public function after(): array
+    {
+        return [function (Validator $validator): void {
+            if ($validator->errors()->hasAny(['starts_at', 'ends_at'])) {
+                return;
+            }
+
+            /** @var Banner|null $banner */
+            $banner = $this->route('banner');
+            $startsAt = $this->has('starts_at') ? LocalTime::toUtc($this->input('starts_at')) : $banner?->starts_at;
+            $endsAt = $this->has('ends_at') ? LocalTime::toUtc($this->input('ends_at')) : $banner?->ends_at;
+
+            if ($startsAt !== null && $endsAt !== null && $endsAt->lessThanOrEqualTo($startsAt)) {
+                $validator->errors()->add('ends_at', __('content.banner_ends_before_starts'));
+            }
+        }];
     }
 }

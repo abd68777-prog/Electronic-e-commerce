@@ -4,6 +4,7 @@ namespace App\Http\Resources\Store;
 
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Page;
+use App\Support\ImageUrls;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -25,6 +26,8 @@ class StaticPageResource extends JsonResource
             'key' => $this->key->value,
             'title' => $this->localizedField('title'),
             'content_html' => $this->localizedField('content') ?? '',
+            'image' => ImageUrls::fromUpload($this->image_path),
+            'updated_at' => $this->show_updated_at ? $this->updated_at?->toIso8601ZuluString() : null,
             'seo' => $this->seo(),
         ];
     }

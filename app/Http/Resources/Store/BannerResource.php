@@ -26,6 +26,7 @@ class BannerResource extends JsonResource
             'id' => $banner->id,
             'image_desktop' => ImageUrls::fromUpload(($english ? $banner->image_desktop_en : null) ?: $banner->image_desktop_ar),
             'image_mobile' => ImageUrls::fromUpload(($english ? $banner->image_mobile_en : null) ?: $banner->image_mobile_ar),
+            'alt' => ($english ? $banner->alt_en : null) ?: $banner->alt_ar,
             'link' => $this->resource['link'],
         ];
     }

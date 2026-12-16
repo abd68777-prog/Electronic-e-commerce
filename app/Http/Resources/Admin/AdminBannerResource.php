@@ -25,9 +25,13 @@ class AdminBannerResource extends JsonResource
             'image_mobile_ar' => $this->image_mobile_ar,
             'image_desktop_en' => $this->image_desktop_en,
             'image_mobile_en' => $this->image_mobile_en,
+            'alt_ar' => $this->alt_ar,
+            'alt_en' => $this->alt_en,
             'link_type' => $this->link_type->value,
             'link_target' => $this->link_target,
             'is_active' => $this->is_active,
+            'starts_at' => $this->starts_at?->toIso8601ZuluString(),
+            'ends_at' => $this->ends_at?->toIso8601ZuluString(),
             'sort' => $this->sort,
             'images' => [
                 'desktop_ar' => ImageUrls::fromUpload($this->image_desktop_ar),

@@ -151,7 +151,14 @@ x-frontend-changes:
       - '(17) المتجر - الـ quote فيه delivery_fee وdelivery_fee_syp والمدة، وtotal يشملها. null - "أجور التوصيل بتتأكد معك بالتلفون". أعيدوا الـ quote عند تغيير المحافظة.'
       - '(17) اللوحة والمتجر - delivery_fee وdelivery_fee_syp في تفاصيل الطلب، والمبلغ المطلوب تحصيله هو total. قالب البريد - order.delivery_fee وdelivery_fee_display (null إن لم تُحدّد).'
       - '(18) اللوحة - دمج POST /admin/districts/{id}/merge {text}، إخفاء POST /admin/districts/custom/ignore {governorate_id, text}، تراجع DELETE على المسار نفسه، والمخفية بـ ?ignored=1. الإضافة من نص مصحّح ترسل from_text.'
+      - '(9) اللوحة - alt_ar وalt_en. المتجر - Banner.alt.'
+      - '(10) اللوحة - starts_at وends_at؛ شارة "مجدول" و"منتهي" من التاريخين. الـ API يرسل الوسم home خلال دقيقة من البداية والنهاية.'
+      - '(11) اللوحة - AdminPage.is_visible. المتجر - الفوتر من settings/public.pages، و404 للصفحة المخفية أو الفارغة.'
+      - '(12، 13، 14) اللوحة - updated_by، وimage_path لصفحة about (purpose=page)، وshow_updated_at. المتجر - StaticPage.image وupdated_at.'
+      - '(15) اللوحة - hours_ar وhours_en وmap_url. المتجر - store.hours وstore.map_url (وإن كان null فـ map).'
     behavior:
+      - '(11) الصفحة تظهر وحدها عند أول حفظ فيه محتوى حتى لو أُرسل is_visible=false في ذلك الحفظ. خذوا القيمة من الرد.'
+      - '(11) حفظ أي صفحة يرسل الوسم settings مع page:{key} (عناوين الفوتر).'
       - '(17) المبيعات في الرئيسية وconfirmed_total وwholesale_total بلا أجور التوصيل. total وtotal_syp في قائمة الطلبات وتفاصيلها تشملها.'
       - '(17) تغيّر أجور المحافظة بعد الـ quote يرجع 409 PRICE_CHANGED مع details.quote كتغيّر السعر.'
       - '(18) طلب جديد بنص يطابق حياً رسمياً أو اسماً بديلاً يُربط بالحي تلقائياً، وdistrict_name يبقى كما كتبه الزبون.'
@@ -379,6 +386,9 @@ x-implementation-notes:
       - (7، 8 - قرار المالك، يغيّر م 5.3) fixed يُخصم من المنتجات المؤهلة فقط ولا يتجاوز مجموعها وبلا تقريب (المالك كتب المبلغ بنفسه)، والنسبة تُقرّب كالسابق ثم تُقص عند max_discount. min_subtotal على المجموع المؤهل كالسابق. الطلب يحفظ نسخة (coupon_type وcoupon_amount وcoupon_max_discount). كوبون all - شرط "بلا compare_at_price" لبنود المفرق فقط لأن سعر الجملة لا يتأثر به.
       - (16، 17 - قرار المالك) الأجور في إجمالي الطلب، ولا تُحسب في المبيعات ومتوسط الطلب وconfirmed_total وwholesale_total (Order::goodsTotal وGOODS_SQL). الكوبون لا يمسها. الليرة - البضاعة والأجور تُقرّب كلٌّ وحدها ثم تُجمع، وكل total_syp (الـ quote والطلب والقوائم والبريد) من ExchangeRateService::totalsAt، فالأرقام تتطابق دائماً. quote_hash يشمل delivery_fee حين تُحدّد فقط، فهاش محافظة بلا أجور كما كان.
       - (18) المقارنة في App\Support\DistrictName (فوق SearchNormalizer). الدمج في district_aliases والإخفاء في ignored_districts. الربط يغيّر district_id وdistrict_other فقط. حيّان رسميان بنفس الاسم بعد التنظيف لا يُربط بهما تلقائياً. نقل الحي لمحافظة أخرى يحذف أسماءه البديلة.
+      - (10) الأمر banners:revalidate كل دقيقة يقارن بآخر تشغيل (محفوظ في الكاش)، فتوقف المجدول لا يضيّع بداية أو نهاية. لا يرسل شيئاً إن لم يتغيّر بانر.
+      - (11) الظهور التلقائي مرة واحدة بعلامة pages.auto_shown_at. الـ migration أظهر الصفحات ذات المحتوى، وcontact إن كان للمتجر رقم. contact يُحفظ بلا نص (كان content_ar إلزامياً). "فارغة" تعني بلا نص ولا صورة بعد حذف وسوم HTML.
+      - (15) map باقٍ للتوافق وmap_url له الأولوية. map_url يقبل دومينات غوغل ماب فقط لأنه رابط يفتحه الزبون.
 
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
@@ -1275,6 +1285,7 @@ paths:
     get:
       tags: [Content]
       summary: صفحة ثابتة
+      description: الصفحة المخفية أو الفارغة أو التي لم تُحفظ بعد 404 (REQ13).
       operationId: getPage
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
@@ -4205,7 +4216,7 @@ paths:
                 file: {type: string, format: binary}
                 purpose:
                   type: string
-                  enum: [editor, category, brand, banner, store_logo, shamcash_qr]
+                  enum: [editor, category, brand, banner, page, store_logo, shamcash_qr]
       responses:
         '201':
           description: تم
@@ -5178,6 +5189,7 @@ components:
       required: [id, image_desktop, image_mobile, link]
       properties:
         id: {type: integer}
+        alt: {type: string, nullable: true, description: 'النص البديل للصورة بلغة الطلب، والعربي إن لم يوجد إنجليزي (REQ13)'}
         image_desktop: {$ref: '#/components/schemas/Image'}
         image_mobile: {$ref: '#/components/schemas/Image'}
         link: {$ref: '#/components/schemas/BannerLink'}
@@ -5343,11 +5355,22 @@ components:
         key: {$ref: '#/components/schemas/PageKey'}
         title: {type: string}
         content_html: {type: string}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: صفحة about فقط (REQ13)}
+        updated_at: {type: string, format: date-time, nullable: true, description: 'آخر تحديث، null حين أطفأ المالك show_updated_at (REQ13)'}
         seo: {$ref: '#/components/schemas/Seo'}
     PublicSettings:
       type: object
-      required: [store, payment_methods, currency]
+      required: [store, pages, payment_methods, currency]
       properties:
+        pages:
+          type: array
+          description: صفحات الفوتر - الظاهرة ذات المحتوى فقط، بالترتيب (REQ13). تتحدّث مع الوسم settings.
+          items:
+            type: object
+            required: [key, title]
+            properties:
+              key: {type: string, enum: [about, contact, warranty, terms]}
+              title: {type: string}
         store:
           type: object
           required: [name]
@@ -5357,6 +5380,8 @@ components:
             whatsapp: {type: string, nullable: true, example: '+963900000000'}
             phone: {type: string, nullable: true}
             address: {type: string, nullable: true}
+            hours: {type: string, nullable: true, description: ساعات العمل بلغة الطلب (REQ13)}
+            map_url: {type: string, format: uri, nullable: true, description: 'رابط غوغل ماب (REQ13)، له الأولوية على map الباقي للتوافق'}
             email: {type: string, format: email, nullable: true}
             map: {$ref: '#/components/schemas/LatLng'}
             social:
@@ -6456,7 +6481,11 @@ components:
           type: string
           nullable: true
           description: معرّف المنتج أو التصنيف أو الماركة، أو الرابط الحر
+        alt_ar: {type: string, maxLength: 255, nullable: true, description: 'نص بديل للصورة (REQ13)'}
+        alt_en: {type: string, maxLength: 255, nullable: true}
         is_active: {type: boolean}
+        starts_at: {type: string, format: date-time, nullable: true, description: 'يظهر من هذا الوقت. ISO مع المنطقة، وبلا منطقة يُعدّ بتوقيت دمشق (REQ13)'}
+        ends_at: {type: string, format: date-time, nullable: true, description: 'يختفي عند هذا الوقت. ليس بعد starts_at (المُرسل أو المحفوظ) ← 422 على ends_at'}
     AdminBanner:
       allOf:
         - {$ref: '#/components/schemas/AdminBannerInput'}
@@ -6474,12 +6503,20 @@ components:
                 mobile_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
     AdminPageInput:
       type: object
-      required: [title_ar, content_ar]
+      description: content_ar إلزامي إلا في contact (محتواها بيانات التواصل في إعدادات المتجر).
+      required: [title_ar]
       properties:
         title_ar: {type: string, maxLength: 150}
         title_en: {type: string, maxLength: 150, nullable: true}
         content_ar: {type: string}
         content_en: {type: string, nullable: true}
+        image_path: {type: string, nullable: true, description: 'صفحة about فقط، من /admin/uploads بـ purpose=page. غيرها 422 (REQ13)'}
+        is_visible:
+          type: boolean
+          description: |
+            ظاهرة في المتجر (REQ13). تصير true وحدها مرة واحدة، عند أول حفظ فيه محتوى عربي حتى لو أُرسلت false في ذلك
+            الحفظ (وcontact عند أول رقم هاتف أو واتساب للمتجر)، وبعدها للمستخدم فقط.
+        show_updated_at: {type: boolean, default: true, description: 'يعرض المتجر تاريخ آخر تحديث (REQ13)'}
         seo_title_ar: {type: string, nullable: true}
         seo_title_en: {type: string, nullable: true}
         seo_desc_ar: {type: string, nullable: true}
@@ -6488,8 +6525,10 @@ components:
       allOf:
         - {$ref: '#/components/schemas/AdminPageInput'}
         - type: object
-          required: [key]
+          required: [key, is_visible, show_updated_at, updated_by]
           properties:
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+            updated_by: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true, description: من حفظ آخر مرة (REQ13)}
             key: {$ref: '#/components/schemas/PageKey'}
             updated_at: {type: string, format: date-time}
     StoreSettings:
@@ -6504,6 +6543,9 @@ components:
         phone: {type: string, nullable: true}
         address_ar: {type: string, nullable: true}
         address_en: {type: string, nullable: true}
+        hours_ar: {type: string, maxLength: 255, nullable: true, description: ساعات العمل (REQ13)}
+        hours_en: {type: string, maxLength: 255, nullable: true}
+        map_url: {type: string, format: uri, maxLength: 500, nullable: true, description: 'رابط https من غوغل ماب (google.com/maps أو maps.app.goo.gl)، وغيره 422 (REQ13). map يبقى للتوافق'}
         map: {$ref: '#/components/schemas/LatLng'}
         email: {type: string, format: email, nullable: true, description: بريد الردود reply_to}
         social:

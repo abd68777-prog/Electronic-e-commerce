@@ -7,10 +7,12 @@ use App\Enums\BannerLinkType;
 use App\Enums\PageKey;
 use App\Models\Banner;
 use App\Models\Page;
+use App\Models\User;
 use App\Services\Catalog\SortService;
 use App\Services\Media\MediaStore;
 use App\Services\Storefront\ContentService;
 use App\Services\Storefront\RevalidateBuffer;
+use App\Support\LocalTime;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -20,6 +22,9 @@ use Illuminate\Support\Facades\DB;
  */
 class ContentAdminService
 {
+    /** Page columns that say who and when, not what changed. */
+    private const BOOKKEEPING = ['auto_shown_at', 'updated_by'];
+
     private const IMAGE_FIELDS = ['image_desktop_ar', 'image_mobile_ar', 'image_desktop_en', 'image_mobile_en'];
 
     public function __construct(
@@ -50,7 +55,7 @@ class ContentAdminService
             $banner = Banner::query()->create([
                 'link_type' => BannerLinkType::None,
                 'is_active' => true,
-                ...$this->withLink($data, BannerLinkType::tryFrom((string) ($data['link_type'] ?? '')) ?? BannerLinkType::None),
+                ...$this->bannerData($data, BannerLinkType::tryFrom((string) ($data['link_type'] ?? '')) ?? BannerLinkType::None),
                 'sort' => (int) Banner::query()->max('sort') + 1,
             ]);
             $this->audit->logCreated(AuditType::Content, 'banner.created', $banner);
@@ -71,7 +76,7 @@ class ContentAdminService
         $replaced = [];
 
         DB::transaction(function () use ($banner, $data, $type, &$replaced): void {
-            $banner->fill($this->withLink($data, $type));
+            $banner->fill($this->bannerData($data, $type));
             $replaced = array_values(array_filter(array_map(
                 fn (string $field) => $banner->isDirty($field) ? $banner->getOriginal($field) : null,
                 self::IMAGE_FIELDS,
@@ -125,35 +130,87 @@ class ContentAdminService
     /**
      * @param  array<string, mixed>  $data  Validated AdminPageInput
      */
-    public function savePage(PageKey $key, array $data): Page
+    public function savePage(PageKey $key, array $data, User $editor): Page
     {
-        $page = DB::transaction(function () use ($key, $data): Page {
-            $page = Page::query()->updateOrCreate(['key' => $key->value], [
+        $oldImage = null;
+
+        $page = DB::transaction(function () use ($key, $data, $editor, &$oldImage): Page {
+            $page = Page::query()->firstOrNew(['key' => $key->value]);
+            $oldImage = $page->image_path;
+            $page->fill([
                 ...$data,
-                'content_ar' => (string) $this->sanitizer->clean($data['content_ar']),
+                'content_ar' => (string) $this->sanitizer->clean($data['content_ar'] ?? ''),
                 'content_en' => $this->sanitizer->clean($data['content_en'] ?? null),
+                'updated_by' => $editor->id,
             ]);
+            $this->showOnce($page);
+            $page->save();
 
             $page->wasRecentlyCreated
-                ? $this->audit->logCreated(AuditType::Content, 'page.updated', $page)
-                : $this->audit->logChanges(AuditType::Content, 'page.updated', $page);
+                ? $this->audit->logCreated(AuditType::Content, 'page.updated', $page, self::BOOKKEEPING)
+                : $this->audit->logChanges(AuditType::Content, 'page.updated', $page, null, self::BOOKKEEPING);
 
-            $this->revalidate->add("page:{$key->value}");
+            // The footer lists the visible pages with their titles (settings).
+            $this->revalidate->add("page:{$key->value}", 'settings');
 
             return $page;
         });
+
+        if ($oldImage !== null && $oldImage !== $page->image_path) {
+            $this->store->delete([$oldImage]);
+        }
 
         return $page->refresh();
     }
 
     /**
-     * The link target only means something for its type: none clears it.
+     * Shows the contact page by itself the first time the store has a phone or WhatsApp number.
+     */
+    public function showContactOnce(): void
+    {
+        $page = Page::query()->firstOrNew(['key' => PageKey::Contact->value]);
+
+        if (! $page->exists) {
+            [$page->title_ar, $page->title_en] = PageKey::Contact->defaultTitles();
+            $page->content_ar = '';
+        }
+
+        if ($this->showOnce($page)) {
+            $page->save();
+        }
+
+        $this->revalidate->add('page:'.PageKey::Contact->value);
+    }
+
+    /**
+     * A page is shown by itself once, the first time it has content; after that only the admin
+     * changes it (REQ13).
+     */
+    private function showOnce(Page $page): bool
+    {
+        if ($page->auto_shown_at !== null || ! $this->content->hasContent($page)) {
+            return false;
+        }
+
+        $page->fill(['is_visible' => true, 'auto_shown_at' => now()]);
+
+        return true;
+    }
+
+    /**
+     * Dates in UTC. The link target only means something for its type: none clears it.
      *
      * @param  array<string, mixed>  $data
      * @return array<string, mixed>
      */
-    private function withLink(array $data, BannerLinkType $type): array
+    private function bannerData(array $data, BannerLinkType $type): array
     {
+        foreach (['starts_at', 'ends_at'] as $field) {
+            if (array_key_exists($field, $data)) {
+                $data[$field] = LocalTime::toUtc($data[$field]);
+            }
+        }
+
         if ($type === BannerLinkType::None) {
             $data['link_target'] = null;
         } elseif (array_key_exists('link_target', $data) && $data['link_target'] !== null) {

@@ -32,7 +32,7 @@ class PageController extends Controller
      */
     public function update(PageRequest $request, string $key): JsonResponse
     {
-        return AdminPageResource::make($this->content->savePage(PageKey::from($key), $request->validated()))
+        return AdminPageResource::make($this->content->savePage(PageKey::from($key), $request->validated(), $request->user()))
             ->response()
             ->setStatusCode(200);
     }

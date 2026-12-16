@@ -17,7 +17,7 @@ class ContentController extends Controller
 
     public function page(string $key): StaticPageResource
     {
-        return StaticPageResource::make($this->content->page($key));
+        return StaticPageResource::make($this->content->publicPage($key));
     }
 
     public function settings(): PublicSettingsResource

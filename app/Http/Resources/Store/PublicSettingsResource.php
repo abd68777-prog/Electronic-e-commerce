@@ -4,6 +4,7 @@ namespace App\Http\Resources\Store;
 
 use App\Enums\PaymentMethod;
 use App\Http\Resources\Concerns\LocalizedName;
+use App\Models\Page;
 use App\Services\ExchangeRateService;
 use App\Support\ImageUrls;
 use Illuminate\Http\Request;
@@ -34,9 +35,15 @@ class PublicSettingsResource extends JsonResource
                 'phone' => self::text($store['phone'] ?? null),
                 'address' => self::text($this->localized($store['address_ar'] ?? null, $store['address_en'] ?? null)),
                 'email' => self::text($store['email'] ?? null),
+                'hours' => self::text($this->localized($store['hours_ar'] ?? null, $store['hours_en'] ?? null)),
+                'map_url' => self::text($store['map_url'] ?? null),
                 'map' => isset($map['lat'], $map['lng']) ? ['lat' => (float) $map['lat'], 'lng' => (float) $map['lng']] : null,
                 'social' => (object) $social,
             ],
+            'pages' => array_map(fn (Page $page) => [
+                'key' => $page->key->value,
+                'title' => $this->localized($page->title_ar, $page->title_en),
+            ], $this->resource['pages']),
             'payment_methods' => array_map(fn (PaymentMethod $method) => $method->value, $this->resource['payment_methods']),
             'currency' => [
                 'exchange_rate' => $rate['rate'],

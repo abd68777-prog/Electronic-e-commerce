@@ -12,7 +12,7 @@ use Illuminate\Support\Str;
  */
 class UploadService
 {
-    public const PURPOSES = ['editor', 'category', 'brand', 'banner', 'store_logo', 'shamcash_qr'];
+    public const PURPOSES = ['editor', 'category', 'brand', 'banner', 'page', 'store_logo', 'shamcash_qr'];
 
     private const MAX_WIDTH = 1600;
 

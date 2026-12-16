@@ -11,7 +11,8 @@ use Illuminate\Support\Facades\Route;
 | PUT /admin/customers/{id}/email and POST /admin/orders/{order}/revert (AUDIT1), and
 | POST /admin/orders/{order}/unmark-fraud (REQ9), and PATCH /admin/products/visibility,
 | PATCH /admin/products/category and DELETE /admin/products (REQ11). REQ13 adds
-| GET /admin/coupons/code-available, and ignoring and merging the districts customers typed.
+| GET /admin/coupons/code-available, and ignoring and merging the districts customers typed,
+| and correcting, cancelling and copying a staff invitation.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -117,6 +118,9 @@ const APPROVED_ROUTES = [
     'PUT /admin/settings/store',
     'GET /admin/staff',
     'POST /admin/staff',
+    'PATCH /admin/staff/{id}',
+    'DELETE /admin/staff/{id}',
+    'POST /admin/staff/{id}/invite-link',
     'POST /admin/staff/{id}/disable',
     'POST /admin/staff/{id}/enable',
     'POST /admin/staff/{id}/resend-invite',
@@ -201,6 +205,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(162)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(162);
+        ->and($registered)->toHaveCount(165)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(165);
 });

@@ -29,15 +29,15 @@ class AuthController extends Controller
         ]);
     }
 
-    public function changePassword(ChangePasswordRequest $request): Response
+    public function changePassword(ChangePasswordRequest $request): JsonResponse
     {
-        $this->auth->changePassword(
+        $revoked = $this->auth->changePassword(
             $request->user(),
             $request->string('current_password')->toString(),
             $request->string('password')->toString(),
         );
 
-        return response()->noContent();
+        return response()->json(['data' => ['revoked_sessions' => $revoked]]);
     }
 
     public function logout(Request $request): Response

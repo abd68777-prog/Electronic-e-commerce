@@ -3,7 +3,10 @@
 use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
 use App\Mail\TransactionalEmail;
+use App\Models\AuditLog;
+use App\Models\EmailLog;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Password;
 use Illuminate\Testing\TestResponse;
@@ -184,4 +187,73 @@ describe('disable and enable', function () {
         $this->postJson(route('admin.staff.disable', User::factory()->customer()->create()->id))->assertNotFound();
         expect($owner->fresh()->status)->toBe(UserStatus::Active);
     });
+});
+
+describe('a waiting invitation (REQ13)', function () {
+    it('changes the email: the old link ends and the new address gets one', function () {
+        staffPanel();
+        $staff = User::factory()->staff()->create(['password' => null, 'email' => 'ali@gmail.vom']);
+        $old = Password::broker('staff_invites')->createToken($staff);
+
+        $this->patchJson(route('admin.staff.update', $staff->id), ['email' => ' Ali@Gmail.com '])
+            ->assertOk()->assertJsonPath('data.email', 'ali@gmail.com')->assertJsonPath('data.has_password', false);
+
+        Mail::assertQueued(TransactionalEmail::class, fn (TransactionalEmail $mail) => $mail->hasTo('ali@gmail.com'));
+        expect(Password::broker('staff_invites')->tokenExists($staff->fresh(), $old))->toBeFalse()
+            ->and(DB::table('staff_invite_tokens')->where('email', 'ali@gmail.vom')->exists())->toBeFalse()
+            ->and(AuditLog::query()->where('action', 'staff.email_changed')->sole())
+            ->before->toBe(['email' => 'ali@gmail.vom'])->after->toBe(['email' => 'ali@gmail.com']);
+    });
+
+    it('changes only the name without a new email', function () {
+        staffPanel();
+        $staff = User::factory()->staff()->create(['password' => null]);
+
+        $this->patchJson(route('admin.staff.update', $staff->id), ['name' => 'علي', 'email' => $staff->email])->assertOk()->assertJsonPath('data.name', 'علي');
+        Mail::assertNothingQueued();
+    });
+
+    it('cancels it and frees the email', function () {
+        staffPanel();
+        $id = $this->postJson(route('admin.staff.store'), ['name' => 'سارة', 'email' => 'sara@example.com'])->assertCreated()->json('data.id');
+
+        $this->deleteJson(route('admin.staff.destroy', $id))->assertNoContent();
+
+        expect(User::query()->find($id))->toBeNull()
+            ->and(DB::table('staff_invite_tokens')->count())->toBe(0)
+            ->and(EmailLog::query()->where('to_email', 'sara@example.com')->sole()->user_id)->toBeNull()
+            ->and(AuditLog::query()->where('action', 'staff.invite_cancelled')->sole()->before)->toEqual(['name' => 'سارة', 'email' => 'sara@example.com']);
+        $this->postJson(route('admin.staff.store'), ['name' => 'سارة', 'email' => 'sara@example.com'])->assertCreated();
+    });
+
+    it('gives the owner a link that works once, without an email or a trace of it', function () {
+        $this->travelTo('2026-12-16 10:00:00');
+        staffPanel();
+        $staff = User::factory()->staff()->create(['password' => null]);
+        $old = Password::broker('staff_invites')->createToken($staff);
+
+        $response = $this->postJson(route('admin.staff.invite-link', $staff->id))->assertOk()->assertJsonPath('data.expires_at', '2026-12-18T10:00:00Z');
+        parse_str((string) parse_url($response->json('data.url'), PHP_URL_QUERY), $query);
+
+        Mail::assertNothingQueued();
+        expect($response->headers->get('Cache-Control'))->toContain('no-store')
+            ->and(Password::broker('staff_invites')->tokenExists($staff, $old))->toBeFalse()
+            ->and(AuditLog::query()->where('action', 'staff.invite_link_copied')->sole()->toJson())->not->toContain($query['token'])
+            ->and($this->getJson(route('admin.staff.index'))->assertJsonPath('data.0.invite_sent_at', '2026-12-16T10:00:00Z')->assertJsonPath('data.0.invite_expires_at', '2026-12-18T10:00:00Z')->getContent())->not->toContain('token');
+        setPassword($staff, $query['token'])->assertSuccessful();
+        $this->getJson(route('admin.staff.index'))->assertJsonPath('data.0.invite_sent_at', null);
+    });
+
+    it('refuses all three once the password is set', function (string $method, string $route) {
+        staffPanel();
+        $staff = User::factory()->staff()->create();
+
+        $this->json($method, route($route, $staff->id), ['email' => 'new@example.com'])
+            ->assertStatus(409)->assertJsonPath('code', 'STATE_CONFLICT')->assertJsonPath('details.has_password', true);
+        expect($staff->fresh())->not->toBeNull()->email->toBe($staff->email);
+    })->with([
+        'edit' => ['PATCH', 'admin.staff.update'],
+        'cancel' => ['DELETE', 'admin.staff.destroy'],
+        'link' => ['POST', 'admin.staff.invite-link'],
+    ]);
 });

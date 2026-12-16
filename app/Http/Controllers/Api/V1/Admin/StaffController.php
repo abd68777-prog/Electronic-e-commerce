@@ -11,6 +11,7 @@ use App\Services\StaffService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Http\Response;
 
 /**
  * Staff accounts (staff.manage, the owner only). {id} is a staff member; disabling the owner is
@@ -30,6 +31,23 @@ class StaffController extends Controller
         return StaffMemberResource::make($this->staff->invite($request->validated('name'), $request->validated('email'), $request->user()))
             ->response()
             ->setStatusCode(201);
+    }
+
+    public function update(StaffRequest $request, int $id): StaffMemberResource
+    {
+        return StaffMemberResource::make($this->staff->updateInvited($this->staff->find($id), $request->validated()));
+    }
+
+    public function destroy(int $id): Response
+    {
+        $this->staff->cancelInvite($this->staff->find($id));
+
+        return response()->noContent();
+    }
+
+    public function inviteLink(int $id): JsonResponse
+    {
+        return response()->json(['data' => $this->staff->inviteLink($this->staff->find($id))])->header('Cache-Control', 'no-store');
     }
 
     public function disable(int $id): StaffMemberResource

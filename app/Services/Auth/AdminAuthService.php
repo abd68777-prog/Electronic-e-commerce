@@ -99,11 +99,13 @@ class AdminAuthService
      * The signed-in owner or staff member changes their own password (the current one is asked).
      * Their other sessions are signed out; this one stays.
      */
-    public function changePassword(User $user, string $currentPassword, string $newPassword): void
+    public function changePassword(User $user, string $currentPassword, string $newPassword): int
     {
-        DB::transaction(function () use ($user, $currentPassword, $newPassword): void {
-            $this->account->changePassword($user, $currentPassword, $newPassword);
+        return DB::transaction(function () use ($user, $currentPassword, $newPassword): int {
+            $revoked = $this->account->changePassword($user, $currentPassword, $newPassword, 'staff.current_password_wrong');
             $this->audit->log(AuditType::Staff, 'account.password_changed', 'staff', null, null, $user->id);
+
+            return $revoked;
         });
     }
 

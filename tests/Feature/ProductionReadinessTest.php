@@ -48,12 +48,12 @@ describe('panel password', function () {
         $other = readinessToken($staff);
         readinessAs(readinessToken($staff));
 
-        $this->putJson('/api/v1/admin/me/password', ['current_password' => 'wrong', 'password' => 'new-password'])
-            ->assertUnprocessable()->assertJsonValidationErrors('current_password', 'details');
-        $this->putJson('/api/v1/admin/me/password', ['current_password' => 'old-password', 'password' => 'new-password'])
-            ->assertNoContent();
+        $this->putJson('/api/v1/admin/me/password', ['current_password' => 'wrong', 'password' => 'new-password-1'])
+            ->assertUnprocessable()->assertJsonPath('details.current_password.0', 'كلمة المرور الحالية مش صحيحة.');
+        $this->putJson('/api/v1/admin/me/password', ['current_password' => 'old-password', 'password' => 'new-password-1'])
+            ->assertOk()->assertExactJson(['data' => ['revoked_sessions' => 1]]);
 
-        expect(Hash::check('new-password', $staff->fresh()->password))->toBeTrue()
+        expect(Hash::check('new-password-1', $staff->fresh()->password))->toBeTrue()
             ->and($staff->tokens()->count())->toBe(1)
             ->and(AuditLog::query()->where('action', 'account.password_changed')->sole()->subject_id)->toBe($staff->id);
 
@@ -61,6 +61,16 @@ describe('panel password', function () {
         readinessAs($other);
         $this->getJson('/api/v1/admin/me')->assertUnauthorized();
     });
+
+    it('refuses a new password without a digit or the same as the current one', function (string $password, string $message) {
+        readinessAs(readinessToken(User::factory()->staff()->create(['password' => 'old-password-1'])));
+
+        $this->putJson('/api/v1/admin/me/password', ['current_password' => 'old-password-1', 'password' => $password])
+            ->assertUnprocessable()->assertJsonPath('details.password.0', $message);
+    })->with([
+        'no digit' => ['long-enough', 'كلمة المرور لازم يكون فيها رقم واحد على الأقل.'],
+        'the same' => ['old-password-1', 'كلمة المرور الجديدة لازم تكون مختلفة عن الحالية.'],
+    ]);
 
     it('gives panel tokens a 7-day lifetime', function () {
         $owner = User::factory()->owner()->create(['password' => 'secret-pass']);

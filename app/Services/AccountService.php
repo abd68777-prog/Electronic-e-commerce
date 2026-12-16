@@ -28,16 +28,18 @@ class AccountService
     /**
      * Sets a new password after checking the current one, and revokes every other token
      * of the user; the token of this request stays valid.
+     *
+     * @return int How many other sessions were signed out
      */
-    public function changePassword(User $user, string $currentPassword, string $newPassword): void
+    public function changePassword(User $user, string $currentPassword, string $newPassword, string $wrongPassword = 'validation.current_password'): int
     {
-        $this->checkPassword($user, $currentPassword);
+        $this->checkPassword($user, $currentPassword, $wrongPassword);
 
         $user->forceFill(['password' => $newPassword])->save();
 
         $currentTokenId = $user->currentAccessToken()?->getKey();
 
-        $user->tokens()->when($currentTokenId, fn ($query) => $query->whereKeyNot($currentTokenId))->delete();
+        return $user->tokens()->when($currentTokenId, fn ($query) => $query->whereKeyNot($currentTokenId))->delete();
     }
 
     /**
@@ -66,10 +68,10 @@ class AccountService
         return $user;
     }
 
-    private function checkPassword(User $user, string $currentPassword): void
+    private function checkPassword(User $user, string $currentPassword, string $message = 'validation.current_password'): void
     {
         if ($user->password === null || ! Hash::check($currentPassword, $user->password)) {
-            throw ValidationException::withMessages(['current_password' => __('validation.current_password')]);
+            throw ValidationException::withMessages(['current_password' => __($message)]);
         }
     }
 }

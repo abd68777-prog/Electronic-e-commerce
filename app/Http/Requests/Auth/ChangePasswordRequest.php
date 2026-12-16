@@ -22,7 +22,18 @@ class ChangePasswordRequest extends FormRequest
     {
         return [
             'current_password' => ['required', 'string'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', 'min:8', 'regex:/\p{Nd}/u', 'different:current_password'],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return [
+            'password.regex' => __('staff.password_needs_digit'),
+            'password.different' => __('staff.password_same'),
         ];
     }
 }

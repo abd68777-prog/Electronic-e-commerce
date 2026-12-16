@@ -156,7 +156,11 @@ x-frontend-changes:
       - '(11) اللوحة - AdminPage.is_visible. المتجر - الفوتر من settings/public.pages، و404 للصفحة المخفية أو الفارغة.'
       - '(12، 13، 14) اللوحة - updated_by، وimage_path لصفحة about (purpose=page)، وshow_updated_at. المتجر - StaticPage.image وupdated_at.'
       - '(15) اللوحة - hours_ar وhours_en وmap_url. المتجر - store.hours وstore.map_url (وإن كان null فـ map).'
+      - '(19، 20، 22) اللوحة - لدعوة معلّقة (has_password=false) - PATCH /admin/staff/{id} {name, email}، DELETE /admin/staff/{id}، POST /admin/staff/{id}/invite-link ← {url, expires_at}. وإلا 409 STATE_CONFLICT. لا تحفظوا الرابط ولا تسجّلوه.'
+      - '(21) اللوحة - StaffMember.invite_sent_at وinvite_expires_at.'
+      - '(33، 34) اللوحة - PUT /admin/me/password صار يرجع 200 مع data.revoked_sessions بدل 204. كلمة المرور الجديدة تحتاج رقماً وأن تختلف عن الحالية (422 على password).'
     behavior:
+      - '(21) نسخ الرابط يجدّد invite_sent_at وinvite_expires_at لأنه رابط جديد.'
       - '(11) الصفحة تظهر وحدها عند أول حفظ فيه محتوى حتى لو أُرسل is_visible=false في ذلك الحفظ. خذوا القيمة من الرد.'
       - '(11) حفظ أي صفحة يرسل الوسم settings مع page:{key} (عناوين الفوتر).'
       - '(17) المبيعات في الرئيسية وconfirmed_total وwholesale_total بلا أجور التوصيل. total وtotal_syp في قائمة الطلبات وتفاصيلها تشملها.'
@@ -389,6 +393,8 @@ x-implementation-notes:
       - (10) الأمر banners:revalidate كل دقيقة يقارن بآخر تشغيل (محفوظ في الكاش)، فتوقف المجدول لا يضيّع بداية أو نهاية. لا يرسل شيئاً إن لم يتغيّر بانر.
       - (11) الظهور التلقائي مرة واحدة بعلامة pages.auto_shown_at. الـ migration أظهر الصفحات ذات المحتوى، وcontact إن كان للمتجر رقم. contact يُحفظ بلا نص (كان content_ar إلزامياً). "فارغة" تعني بلا نص ولا صورة بعد حذف وسوم HTML.
       - (15) map باقٍ للتوافق وmap_url له الأولوية. map_url يقبل دومينات غوغل ماب فقط لأنه رابط يفتحه الزبون.
+      - (21) التاريخان من staff_invite_tokens.created_at (الرابط الساري) بلا عمود جديد، فيشملان الرابط المنسوخ أيضاً.
+      - (33) الشرطان (رقم، ومختلفة عن الحالية) على PUT /admin/me/password فقط كما طُلب. تعيين كلمة المرور من الدعوة والاستعادة، وحساب المتجر، بقيت 8 أحرف.
 
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
@@ -2219,7 +2225,8 @@ paths:
       tags: [Admin Auth]
       summary: تغيير كلمة مرور الحساب الحالي (مالك أو موظف)
       description: |
-        بكلمة المرور الحالية. تُلغى جلسات الحساب الأخرى ويبقى الرمز الحالي، ويُسجَّل في التدقيق
+        بكلمة المرور الحالية (الخاطئة 422 على current_password «كلمة المرور الحالية مش صحيحة.»). الجديدة 8 أحرف على الأقل
+        وفيها رقم ومختلفة عن الحالية، وإلا 422 على password (REQ13). تُلغى جلسات الحساب الأخرى ويبقى الرمز الحالي، ويُسجَّل في التدقيق
         (account.password_changed). (AUDIT1: كانت الاستعادة بالبريد هي الطريق الوحيد.)
       operationId: adminChangePassword
       security: [{adminToken: []}]
@@ -2234,7 +2241,19 @@ paths:
                 current_password: {type: string}
                 password: {type: string, minLength: 8}
       responses:
-        '204': {description: تم}
+        '200':
+          description: تم (كان 204 قبل REQ13)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [revoked_sessions]
+                    properties:
+                      revoked_sessions: {type: integer, description: عدد الجلسات الأخرى التي أُنهيت}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
@@ -4546,6 +4565,80 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
+  /admin/staff/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Staff]
+      summary: تصحيح دعوة لم تُستعمل (REQ13)
+      description: |
+        فقط ما دام has_password=false، وإلا 409 STATE_CONFLICT. بريد جديد يُنهي الرابط القديم ويُرسل رابطاً جديداً للبريد
+        الجديد (تدقيق staff.email_changed). تغيير الاسم وحده لا يرسل شيئاً (staff.updated).
+      operationId: adminUpdateStaffInvite
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: {type: string, maxLength: 120}
+                email: {type: string, format: email, maxLength: 190}
+      responses:
+        '200': {$ref: '#/components/responses/StaffMember'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Staff]
+      summary: إلغاء دعوة لم تُستعمل (REQ13)
+      description: |
+        يحذف الحساب ورابطه ويُحرّر البريد. فقط لحساب بلا كلمة مرور ولم يدخل ولا أثر له في التدقيق كمنفّذ، وإلا 409
+        STATE_CONFLICT. من عمل لا يُحذف أبداً (م 4.5). تدقيق staff.invite_cancelled والاسم والبريد في before.
+      operationId: adminCancelStaffInvite
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
+  /admin/staff/{id}/invite-link:
+    post:
+      tags: [Admin Staff]
+      summary: رابط دعوة جديد للنسخ، بلا بريد (REQ13)
+      description: |
+        ينشئ رابط تعيين كلمة مرور جديداً (48 ساعة) ويُنهي السابق. من يملكه يعيّن كلمة مرور الحساب - يظهر في هذا الرد فقط
+        (no-store) ولا يُحفظ ولا يُسجَّل. فقط ما دام has_password=false، وإلا 409. تدقيق staff.invite_link_copied بلا الرابط.
+      operationId: adminStaffInviteLink
+      x-ability: staff.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [url, expires_at]
+                    properties:
+                      url: {type: string, format: uri}
+                      expires_at: {type: string, format: date-time}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+
   /admin/staff/{id}/disable:
     post:
       tags: [Admin Staff]
@@ -6599,6 +6692,8 @@ components:
         email: {type: string, format: email}
         status: {type: string, enum: [active, disabled]}
         has_password: {type: boolean, description: false حتى يعيّن كلمة مروره من الدعوة}
+        invite_sent_at: {type: string, format: date-time, nullable: true, description: 'متى أُنشئ رابط الدعوة الحالي (بريد أو نسخ). null بعد تعيين كلمة المرور (REQ13)'}
+        invite_expires_at: {type: string, format: date-time, nullable: true, description: بعد 48 ساعة من invite_sent_at}
         last_login_at: {type: string, format: date-time, nullable: true}
         created_at: {type: string, format: date-time}
     AuditLog:

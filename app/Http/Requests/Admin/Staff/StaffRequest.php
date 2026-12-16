@@ -7,7 +7,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * A new staff member. The email is unique across every account (customers included).
+ * A new staff member, or any field of one who has not used the invitation yet. The email is unique across every account (customers included).
  */
 class StaffRequest extends FormRequest
 {
@@ -23,9 +23,11 @@ class StaffRequest extends FormRequest
      */
     public function rules(): array
     {
+        $present = $this->isMethod('post') ? ['required'] : ['sometimes', 'required'];
+
         return [
-            'name' => ['required', 'string', 'max:120'],
-            'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')],
+            'name' => [...$present, 'string', 'max:120'],
+            'email' => [...$present, 'string', 'email', 'max:190', Rule::unique('users', 'email')->ignore($this->route('id'))],
         ];
     }
 }

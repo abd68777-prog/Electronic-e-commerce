@@ -7,9 +7,12 @@ use App\Enums\EmailEvent;
 use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Exceptions\ApiException;
+use App\Models\AuditLog;
+use App\Models\EmailLog;
 use App\Models\User;
 use App\Services\Mail\EmailLinks;
 use App\Services\Mail\MailService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
@@ -18,7 +21,7 @@ use Illuminate\Validation\ValidationException;
 /**
  * Staff accounts, managed by the owner. A new staff member has no password and gets an
  * invitation email (staff.invite, broker staff_invites, 48 hours) after the commit. Disabling revokes every
- * token; staff are never deleted. Every staff member has the same six abilities (Abilities).
+ * token. Staff who worked are never deleted; an invitation nobody used can be corrected or cancelled. Every staff member has the same six abilities (Abilities).
  */
 class StaffService
 {
@@ -33,7 +36,7 @@ class StaffService
      */
     public function list(): Collection
     {
-        return User::query()->where('type', UserType::Staff)->latest('id')->get();
+        return $this->staff()->latest('id')->get();
     }
 
     /**
@@ -41,7 +44,26 @@ class StaffService
      */
     public function find(int $id): User
     {
-        return User::query()->where('type', UserType::Staff)->findOrFail($id);
+        return $this->staff()->findOrFail($id);
+    }
+
+    /**
+     * Staff accounts with invite_sent_at: when the invitation link in force was made (by email or to
+     * copy). Null once the password is set, since the link is gone.
+     *
+     * @return Builder<User>
+     */
+    private function staff(): Builder
+    {
+        return User::query()
+            ->where('type', UserType::Staff)
+            ->select('users.*')
+            ->addSelect(['invite_sent_at' => DB::table(config('auth.passwords.staff_invites.table'))
+                ->select('created_at')
+                ->whereColumn('email', 'users.email')
+                ->limit(1),
+            ])
+            ->withCasts(['invite_sent_at' => 'datetime']);
     }
 
     public function invite(string $name, string $email, User $owner): User
@@ -61,7 +83,7 @@ class StaffService
             return $staff;
         });
 
-        return $staff->refresh();
+        return $this->find($staff->id);
     }
 
     /**
@@ -69,14 +91,111 @@ class StaffService
      */
     public function resendInvite(User $staff): void
     {
+        DB::transaction(function () use ($staff): void {
+            $staff = $this->lockInvited($staff);
+            $this->audit->log(AuditType::Staff, 'staff.invite_resent', 'staff', null, null, $staff->id);
+            $this->sendInvitation($staff);
+        });
+    }
+
+    /**
+     * Corrects an invitation nobody used yet. A new email ends the old link and gets its own.
+     *
+     * @param  array{name?: string, email?: string}  $data
+     */
+    public function updateInvited(User $staff, array $data): User
+    {
+        DB::transaction(function () use ($staff, $data): void {
+            $staff = $this->lockInvited($staff);
+            $oldEmail = $staff->email;
+            $staff->fill(['name' => $data['name'] ?? $staff->name]);
+            $staff->forceFill(['email' => $data['email'] ?? $staff->email]);
+            $emailChanged = $staff->isDirty('email');
+
+            if ($emailChanged) {
+                $this->endLinks($oldEmail);
+            }
+
+            $staff->save();
+            [$before, $after] = $this->audit->changes($staff, ['name', 'email']);
+
+            if ($after !== []) {
+                $this->audit->log(AuditType::Staff, $emailChanged ? 'staff.email_changed' : 'staff.updated', 'staff', $before, $after, $staff->id);
+            }
+
+            if ($emailChanged) {
+                $this->sendInvitation($staff);
+            }
+        });
+
+        return $this->find($staff->id);
+    }
+
+    /**
+     * Deletes the account of an invitation nobody used: no password, never signed in and nothing in
+     * the audit log as an actor. Its email log rows stay, without the account.
+     */
+    public function cancelInvite(User $staff): void
+    {
+        DB::transaction(function () use ($staff): void {
+            $staff = $this->lockInvited($staff);
+
+            if ($staff->last_login_at !== null || AuditLog::query()->where('actor_id', $staff->id)->exists()) {
+                throw ApiException::make('STATE_CONFLICT', 409, ['has_history' => true]);
+            }
+
+            $this->endLinks($staff->email);
+            EmailLog::query()->where('user_id', $staff->id)->update(['user_id' => null]);
+            $staff->delete();
+            $this->audit->log(AuditType::Staff, 'staff.invite_cancelled', 'staff', ['name' => $staff->name, 'email' => $staff->email], null, $staff->id);
+        });
+    }
+
+    /**
+     * A new set-password link for the owner to send by hand; the previous one stops working. Whoever
+     * has it can set the account's password, so it is returned once and never logged or listed.
+     *
+     * @return array{url: string, expires_at: string}
+     */
+    public function inviteLink(User $staff): array
+    {
+        return DB::transaction(function () use ($staff): array {
+            $staff = $this->lockInvited($staff);
+            $url = $this->links->staffInvite($staff, Password::broker('staff_invites')->createToken($staff));
+            $this->audit->log(AuditType::Staff, 'staff.invite_link_copied', 'staff', null, null, $staff->id);
+
+            return ['url' => $url, 'expires_at' => now()->addMinutes(self::inviteMinutes())->toIso8601ZuluString()];
+        });
+    }
+
+    /** How long an invitation link works. */
+    public static function inviteMinutes(): int
+    {
+        return (int) config('auth.passwords.staff_invites.expire');
+    }
+
+    /**
+     * The account locked, when it still waits for its first password; 409 otherwise.
+     */
+    private function lockInvited(User $staff): User
+    {
+        $staff = User::query()->lockForUpdate()->findOrFail($staff->id);
+
         if ($staff->password !== null) {
             throw ApiException::make('STATE_CONFLICT', 409, ['has_password' => true]);
         }
 
-        DB::transaction(function () use ($staff): void {
-            $this->audit->log(AuditType::Staff, 'staff.invite_resent', 'staff', null, null, $staff->id);
-            $this->sendInvitation($staff);
-        });
+        return $staff;
+    }
+
+    /**
+     * Ends the invitation and any reset link sent to this address.
+     */
+    private function endLinks(string $email): void
+    {
+        foreach (['staff_invites', 'users'] as $broker) {
+            DB::table(config("auth.passwords.{$broker}.table"))->where('email', $email)->delete();
+        }
     }
 
     public function disable(User $staff): User
@@ -97,7 +216,7 @@ class StaffService
             $this->audit->log(AuditType::Staff, 'staff.disabled', 'staff', ['status' => UserStatus::Active->value], ['status' => UserStatus::Disabled->value], $staff->id);
         });
 
-        return $staff->refresh();
+        return $this->find($staff->id);
     }
 
     public function enable(User $staff): User
@@ -115,7 +234,7 @@ class StaffService
             $this->audit->log(AuditType::Staff, 'staff.enabled', 'staff', ['status' => UserStatus::Disabled->value], ['status' => UserStatus::Active->value], $staff->id);
         });
 
-        return $staff->refresh();
+        return $this->find($staff->id);
     }
 
     /**
@@ -137,7 +256,7 @@ class StaffService
 
         $this->mail->send(EmailEvent::StaffInvite, $staff, [
             'links' => ['set_password' => $this->links->staffInvite($staff, $token)],
-            'expires_in_hours' => 48,
+            'expires_in_hours' => intdiv(self::inviteMinutes(), 60),
         ]);
     }
 }

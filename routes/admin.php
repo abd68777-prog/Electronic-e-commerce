@@ -237,6 +237,9 @@ Route::middleware(['admin.auth', 'can:'.Abilities::STAFF_MANAGE])->controller(St
         Route::post('{id}/disable', 'disable')->name('disable');
         Route::post('{id}/enable', 'enable')->name('enable');
         Route::post('{id}/resend-invite', 'resendInvite')->name('resend-invite');
+        Route::patch('{id}', 'update')->name('update');
+        Route::delete('{id}', 'destroy')->name('destroy');
+        Route::post('{id}/invite-link', 'inviteLink')->name('invite-link');
     });
 
 // The audit log: read only, the owner.

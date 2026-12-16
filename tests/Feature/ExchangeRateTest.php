@@ -112,27 +112,85 @@ it('keeps the rate in use when SP Today cannot be read', function (Closure $setu
     'an unlikely rate' => [fn () => fakeSpToday(0)],
 ]);
 
-it('refuses a jump above 25%, notifies the owner only, and applies it when the owner refreshes', function () {
+it('refuses a jump above 10%, notifies the owner only, and applies it only when the owner confirms', function () {
     useRate('155.00');
-    fakeSpToday(200);
+    fakeSpToday(171);
 
     $this->artisan('exchange-rate:fetch')->assertSuccessful();
     $this->artisan('exchange-rate:fetch')->assertSuccessful();
 
     expect(app(ExchangeRateService::class)->rate())->toBe('155.00')
-        ->and(AdminNotification::query()->where('type', 'exchange_rate.rejected')->count())->toBe(1);
+        ->and(AdminNotification::query()->where('type', 'exchange_rate.rejected')->sole()->data)->toEqual(['rate' => '171.00', 'previous_rate' => '155.00', 'reason' => 'jump']);
 
     ratePanel('staff');
     $this->getJson(route('admin.notifications.index'))->assertOk()->assertJsonPath('meta.unread_count', 0);
 
-    ratePanel('owner');
+    $owner = ratePanel('owner');
     $this->getJson(route('admin.notifications.index'))->assertOk()->assertJsonPath('data.0.type', 'exchange_rate.rejected');
+    $this->getJson(route('admin.settings.exchange-rate'))->assertJsonPath('data.rejected.rate', '171.00')->assertJsonPath('data.rejected.reason', 'jump');
     $this->postJson(route('admin.settings.exchange-rate.refresh'))
-        ->assertOk()
-        ->assertJsonPath('data.rate', '200.00')
-        ->assertJsonPath('data.source', 'sp_today');
+        ->assertStatus(409)
+        ->assertJsonPath('code', 'EXCHANGE_RATE_REJECTED')
+        ->assertJsonPath('details', ['rate' => '171.00', 'previous_rate' => '155.00', 'reason' => 'jump', 'can_confirm' => true]);
 
-    expect(AuditLog::query()->where('action', 'settings.exchange_rate_refreshed')->sole()->after)->toBe(['rate' => '200.00']);
+    $this->postJson(route('admin.settings.exchange-rate.refresh'), ['confirm' => true])
+        ->assertOk()
+        ->assertJsonPath('data.rate', '171.00')
+        ->assertJsonPath('data.source', 'sp_today')
+        ->assertJsonPath('data.rejected', null)
+        ->assertJsonPath('data.history.0.rate', '171.00')
+        ->assertJsonPath('data.history.0.actor.id', $owner->id);
+
+    expect(AuditLog::query()->where('action', 'settings.exchange_rate_refreshed')->sole()->after)->toBe(['rate' => '171.00']);
+});
+
+it('never applies a reading outside the bounds, even confirmed', function () {
+    useRate('150.00');
+    ratePanel('owner');
+    $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'auto', 'min_rate' => '140', 'max_rate' => '155'])
+        ->assertOk()->assertJsonPath('data.min_rate', '140.00')->assertJsonPath('data.max_rate', '155.00');
+    fakeSpToday(156);
+
+    $this->postJson(route('admin.settings.exchange-rate.refresh'), ['confirm' => true])
+        ->assertStatus(409)->assertJsonPath('details.reason', 'out_of_bounds')->assertJsonPath('details.can_confirm', false);
+    expect(app(ExchangeRateService::class)->rate())->toBe('150.00');
+
+    // Switching the mode keeps the bounds, and one bound is checked against the saved other.
+    $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'manual', 'manual_rate' => '152'])->assertOk()->assertJsonPath('data.max_rate', '155.00');
+    $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'auto', 'min_rate' => '160'])
+        ->assertUnprocessable()->assertJsonValidationErrors('max_rate', 'details');
+    $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'auto', 'margin_pct' => '-10', 'min_rate' => null, 'max_rate' => null])
+        ->assertOk()->assertJsonPath('data.rate', '135.00')->assertJsonPath('data.max_rate', null);
+});
+
+it('tells when the last read failed, until one succeeds', function () {
+    $this->travelTo('2026-12-16 10:00:00');
+    useRate('155.00');
+    $owner = ratePanel('owner');
+    config(['smartlife.exchange_rate.key' => null]);
+    $this->artisan('exchange-rate:fetch')->assertSuccessful();
+
+    $state = fn () => $this->getJson(route('admin.settings.exchange-rate'))->assertOk()->json('data');
+    expect($state()['sp_today'])->toMatchArray(['rate' => '155.00', 'failed_at' => '2026-12-16T10:00:00Z']);
+
+    config(['smartlife.exchange_rate.key' => 'test']);
+    fakeSpToday(155);
+    $this->artisan('exchange-rate:fetch')->assertSuccessful();
+    expect($state()['sp_today']['failed_at'])->toBeNull()->and($state()['history'])->toBe([]);
+});
+
+it('keeps the last ten changes of the rate in use, with who made them', function () {
+    useRate('150.00');
+    $owner = ratePanel('owner');
+    foreach (range(1, 11) as $step) {
+        $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'manual', 'manual_rate' => (string) (150 + $step)])->assertOk();
+    }
+    $this->putJson(route('admin.settings.exchange-rate.update'), ['mode' => 'manual', 'manual_rate' => '161'])->assertOk();
+
+    $history = $this->getJson(route('admin.settings.exchange-rate'))->json('data.history');
+    expect($history)->toHaveCount(10)
+        ->and($history[0])->toMatchArray(['rate' => '161.00', 'source' => 'manual', 'actor' => ['id' => $owner->id, 'name' => $owner->name]])
+        ->and($history[9]['rate'])->toBe('152.00');
 });
 
 it('answers 502 when the owner refreshes and SP Today is down', function () {

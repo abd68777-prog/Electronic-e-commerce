@@ -4,16 +4,20 @@ namespace App\Services;
 
 use App\Auth\Abilities;
 use App\Enums\AuditType;
+use App\Exceptions\ExchangeRateRejected;
 use App\Exceptions\ExchangeRateUnavailable;
 use App\Models\AdminNotification;
 use App\Models\ExchangeRate;
+use App\Models\ExchangeRateChange;
 use App\Models\Order;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\Storefront\RevalidateBuffer;
 use App\Support\Money;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\RequestException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +36,11 @@ class ExchangeRateService
     public const CACHE_KEY = 'exchange_rate.current';
 
     public const REVALIDATE_TAG = 'exchange-rate';
+
+    private const STATUS_KEY = 'currency.exchange_rate_status';
+
+    /** Changes shown in the panel. */
+    private const HISTORY_SIZE = 10;
 
     /** SP Today reports old pounds (before two zeros were dropped) as unit "old". */
     private const OLD_POUNDS_PER_NEW = '100';
@@ -147,7 +156,7 @@ class ExchangeRateService
     /**
      * The owner's choice: SP Today (auto, with an optional margin) or a manual rate.
      *
-     * @return array{mode: string, manual_rate: ?string, margin_pct: string}
+     * @return array{mode: string, manual_rate: ?string, margin_pct: string, min_rate: ?string, max_rate: ?string}
      */
     public function settings(): array
     {
@@ -157,6 +166,8 @@ class ExchangeRateService
             'mode' => ($stored['mode'] ?? 'auto') === 'manual' ? 'manual' : 'auto',
             'manual_rate' => isset($stored['manual_rate']) ? Money::format((string) $stored['manual_rate']) : null,
             'margin_pct' => Money::format((string) ($stored['margin_pct'] ?? '0')),
+            'min_rate' => isset($stored['min_rate']) ? Money::format((string) $stored['min_rate']) : null,
+            'max_rate' => isset($stored['max_rate']) ? Money::format((string) $stored['max_rate']) : null,
         ];
     }
 
@@ -168,23 +179,28 @@ class ExchangeRateService
     public function state(): array
     {
         $latest = $this->latest();
+        $status = $this->status();
+        $failedAt = $status['failed_at'];
 
         return [
             ...$this->settings(),
             ...$this->current(),
-            'sp_today' => $latest === null ? null : [
-                'rate' => $latest->rate,
-                'provider_updated_at' => $latest->provider_updated_at?->toIso8601ZuluString(),
-                'checked_at' => $latest->checked_at->toIso8601ZuluString(),
+            'sp_today' => $latest === null && $failedAt === null ? null : [
+                'rate' => $latest?->rate,
+                'provider_updated_at' => $latest?->provider_updated_at?->toIso8601ZuluString(),
+                'checked_at' => $latest?->checked_at->toIso8601ZuluString(),
+                'failed_at' => $failedAt,
             ],
+            'rejected' => $status['rejected'],
             'is_stale' => $this->isStale(),
+            'history' => ExchangeRateChange::query()->with('actor:id,name')->latest('id')->limit(self::HISTORY_SIZE)->get(),
         ];
     }
 
     /**
      * Saves the owner's settings (audited) and applies the rate they give.
      *
-     * @param  array{mode: string, manual_rate?: ?string, margin_pct?: ?string}  $data
+     * @param  array{mode: string, manual_rate?: ?string, margin_pct?: ?string, min_rate?: ?string, max_rate?: ?string}  $data
      * @return array<string, mixed>
      */
     public function update(array $data): array
@@ -193,6 +209,9 @@ class ExchangeRateService
             'mode' => $data['mode'],
             'manual_rate' => $data['mode'] === 'manual' ? Money::format((string) $data['manual_rate']) : null,
             'margin_pct' => Money::format((string) ($data['margin_pct'] ?? '0')),
+            // Kept when not sent, so switching the mode does not lose the owner's bounds.
+            'min_rate' => $this->bound($data, 'min_rate'),
+            'max_rate' => $this->bound($data, 'max_rate'),
         ];
 
         $rateBefore = $this->current()['rate'];
@@ -213,17 +232,40 @@ class ExchangeRateService
 
     /**
      * Reads SP Today. A rate equal to the last one only updates checked_at; a new one is saved and
-     * applied. A change above max_change_pct is refused (and the owner notified) unless $force,
-     * which the owner's manual refresh uses.
+     * applied. A rate outside the owner's min and max is never applied; one more than max_change_pct
+     * away from the last reading is applied only with $confirmed. Both are kept in state() and the
+     * owner is notified of the automatic ones.
      *
+     * @param  bool  $byOwner  The owner pressed "read now": audited, and answered instead of notified
+     * @param  bool  $confirmed  The owner confirmed the jump
      * @return bool Whether the rate changed
      *
-     * @throws ExchangeRateUnavailable
+     * @throws ExchangeRateUnavailable|ExchangeRateRejected
      */
-    public function fetch(bool $force = false): bool
+    public function fetch(bool $byOwner = false, bool $confirmed = false): bool
     {
-        [$rate, $providerUpdatedAt] = $this->read();
+        try {
+            [$rate, $providerUpdatedAt] = $this->read();
+        } catch (ExchangeRateUnavailable $exception) {
+            $this->saveStatus(['failed_at' => now()->toIso8601ZuluString()]);
+
+            throw $exception;
+        }
+
         $latest = $this->latest();
+        $reason = $this->rejection($rate, $latest, $confirmed);
+
+        if ($reason !== null) {
+            $this->saveStatus(['failed_at' => null, 'rejected' => ['rate' => $rate, 'reason' => $reason, 'at' => now()->toIso8601ZuluString()]]);
+
+            if (! $byOwner) {
+                $this->notifyOnce('exchange_rate.rejected', $latest->id ?? 0, ['rate' => $rate, 'previous_rate' => $latest?->rate, 'reason' => $reason], 6);
+            }
+
+            throw new ExchangeRateRejected($rate, $latest?->rate, $reason);
+        }
+
+        $this->saveStatus(['failed_at' => null, 'rejected' => null]);
 
         if ($latest !== null && bccomp($latest->rate, $rate, 2) === 0) {
             $latest->update(['checked_at' => now(), 'provider_updated_at' => $providerUpdatedAt ?? $latest->provider_updated_at]);
@@ -231,18 +273,12 @@ class ExchangeRateService
             return false;
         }
 
-        if (! $force && $latest !== null && $this->changePct($latest->rate, $rate) > (int) config('smartlife.exchange_rate.max_change_pct')) {
-            $this->notifyOnce('exchange_rate.rejected', $latest->id, ['rate' => $rate, 'previous_rate' => $latest->rate], 6);
-
-            throw new ExchangeRateUnavailable("The SP Today rate {$rate} is too far from {$latest->rate}.");
-        }
-
         $rateBefore = $this->current()['rate'];
 
-        DB::transaction(function () use ($rate, $providerUpdatedAt, $latest, $force, $rateBefore): void {
+        DB::transaction(function () use ($rate, $providerUpdatedAt, $latest, $byOwner, $rateBefore): void {
             $row = ExchangeRate::query()->create(['rate' => $rate, 'provider_updated_at' => $providerUpdatedAt, 'checked_at' => now()]);
 
-            if ($force) {
+            if ($byOwner) {
                 $this->audit->log(AuditType::Settings, 'settings.exchange_rate_refreshed', 'exchange_rate', ['rate' => $latest?->rate], ['rate' => $row->rate], $row->id);
             }
 
@@ -357,7 +393,7 @@ class ExchangeRateService
 
     /**
      * Recomputes the rate in use; when it differs from $before (read before the change was
-     * saved), the storefront revalidates its prices.
+     * saved), it goes to the history and the storefront revalidates its prices.
      */
     private function refresh(?string $before): void
     {
@@ -365,7 +401,64 @@ class ExchangeRateService
         Cache::forever(self::CACHE_KEY, $this->current);
 
         if ($this->current['rate'] !== $before) {
+            if ($this->current['rate'] !== null) {
+                $actor = Auth::user();
+                ExchangeRateChange::query()->create([
+                    'rate' => $this->current['rate'],
+                    'source' => $this->current['source'],
+                    'actor_id' => $actor instanceof User && $actor->isAdminUser() ? $actor->id : null,
+                ]);
+            }
+
             $this->revalidate->add(self::REVALIDATE_TAG);
+        }
+    }
+
+    private function rejection(string $rate, ?ExchangeRate $latest, bool $confirmed): ?string
+    {
+        ['min_rate' => $min, 'max_rate' => $max] = $this->settings();
+
+        if (($min !== null && bccomp($rate, $min, 2) < 0) || ($max !== null && bccomp($rate, $max, 2) > 0)) {
+            return ExchangeRateRejected::OUT_OF_BOUNDS;
+        }
+
+        $isJump = $latest !== null && $this->changePct($latest->rate, $rate) > (int) config('smartlife.exchange_rate.max_change_pct');
+
+        return $isJump && ! $confirmed ? ExchangeRateRejected::JUMP : null;
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    private function bound(array $data, string $key): ?string
+    {
+        if (! array_key_exists($key, $data)) {
+            return $this->settings()[$key];
+        }
+
+        return $data[$key] === null ? null : Money::format((string) $data[$key]);
+    }
+
+    /**
+     * The last reading not applied and the last failed read since a success, for the panel. Its own
+     * row, written without SettingsService: it changes nothing the store shows.
+     *
+     * @return array{rejected: array{rate: string, reason: string, at: string}|null, failed_at: ?string}
+     */
+    private function status(): array
+    {
+        return ['rejected' => null, 'failed_at' => null, ...(array) Setting::query()->find(self::STATUS_KEY)?->value];
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     */
+    private function saveStatus(array $changes): void
+    {
+        $status = $this->status();
+
+        if ([...$status, ...$changes] !== $status) {
+            Setting::query()->updateOrCreate(['key' => self::STATUS_KEY], ['value' => [...$status, ...$changes]]);
         }
     }
 

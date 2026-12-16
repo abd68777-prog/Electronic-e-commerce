@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\AuditKind;
 use App\Enums\AuditType;
 use App\Models\AuditLog;
 use App\Models\User;
@@ -15,7 +16,7 @@ use Illuminate\Support\Str;
 /**
  * Writes the audit log (T28) for every panel action that changes data. Call it inside the
  * action's transaction, so a failed action leaves no row. The actor is the signed-in panel
- * account (null for the system) and the ip comes from the current request.
+ * account (null for the system), and the ip and browser come from the current request.
  *
  * before and after hold only the fields that changed. Passwords, tokens and secrets never go in.
  */
@@ -29,6 +30,8 @@ class AuditLogger
     /** Bookkeeping columns left out of every diff and snapshot. */
     private const IGNORED = ['id', 'created_at', 'updated_at'];
 
+    public function __construct(private readonly AuditSubjects $subjects) {}
+
     /**
      * @param  Model|string  $subject  The model, or a subject_type (order, staff, setting…) with $subjectId
      * @param  array<string, mixed>|null  $before
@@ -37,6 +40,8 @@ class AuditLogger
     public function log(AuditType $type, string $action, Model|string $subject, ?array $before = null, ?array $after = null, ?int $subjectId = null): AuditLog
     {
         $actor = Auth::user();
+        $label = $this->subjects->labelFor($subject, $subjectId, $action, $before ?? $after);
+        $inConsole = app()->runningInConsole() && ! app()->runningUnitTests();
 
         if ($subject instanceof Model) {
             $subjectId ??= $subject->getKey();
@@ -49,17 +54,20 @@ class AuditLogger
             'action' => $action,
             'subject_type' => $subject,
             'subject_id' => $subjectId,
+            'subject_label' => $label,
             'before' => $this->clean($before),
             'after' => $this->clean($after),
-            'ip' => app()->runningInConsole() && ! app()->runningUnitTests() ? null : request()->ip(),
+            'ip' => $inConsole ? null : request()->ip(),
+            'user_agent' => $inConsole ? null : (mb_substr((string) request()->userAgent(), 0, 500) ?: null),
         ]);
     }
 
     /**
-     * The audit screen: newest first, filtered by actor, type and Damascus dates (from the start
-     * of `from` to the end of `to`, converted to UTC).
+     * The audit screen: newest first, filtered by actor, type, kind, Damascus dates (from the start
+     * of `from` to the end of `to`, converted to UTC) and the item's name. q finds every row of an
+     * item that had this name in any row, so also the rows from before or after it was renamed.
      *
-     * @param  array{actor?: int, type?: string, from?: string, to?: string}  $filters
+     * @param  array{actor?: int, type?: string, kind?: string, q?: string, from?: string, to?: string}  $filters
      * @return Builder<AuditLog>
      */
     public function listQuery(array $filters): Builder
@@ -68,6 +76,15 @@ class AuditLogger
             ->with('actor:id,name')
             ->when(isset($filters['actor']), fn (Builder $query) => $query->where('actor_id', $filters['actor']))
             ->when(isset($filters['type']), fn (Builder $query) => $query->where('type', $filters['type']))
+            ->when(isset($filters['kind']), fn (Builder $query) => $query->whereIn('action', AuditKind::from($filters['kind'])->actions()))
+            ->when(filled($filters['q'] ?? null), function (Builder $query) use ($filters): void {
+                $like = '%'.addcslashes(trim($filters['q']), '%_\\').'%';
+                $query->where(fn (Builder $match) => $match->where('subject_label', 'like', $like)
+                    ->orWhere(fn (Builder $sameItem) => $sameItem
+                        ->whereNotLike('action', '%.sorted')
+                        // A list of the items found once, not a subquery per row: 100k rows in 0.2s, not 8s.
+                        ->whereRaw("(subject_type, subject_id) IN (SELECT named.subject_type, named.subject_id FROM audit_logs AS named WHERE named.subject_label LIKE ? AND named.action NOT LIKE '%.sorted')", [$like])));
+            })
             ->when(isset($filters['from']), fn (Builder $query) => $query->where('created_at', '>=', Carbon::parse($filters['from'], self::TIMEZONE)->startOfDay()->utc()))
             ->when(isset($filters['to']), fn (Builder $query) => $query->where('created_at', '<=', Carbon::parse($filters['to'], self::TIMEZONE)->endOfDay()->utc()))
             ->orderByDesc('id');

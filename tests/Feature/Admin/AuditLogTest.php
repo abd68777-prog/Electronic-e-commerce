@@ -1,5 +1,6 @@
 <?php
 
+use App\Enums\AuditKind;
 use App\Enums\AuditType;
 use App\Enums\OrderStatus;
 use App\Enums\TraderStatus;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Services\AuditLogger;
 use App\Services\CouponService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Mail;
 use Smartlife\Locations\Models\Governorate;
 
@@ -258,4 +260,87 @@ it('logs a product from creation to deletion, without the derived columns', func
         ->and($logs[3]->after['source_id'])->toBe($product->id)
         ->and($logs[4]->subject_id)->toBe($copyId)
         ->and($logs[4]->before['name_ar'])->toBe('آيفون 16 (نسخة)');
+});
+
+describe('names, kinds and the export (REQ13)', function () {
+    it('shows the current name, the saved one after a delete, and the browser', function () {
+        auditPanel('owner');
+        $id = $this->withHeader('User-Agent', 'Firefox on Windows')->postJson(route('admin.brands.store'), ['name_ar' => 'تتن'])->assertCreated()->json('data.id');
+        $this->patchJson(route('admin.brands.update', $id), ['name_ar' => 'تيتان'])->assertOk();
+
+        $this->getJson(route('admin.audit-logs.index'))
+            ->assertJsonPath('data.1.action', 'brand.created')->assertJsonPath('data.1.kind', 'create')
+            ->assertJsonPath('data.1.subject_label', 'تيتان')->assertJsonPath('data.1.subject_deleted', false)
+            ->assertJsonPath('data.1.user_agent', 'Firefox on Windows');
+
+        $this->deleteJson(route('admin.brands.destroy', $id))->assertNoContent();
+        $this->getJson(route('admin.audit-logs.index'))
+            ->assertJsonPath('data.*.subject_label', ['تيتان', 'تيتان', 'تتن'])
+            ->assertJsonPath('data.*.subject_deleted', [true, true, true]);
+
+        // Either name finds every row of the brand.
+        $this->getJson(route('admin.audit-logs.index', ['q' => 'تتن']))->assertJsonPath('meta.total', 3);
+        $this->getJson(route('admin.audit-logs.index', ['q' => '%']))->assertJsonPath('meta.total', 0);
+        $this->getJson(route('admin.audit-logs.index', ['kind' => 'remove']))->assertJsonPath('meta.total', 1);
+        $this->getJson(route('admin.audit-logs.index', ['kind' => 'x']))->assertUnprocessable();
+    });
+
+    it('names the group a sort was in, not the item with the same id', function () {
+        auditPanel('owner');
+        $type = OptionType::factory()->create(['name_ar' => 'السعة']);
+        $values = OptionValue::factory()->count(2)->for($type)->create();
+        $this->putJson(route('admin.option-types.values.sort', $type), ['ids' => $values->reverse()->pluck('id')->values()->all()])->assertNoContent();
+
+        $this->getJson(route('admin.audit-logs.index'))->assertJsonPath('data.0.subject_label', 'السعة')->assertJsonPath('data.0.subject_deleted', false);
+    });
+
+    it('gives a kind to every action the panel logs', function () {
+        $actions = collect(File::allFiles(app_path()))
+            ->flatMap(fn ($file) => preg_match_all("/(?:audit->log\\w*\\(AuditType::\\w+, [^']*|this->save\\(SettingsService::\\w+, |\\? |: |=> )'([a-z_]+\\.[a-z_]+)'/", $file->getContents(), $found) ? $found[1] : [])
+            ->filter(fn (string $action) => preg_match('/^(order\\.(advance|cancel|confirm|reject_receipt|revert|fraud_removed|note_added)|(product|product_image|variant|price|category|brand|option_type|option_value|coupon|banner|page|governorate|district|customer|staff|account|settings)\\.[a-z_]+)$/', $action) === 1)
+            ->reject(fn (string $name) => in_array($name, ['product.images', 'category.parent', 'staff.current_password_wrong', 'staff.cannot_disable_owner'], true))
+            ->merge(['trader.approved', 'trader.reactivated', 'trader.converted', 'trader.rejected', 'trader.suspended'])
+            ->merge(array_map(fn (string $subject) => "{$subject}.sorted", ['brand', 'category', 'option_type', 'option_value', 'product_image', 'banner', 'district']))
+            ->unique();
+
+        expect($actions->count())->toBeGreaterThan(60)
+            ->and($actions->reject(fn (string $action) => AuditKind::of($action) !== null)->values()->all())->toBe([]);
+    });
+
+    it('loads up to 50 rows with a fixed number of queries', function () {
+        auditPanel('owner');
+        $count = function (): int {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            $this->getJson(route('admin.audit-logs.index', ['per_page' => 80]))->assertOk()->assertJsonPath('meta.per_page', 50);
+
+            return count(DB::getQueryLog());
+        };
+        $row = fn () => AuditLog::factory()->create(['subject_type' => 'brand', 'subject_id' => Brand::factory()->create()->id]);
+        $row();
+        $count(); // The token is checked on the first request only.
+        $one = $count();
+        $row();
+        $row();
+
+        expect($count())->toBe($one);
+    });
+
+    it('exports every matching row as CSV that Excel reads and cannot run', function () {
+        $this->travelTo('2026-12-16 10:00:00');
+        $owner = auditPanel('owner');
+        Brand::factory()->create(['id' => 7, 'name_ar' => '=HYPERLINK("http://evil")']);
+        AuditLog::factory()->count(501)->create(['action' => 'brand.updated', 'type' => 'catalog', 'subject_type' => 'brand', 'subject_id' => 7, 'actor_id' => $owner->id, 'before' => ['is_visible' => false], 'after' => ['is_visible' => true]]);
+        AuditLog::factory()->create(['action' => 'order.confirm', 'type' => 'order', 'subject_type' => 'order']);
+
+        $response = $this->get(route('admin.audit-logs.export', ['type' => 'catalog']))->assertOk();
+        $csv = $response->streamedContent();
+        $lines = explode("\n", trim($csv));
+
+        expect($response->headers->get('Content-Type'))->toContain('text/csv')
+            ->and($response->headers->get('Content-Disposition'))->toContain('audit-log-2026-12-16.csv')
+            ->and(str_starts_with($csv, "\xEF\xBB\xBF"))->toBeTrue()
+            ->and($lines)->toHaveCount(502)
+            ->and(str_getcsv($lines[1], escape: ''))->toBe(['2026-12-16 13:00:00', 'المالك', 'تعديل', 'brand.updated', 'brand', "'=HYPERLINK(\"http://evil\")", 'is_visible: false ← true', AuditLog::query()->where('type', 'catalog')->latest('id')->value('ip')]);
+    });
 });

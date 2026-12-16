@@ -70,7 +70,8 @@ return [
         'city' => env('SPTODAY_CITY', 'damascus'),
         'syp_step' => 10,
         'stale_hours' => 24,
-        'max_change_pct' => 25,
+        // A reading further than this from the last one waits for the owner to confirm it.
+        'max_change_pct' => 10,
     ],
 
     'mail_render' => [

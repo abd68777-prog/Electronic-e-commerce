@@ -200,6 +200,7 @@ return [
     */
 
     'attributes' => [
+        'max_rate' => 'maximum rate',
         'delivery_days_min' => 'minimum delivery time',
         'delivery_days_max' => 'maximum delivery time', ],
 

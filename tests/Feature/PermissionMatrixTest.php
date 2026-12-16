@@ -32,6 +32,7 @@ use Smartlife\Locations\Models\Governorate;
 function adminRouteMatrix(): array
 {
     return [
+        'GET admin/audit-logs/export' => ['GET', 'admin/audit-logs/export', ['audit.view']],
         'GET admin/audit-logs' => ['GET', 'admin/audit-logs', ['audit.view']],
         'POST admin/auth/logout' => ['POST', 'admin/auth/logout', []],
         'GET admin/banners' => ['GET', 'admin/banners', ['content.manage']],
@@ -290,12 +291,12 @@ it('enforces the abilities of the admin route', function (string $method, string
 
     $staffResponse = matrixRequest($method, $url, $staff);
     if (array_diff($abilities, Abilities::STAFF) === []) {
-        expect($staffResponse->status())->not->toBeIn([401, 403, 500]);
+        expect($staffResponse->getStatusCode())->not->toBeIn([401, 403, 500]);
     } else {
         $staffResponse->assertForbidden()->assertJsonPath('code', 'FORBIDDEN');
     }
 
-    expect(matrixRequest($method, $url, $owner)->status())->not->toBeIn([401, 403, 500]);
+    expect(matrixRequest($method, $url, $owner)->getStatusCode())->not->toBeIn([401, 403, 500]);
 })->with('admin routes');
 
 it('refuses an admin token on protected store routes', function (string $method, string $uri) {

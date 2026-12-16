@@ -3,8 +3,10 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Exceptions\ApiException;
+use App\Exceptions\ExchangeRateRejected;
 use App\Exceptions\ExchangeRateUnavailable;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Settings\ExchangeRateRefreshRequest;
 use App\Http\Requests\Admin\Settings\ExchangeRateSettingsRequest;
 use App\Http\Requests\Admin\Settings\PaymentSettingsRequest;
 use App\Http\Requests\Admin\Settings\ShamcashSettingsRequest;
@@ -67,12 +69,20 @@ class SettingsController extends Controller
     }
 
     /**
-     * Reads SP Today now, applying even a large change (the owner is looking at it).
+     * Reads SP Today now. A large change is refused until the owner confirms it; a rate outside the
+     * bounds always is.
      */
-    public function refreshExchangeRate(): ExchangeRateSettingsResource
+    public function refreshExchangeRate(ExchangeRateRefreshRequest $request): ExchangeRateSettingsResource
     {
         try {
-            $this->rates->fetch(force: true);
+            $this->rates->fetch(byOwner: true, confirmed: $request->boolean('confirm'));
+        } catch (ExchangeRateRejected $exception) {
+            throw ApiException::make('EXCHANGE_RATE_REJECTED', 409, [
+                'rate' => $exception->rate,
+                'previous_rate' => $exception->previousRate,
+                'reason' => $exception->reason,
+                'can_confirm' => $exception->reason === ExchangeRateRejected::JUMP,
+            ]);
         } catch (ExchangeRateUnavailable $exception) {
             report($exception);
 

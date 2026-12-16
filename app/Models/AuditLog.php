@@ -19,6 +19,11 @@ class AuditLog extends Model
 
     public const UPDATED_AT = null;
 
+    /** The item's name now, and whether it is gone: set by AuditSubjects::attach() when read. */
+    public ?string $currentLabel = null;
+
+    public bool $subjectDeleted = false;
+
     /**
      * @var list<string>
      */
@@ -28,9 +33,11 @@ class AuditLog extends Model
         'action',
         'subject_type',
         'subject_id',
+        'subject_label',
         'before',
         'after',
         'ip',
+        'user_agent',
     ];
 
     protected static function booted(): void

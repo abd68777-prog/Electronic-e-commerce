@@ -159,7 +159,14 @@ x-frontend-changes:
       - '(19، 20، 22) اللوحة - لدعوة معلّقة (has_password=false) - PATCH /admin/staff/{id} {name, email}، DELETE /admin/staff/{id}، POST /admin/staff/{id}/invite-link ← {url, expires_at}. وإلا 409 STATE_CONFLICT. لا تحفظوا الرابط ولا تسجّلوه.'
       - '(21) اللوحة - StaffMember.invite_sent_at وinvite_expires_at.'
       - '(33، 34) اللوحة - PUT /admin/me/password صار يرجع 200 مع data.revoked_sessions بدل 204. كلمة المرور الجديدة تحتاج رقماً وأن تختلف عن الحالية (422 على password).'
+      - '(23، 24، 25، 26) اللوحة - AuditLog.subject_label وsubject_deleted وkind وuser_agent، وفلترا q وkind.'
+      - '(27) اللوحة - GET /admin/audit-logs/export بنفس الفلاتر (بالرمز في الترويسة - نزّلوه بـ fetch ثم blob).'
+      - '(28) اللوحة - per_page حتى 50 لسجل التدقيق.'
+      - '(29، 30) اللوحة - margin_pct من -20، وmin_rate وmax_rate. زر "اقرأ الآن" - 409 EXCHANGE_RATE_REJECTED؛ إن كان can_confirm اعرضوا السعر واسألوا، ثم أعيدوا الطلب مع confirm=true.'
+      - '(31، 32) اللوحة - rejected وsp_today.failed_at وhistory.'
     behavior:
+      - '(30) القراءة التلقائية ترفض قفزة أكثر من 10% (كانت 25%)، وزر القراءة لم يعد يطبّق أي قراءة دون تأكيد.'
+      - '(31) sp_today قد يأتي وفيه rate وchecked_at = null (فشل قبل أول نجاح).'
       - '(21) نسخ الرابط يجدّد invite_sent_at وinvite_expires_at لأنه رابط جديد.'
       - '(11) الصفحة تظهر وحدها عند أول حفظ فيه محتوى حتى لو أُرسل is_visible=false في ذلك الحفظ. خذوا القيمة من الرد.'
       - '(11) حفظ أي صفحة يرسل الوسم settings مع page:{key} (عناوين الفوتر).'
@@ -395,6 +402,12 @@ x-implementation-notes:
       - (15) map باقٍ للتوافق وmap_url له الأولوية. map_url يقبل دومينات غوغل ماب فقط لأنه رابط يفتحه الزبون.
       - (21) التاريخان من staff_invite_tokens.created_at (الرابط الساري) بلا عمود جديد، فيشملان الرابط المنسوخ أيضاً.
       - (33) الشرطان (رقم، ومختلفة عن الحالية) على PUT /admin/me/password فقط كما طُلب. تعيين كلمة المرور من الدعوة والاستعادة، وحساب المتجر، بقيت 8 أحرف.
+      - (23) الاسم يُحفظ مع كل سطر جديد ويُقرأ الحالي عند العرض (استعلام واحد لكل نوع). الأسطر القديمة أخذت الاسم الحالي، أو الاسم من before/after إن حُذف العنصر، وما بقي null. البانر بلا نص بديل لا اسم له.
+      - (24) q يجد كل أسطر عنصر حمل هذا الاسم في أي سطر. (25) التقسيم في App\Enums\AuditKind، واختبار يفشل إن أُضيف إجراء بلا نوع.
+      - (28) فهرسان جديدان - created_at وحده (الفترة)، و(actor_id, type, created_at) للفلاتر الثلاثة معاً، فوق فهارس T28.
+      - (30 - قرار المالك) القفزة تُقاس عن آخر قراءة من SP Today لا عن السعر المستعمل، فالهامش والوضع اليدوي لا يؤثران عليها. المالك يؤكدها من الزر (confirm=true)، وإلا بقي الوضع التلقائي عالقاً بعد قفزة حقيقية. الحدّان لا يُتخطّيان بالتأكيد، ويُطبّقان على القراءة قبل الهامش.
+      - (32) جدول exchange_rate_history للسعر المستعمل (exchange_rates للقراءات). actor يُملأ أيضاً حين يغيّر المالك الهامش أو يؤكد قراءة.
+      - المسارات صارت 166.
 
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
@@ -4508,15 +4521,25 @@ paths:
       tags: [Admin Settings]
       summary: قراءة SP Today الآن
       description: |
-        يقرأ السعر فوراً ويطبّقه حتى لو تغيّر أكثر من 25% (المالك ينظر إليه)، ويُسجّل في التدقيق
-        (settings.exchange_rate_refreshed) إن تغيّر. 502 EXCHANGE_RATE_UNAVAILABLE إن تعذّرت القراءة، والسعر يبقى.
+        يقرأ السعر فوراً، ويُسجّل في التدقيق (settings.exchange_rate_refreshed) إن تغيّر. (REQ13) قراءة تبعد أكثر من 10% عن
+        آخر قراءة ترجع 409 EXCHANGE_RATE_REJECTED مع details {rate, previous_rate, reason, can_confirm}؛ أعيدوا الطلب مع
+        confirm=true لتطبيقها. خارج min_rate وmax_rate لا تُطبّق أبداً (can_confirm=false).
+        502 EXCHANGE_RATE_UNAVAILABLE إن تعذّرت القراءة. في الحالتين السعر يبقى.
       operationId: adminRefreshExchangeRate
       x-ability: settings.manage
       security: [{adminToken: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                confirm: {type: boolean, default: false, description: تطبيق قراءة رُفضت كقفزة}
       responses:
         '200': {$ref: '#/components/responses/ExchangeRateSettings'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '502':
           description: تعذّرت قراءة SP Today
           content:
@@ -4711,8 +4734,18 @@ paths:
         - name: to
           in: query
           schema: {type: string, format: date}
+        - name: kind
+          in: query
+          description: |
+            نوع العملية (REQ13) - create (إنشاء، دعوة، نسخ، رفع صور، ملاحظة)، update (تعديل، ترتيب، إعدادات، كلمة مرور)،
+            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض).
+          schema: {type: string, enum: [create, update, status, remove]}
+        - name: q
+          in: query
+          description: جزء من اسم العنصر (REQ13). يجد كل أسطر العنصر حتى التي كُتبت قبل تغيير اسمه أو بعده.
+          schema: {type: string, maxLength: 120}
         - {$ref: '#/components/parameters/Page'}
-        - {$ref: '#/components/parameters/AdminPerPage'}
+        - {name: per_page, in: query, description: 'حتى 50 لهذا المسار وحده (REQ13)', schema: {type: integer, minimum: 1, maximum: 50, default: 25}}
       responses:
         '200':
           description: OK
@@ -4726,6 +4759,51 @@ paths:
                   meta: {$ref: '#/components/schemas/PaginationMeta'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/audit-logs/export:
+    get:
+      tags: [Admin Audit]
+      summary: تصدير سجل التدقيق CSV (REQ13)
+      description: |
+        كل الأسطر المطابقة لنفس الفلاتر، الأحدث أولاً. UTF-8 مع BOM ليقرأه Excel. الأعمدة بلغة الطلب - التاريخ والوقت بتوقيت
+        دمشق، المنفّذ، العملية (kind)، الإجراء (الرمز)، نوع العنصر، اسم العنصر، التغييرات "الحقل: القديم ← الجديد"، IP. خلية
+        تبدأ بـ = أو + أو - أو @ تُسبق بـ ' حتى لا ينفذها Excel كمعادلة.
+      operationId: adminExportAuditLogs
+      x-ability: audit.view
+      security: [{adminToken: []}]
+      parameters:
+        - name: actor
+          in: query
+          description: معرّف المستخدم المنفّذ
+          schema: {type: integer}
+        - name: type
+          in: query
+          schema: {type: string, enum: [order, product, price, trader, customer, coupon, settings, catalog, content, staff, location]}
+        - name: from
+          in: query
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          schema: {type: string, format: date}
+        - name: kind
+          in: query
+          description: |
+            نوع العملية (REQ13) - create (إنشاء، دعوة، نسخ، رفع صور، ملاحظة)، update (تعديل، ترتيب، إعدادات، كلمة مرور)،
+            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض).
+          schema: {type: string, enum: [create, update, status, remove]}
+        - name: q
+          in: query
+          description: جزء من اسم العنصر (REQ13). يجد كل أسطر العنصر حتى التي كُتبت قبل تغيير اسمه أو بعده.
+          schema: {type: string, maxLength: 120}
+      responses:
+        '200':
+          description: ملف audit-log-{اليوم}.csv
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 
 components:
   securitySchemes:
@@ -4866,7 +4944,7 @@ components:
     Conflict:
       description: |
         `STATE_CONFLICT`، `ITEM_UNAVAILABLE`، `PRICE_CHANGED`، `GOVERNORATE_DISABLED`،
-        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`، `OUT_OF_STOCK` (REQ11).
+        `PAYMENT_METHOD_DISABLED`، `IN_USE`، `CONFIRMATION_REQUIRED`، `OUT_OF_STOCK` (REQ11)، `EXCHANGE_RATE_REJECTED` (REQ13).
         أي حذف ترفضه القاعدة لأن صفاً آخر يشير إليه يُرجع `IN_USE` (بلا details) بدل 500.
       content:
         application/json:
@@ -5127,6 +5205,7 @@ components:
         - CONFIRMATION_REQUIRED
         - OUT_OF_STOCK
         - EXCHANGE_RATE_UNAVAILABLE
+        - EXCHANGE_RATE_REJECTED
         - METHOD_NOT_ALLOWED
         - BAD_REQUEST
         - SERVER_ERROR
@@ -5987,7 +6066,7 @@ components:
             email.failed (AUDIT1) لمن عنده settings.manage فقط - بريد فشل بعد كل المحاولات (عادة واجهة
             MAIL_RENDER_URL أو حساب SMTP معطّل)، مرة كل ساعة على الأكثر مهما فشل من رسائل.
             exchange_rate.* (FX1) لمن عنده settings.manage فقط - stale حين لم يُقرأ SP Today يوماً كاملاً
-            (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 25% (data.rate وdata.previous_rate).
+            (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 10% أو خرج عن الحدين (data.rate وdata.previous_rate).
             الواجهة تفتح شاشة سعر الصرف.
         subject_type: {type: string, enum: [order, trader, exchange_rate, email_log]}
         subject_id: {type: integer}
@@ -5998,7 +6077,7 @@ components:
             - order.created وorder.receipt_uploaded وorder.cancelled_by_customer - number وcustomer_name وtotal.
               order.cancelled_by_customer معه refund_due أيضاً (AUDIT1).
             - trader.applied وtrader.reapplied - shop_name وcustomer_name (قد يكون null).
-            - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate.
+            - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate وreason (out_of_bounds أو jump، REQ13).
             - email.failed - type (حدث البريد مثل order.placed) وto_email وerror (مختصر).
             لا مفاتيح غيرها اليوم؛ مفتاح يُضاف لاحقاً يُذكر هنا أولاً.
           properties:
@@ -6669,7 +6748,9 @@ components:
       properties:
         mode: {type: string, enum: [auto, manual]}
         manual_rate: {type: string, nullable: true, example: '155.00', description: 'ليرة جديدة لكل دولار، من 1 إلى 100000. إلزامي مع manual'}
-        margin_pct: {type: string, example: '0.00', description: 'من 0 إلى 20، لـ auto فقط'}
+        margin_pct: {type: string, example: '0.00', description: 'من -20 إلى 20 (السالب منذ REQ13)، لـ auto فقط'}
+        min_rate: {type: string, nullable: true, example: '120.00', description: 'قراءة SP Today أقل منه لا تُطبّق. من 1 إلى 100000، وmin_rate ≤ max_rate وإلا 422 على max_rate. غير المُرسل يبقى، وnull يزيله (REQ13)'}
+        max_rate: {type: string, nullable: true, example: '200.00', description: قراءة أعلى منه لا تُطبّق}
         rate: {type: string, nullable: true, readOnly: true, description: السعر المستعمل الآن}
         source: {type: string, nullable: true, enum: [sp_today, manual, null], readOnly: true}
         updated_at: {type: string, format: date-time, nullable: true, readOnly: true, description: متى أخذ السعر قيمته الحالية}
@@ -6679,10 +6760,34 @@ components:
           readOnly: true
           description: آخر قراءة من SP Today
           properties:
-            rate: {type: string, example: '155.00'}
+            rate: {type: string, nullable: true, example: '155.00', description: null إن لم تنجح قراءة بعد}
             provider_updated_at: {type: string, format: date-time, nullable: true}
-            checked_at: {type: string, format: date-time, description: آخر قراءة ناجحة}
+            checked_at: {type: string, format: date-time, nullable: true, description: آخر قراءة ناجحة}
+            failed_at: {type: string, format: date-time, nullable: true, description: 'آخر فشل بعد آخر نجاح، وnull إن نجحت آخر قراءة (REQ13)'}
+        rejected:
+          type: object
+          nullable: true
+          readOnly: true
+          description: آخر قراءة لم تُطبّق، ويُمسح عند أول قراءة تُطبّق (REQ13)
+          required: [rate, reason, at]
+          properties:
+            rate: {type: string, example: '171.00'}
+            reason: {type: string, enum: [out_of_bounds, jump], description: 'خارج min/max، أو قفزة أكثر من 10% عن آخر قراءة'}
+            at: {type: string, format: date-time}
         is_stale: {type: boolean, readOnly: true, description: 'auto ولم يُقرأ SP Today منذ 24 ساعة'}
+        history:
+          type: array
+          readOnly: true
+          maxItems: 10
+          description: آخر 10 تغييرات للسعر المستعمل، الأحدث أولاً (REQ13). يبدأ من أول تغيير بعد هذا التحديث.
+          items:
+            type: object
+            required: [rate, source, actor, created_at]
+            properties:
+              rate: {type: string, example: '155.00'}
+              source: {type: string, enum: [sp_today, manual]}
+              actor: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true, description: من غيّره من اللوحة، وnull للقراءة التلقائية}
+              created_at: {type: string, format: date-time}
     StaffMember:
       type: object
       required: [id, name, email, status, created_at]
@@ -6698,7 +6803,7 @@ components:
         created_at: {type: string, format: date-time}
     AuditLog:
       type: object
-      required: [id, type, action, subject_type, created_at]
+      required: [id, type, action, kind, subject_type, subject_label, subject_deleted, created_at]
       properties:
         id: {type: integer}
         type:
@@ -6709,6 +6814,15 @@ components:
         action: {type: string, example: product.updated}
         subject_type: {type: string}
         subject_id: {type: integer, nullable: true}
+        kind: {type: string, nullable: true, enum: [create, update, status, remove, null], description: 'نوع العملية، وهو فلتر kind (REQ13)'}
+        subject_label:
+          type: string
+          nullable: true
+          description: |
+            اسم العنصر الآن (المنتج، رقم الطلب، عنوان الصفحة…)، أو الاسم المحفوظ مع السطر إن حُذف (REQ13). في الترتيب
+            (*.sorted) اسم المجموعة. null لما لا اسم له كالإعدادات.
+        subject_deleted: {type: boolean, description: 'العنصر لم يعد موجوداً - اعرضوا الاسم بلا رابط'}
+        user_agent: {type: string, nullable: true, description: 'المتصفح والجهاز كما أرسلهما (REQ13). null للأسطر الأقدم'}
         before: {type: object, additionalProperties: true, nullable: true}
         after: {type: object, additionalProperties: true, nullable: true}
         ip: {type: string, nullable: true}

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Exceptions\ExchangeRateRejected;
 use App\Exceptions\ExchangeRateUnavailable;
 use App\Services\ExchangeRateService;
 use Illuminate\Console\Attributes\Description;
@@ -25,7 +26,7 @@ class FetchExchangeRate extends Command
 
         try {
             $this->info($rates->fetch() ? 'The rate changed: '.$rates->rate() : 'The rate did not change.');
-        } catch (ExchangeRateUnavailable $exception) {
+        } catch (ExchangeRateUnavailable|ExchangeRateRejected $exception) {
             Log::warning('exchange-rate:fetch failed', ['message' => $exception->getMessage()]);
             $this->warn($exception->getMessage());
         }

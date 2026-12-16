@@ -18,6 +18,9 @@ final class PerPage
 
     public const ADMIN_MAX = 25;
 
+    /** The audit log alone loads 50 at a time (REQ13). */
+    public const AUDIT_MAX = 50;
+
     public static function store(?Request $request = null): int
     {
         return self::resolve($request ?? request(), self::STORE_MAX, self::STORE_DEFAULT);

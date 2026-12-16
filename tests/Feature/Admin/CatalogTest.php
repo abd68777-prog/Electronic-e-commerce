@@ -11,6 +11,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\ProductDisplayService;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
@@ -310,4 +311,89 @@ it('forbids a store token on the catalog routes', function () {
     $this->withToken(User::factory()->create()->createToken('store', ['store'])->plainTextToken)
         ->getJson(route('admin.categories.index'))
         ->assertForbidden();
+});
+
+describe('category counts (REQ13)', function () {
+    it('counts the products that follow the wholesale percentage, for the owner only', function () {
+        actingAsOwner();
+        $main = Category::factory()->create(['wholesale_discount_pct' => '10.00']);
+        $follows = Category::factory()->create(['parent_id' => $main->id, 'wholesale_discount_pct' => null]);
+        $ownPct = Category::factory()->create(['parent_id' => $main->id, 'wholesale_discount_pct' => '5.00']);
+        $product = function (Category $category, ?string $wholesale, bool $excluded = false): void {
+            $product = Product::factory()->for($category)->create(['wholesale_excluded' => $excluded]);
+            Variant::factory()->for($product)->create(['wholesale_price' => $wholesale]);
+        };
+        $product($follows, null);
+        $product($follows, '80.00');
+        $product($follows, null, true);
+        $product($ownPct, null);
+
+        $tree = $this->getJson(route('admin.categories.index'))->assertOk()->json('data.0');
+
+        expect($tree['wholesale_from_pct_count'])->toBe(1)
+            ->and($tree['products_count'])->toBe(4)
+            ->and(array_column($tree['children'], 'wholesale_from_pct_count'))->toBe([1, 1]);
+
+        app('auth')->forgetGuards();
+        actingAsStaff();
+        expect($this->getJson(route('admin.categories.index'))->json('data.0'))->not->toHaveKey('wholesale_from_pct_count');
+    });
+});
+
+describe('option units (REQ13)', function () {
+    it('shows numbers with the unit and refuses anything else', function (bool $spaced, string $label) {
+        actingAsStaff();
+        $typeId = $this->postJson(route('admin.option-types.store'), ['name_ar' => 'السعة', 'unit' => 'GB', 'unit_en' => 'GB', 'unit_spaced' => $spaced])
+            ->assertCreated()->assertJsonPath('data.unit', 'GB')->json('data.id');
+
+        $this->postJson(route('admin.option-types.values.store', $typeId), ['name_ar' => '128', 'name_en' => 'ignored'])
+            ->assertCreated()
+            ->assertJsonPath('data.name_ar', '128')
+            ->assertJsonPath('data.label', $label)
+            ->assertJsonPath('data.label_en', $label)
+            ->assertJsonPath('data.needs_fix', false);
+        $this->postJson(route('admin.option-types.values.store', $typeId), ['name_ar' => '1t'])
+            ->assertUnprocessable()
+            ->assertJsonPath('details.name_ar.0', 'القيمة رقم فقط، والوحدة تُضاف وحدها (مثلاً 128 أو 2.5).');
+    })->with(['joined' => [false, '128GB'], 'spaced' => [true, '128 GB']]);
+
+    it('turns existing names into numbers without changing what is shown, and back', function () {
+        actingAsStaff();
+        $type = OptionType::factory()->create();
+        $fits = OptionValue::factory()->for($type)->create(['name_ar' => '43 إنش', 'name_en' => '43 inch']);
+        $odd = OptionValue::factory()->for($type)->create(['name_ar' => 'كبير', 'name_en' => 'Large']);
+
+        $this->patchJson(route('admin.option-types.update', $type), ['unit' => 'إنش', 'unit_en' => 'inch', 'unit_spaced' => true])->assertOk();
+        expect($fits->fresh())->name_ar->toBe('43')->label_ar->toBe('43 إنش')->label_en->toBe('43 inch')
+            ->and($odd->fresh())->name_ar->toBe('كبير')->label_ar->toBe('كبير')->label_en->toBe('Large')
+            ->and($odd->fresh()->needsFix())->toBeTrue();
+
+        // A value still to fix can change its other fields.
+        $this->patchJson(route('admin.option-types.values.update', [$type, $odd]), ['name_ar' => 'كبير', 'is_hidden' => true])->assertOk();
+
+        $this->patchJson(route('admin.option-types.update', $type), ['unit' => null])->assertOk()->assertJsonPath('data.unit_spaced', false);
+        expect($fits->fresh())->name_ar->toBe('43 إنش')->name_en->toBe('43 inch')->label_ar->toBe('43 إنش');
+    });
+
+    it('keeps the unit in the product labels and the search', function () {
+        $type = OptionType::factory()->create(['unit' => 'GB', 'unit_en' => 'GB']);
+        $product = Product::factory()->create();
+        $product->optionTypes()->attach($type, ['position' => 1]);
+        $value = OptionValue::factory()->for($type)->create(['name_ar' => '256', 'name_en' => null]);
+        Variant::factory()->for($product)->create()->values()->attach($value);
+
+        expect($product->variants()->first()->optionLabel('ar'))->toBe('256GB')
+            ->and(app(ProductDisplayService::class)->searchText($product))->toContain('256gb');
+    });
+
+    it('counts the distinct products of a type', function () {
+        actingAsStaff();
+        $type = OptionType::factory()->create();
+        $product = Product::factory()->create();
+        foreach (['a', 'b'] as $key) {
+            Variant::factory()->for($product)->create(['combination_key' => $key])->values()->attach(OptionValue::factory()->for($type)->create());
+        }
+
+        $this->getJson(route('admin.option-types.index'))->assertJsonPath('data.0.products_count', 1);
+    });
 });

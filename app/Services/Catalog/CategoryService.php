@@ -33,8 +33,8 @@ class CategoryService
     {
         return Category::query()
             ->whereNull('parent_id')
-            ->withCount('products')
-            ->with(['children' => fn ($query) => $query->withCount('products')->orderBy('sort')->orderBy('id')])
+            ->withCount($this->counts())
+            ->with(['children' => fn ($query) => $query->withCount($this->counts())->orderBy('sort')->orderBy('id')])
             ->orderBy('sort')
             ->orderBy('id')
             ->get()
@@ -46,10 +46,10 @@ class CategoryService
      */
     public function present(Category $category): Category
     {
-        $category->loadCount('products');
+        $category->loadCount($this->counts());
 
         if ($category->parent_id === null) {
-            $category->load(['children' => fn ($query) => $query->withCount('products')->orderBy('sort')->orderBy('id')]);
+            $category->load(['children' => fn ($query) => $query->withCount($this->counts())->orderBy('sort')->orderBy('id')]);
             $this->addChildrenCount($category);
         }
 
@@ -167,8 +167,30 @@ class CategoryService
         }
     }
 
+    /**
+     * wholesale_from_pct_count: products with an active variant priced at wholesale by the category's
+     * percentage (no manual wholesale price, product not excluded).
+     *
+     * @return array<int|string, mixed>
+     */
+    private function counts(): array
+    {
+        return [
+            'products',
+            'products as wholesale_from_pct_count' => fn ($products) => $products
+                ->where('wholesale_excluded', false)
+                ->whereHas('activeVariants', fn ($variants) => $variants->whereNull('wholesale_price')->whereNotNull('retail_price')),
+        ];
+    }
+
+    /**
+     * A subcategory with its own percentage does not follow its parent's, so it is not added to the
+     * parent's wholesale_from_pct_count.
+     */
     private function addChildrenCount(Category $category): void
     {
         $category->products_count = (int) $category->products_count + (int) $category->children->sum('products_count');
+        $category->wholesale_from_pct_count = (int) $category->wholesale_from_pct_count
+            + (int) $category->children->whereNull('wholesale_discount_pct')->sum('wholesale_from_pct_count');
     }
 }

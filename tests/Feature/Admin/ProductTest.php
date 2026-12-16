@@ -240,6 +240,18 @@ describe('list', function () {
             ->and($rows[$untracked->id]['stock_qty'])->toBeNull();
     });
 
+    it('covers the subcategories when filtering by a main category', function () {
+        adminAs('staff');
+        $main = Category::factory()->create();
+        $child = Category::factory()->create(['parent_id' => $main->id]);
+        Product::factory()->for($child)->create();
+        Product::factory()->create();
+
+        $this->getJson(route('admin.products.index', ['category_id' => $main->id]))
+            ->assertJsonPath('meta.total', 1)->assertJsonPath('meta.counts.all', 1);
+        $this->getJson(route('admin.products.index', ['category_id' => $child->id]))->assertJsonPath('meta.total', 1);
+    });
+
     it('counts each tab for the same search and filters, the tab filters aside', function () {
         adminAs('staff');
         $category = Category::factory()->create();

@@ -85,7 +85,7 @@ class ProductDetailResource extends JsonResource
                 ->sortBy(fn (OptionValue $value) => [$value->sort, $value->id])
                 ->map(fn (OptionValue $value) => [
                     'id' => $value->id,
-                    'name' => $this->localized($value->name_ar, $value->name_en),
+                    'name' => $this->localized($value->label_ar, $value->label_en),
                     'color_hex' => $value->color_hex,
                 ])->values()->all(),
         ])->values()->all();
@@ -107,7 +107,7 @@ class ProductDetailResource extends JsonResource
             'value_ids' => $values->modelKeys(),
             'label' => $values->isEmpty()
                 ? __('catalog.default_variant')
-                : $values->map(fn (OptionValue $value) => $this->localized($value->name_ar, $value->name_en))->implode(' / '),
+                : $values->map(fn (OptionValue $value) => $this->localized($value->label_ar, $value->label_en))->implode(' / '),
             ...$price,
             'is_available' => $variant->is_available,
         ];

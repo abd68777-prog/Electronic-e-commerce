@@ -77,7 +77,7 @@ class Variant extends Model
 
         return $this->values
             ->sortBy(fn (OptionValue $value) => [$positions[$value->option_type_id] ?? PHP_INT_MAX, $value->option_type_id])
-            ->map(fn (OptionValue $value) => $locale === 'en' && filled($value->name_en) ? $value->name_en : $value->name_ar)
+            ->map(fn (OptionValue $value) => $locale === 'en' && filled($value->label_en) ? $value->label_en : $value->label_ar)
             ->implode(' / ');
     }
 

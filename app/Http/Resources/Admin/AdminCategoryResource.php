@@ -33,6 +33,7 @@ class AdminCategoryResource extends JsonResource
             $this->mergeWhen((bool) $request->user()?->can(Abilities::PRICES_MANAGE), fn () => [
                 'wholesale_discount_pct' => $this->wholesale_discount_pct,
                 'wholesale_min_qty' => $this->wholesale_min_qty,
+                'wholesale_from_pct_count' => (int) $this->wholesale_from_pct_count,
             ]),
             'seo_title_ar' => $this->seo_title_ar,
             'seo_title_en' => $this->seo_title_en,

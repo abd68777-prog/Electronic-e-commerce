@@ -134,6 +134,18 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ13:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 12)'
+    date: '2026-12-16'
+    applies_to: المتجر واللوحة
+    todo:
+      - '(1) اللوحة - فلتر category_id بالتصنيف الرئيسي يشمل الفروع، فرابط products_count صار يطابق القائمة.'
+      - '(2) اللوحة - AdminCategory.wholesale_from_pct_count (المالك) - "رح يتغيّر سعر الجملة لـ n منتج".'
+      - '(3) اللوحة - AdminOptionType.products_count - "مستخدم بـ n منتج".'
+      - '(4) اللوحة - unit وunit_en وunit_spaced على النوع؛ اعرضوا القيمة من label، وعلّموا needs_fix للمالك. المتجر لا يتغيّر - name فيه هو نص العرض الجاهز.'
+    behavior:
+      - 'الأنواع القائمة أخذت وحدتها من قيمها (السعة GB، المقاس إنش، الدقة MP)، والمعروض في المتجر لم يتغيّر. name_ar لهذه القيم صار رقماً.'
+      - 'AdminVariant.values[].name_ar هو نص العرض مع الوحدة.'
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
     date: '2026-12-14'
@@ -345,6 +357,14 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ13:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 12)'
+    date: '2026-12-16'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) 34 طلباً على ست دفعات، والأرقام بين قوسين أرقام الطلبات.
+      - (2) العدّ يشترط سعر مفرق للتركيبة (بلا سعر مفرق لا سعر جملة من النسبة). فرع له نسبته لا يُجمع مع الأب لأن نسبة الأب لا تمسّه.
+      - (4) الفراغ خاصية على النوع (unit_spaced) لا على الوحدة، وأضيف unit_en لأن المتجر الإنجليزي يعرض "43 inch". نص العرض محفوظ في option_values.label_ar/label_en ويُملأ عند كل حفظ، فيقرؤه المتجر والفلاتر وبنود الطلب ونص البحث. الـ migration يقترح الوحدة التي تنتهي بها أغلب قيم النوع (اثنتان على الأقل)، ويحوّل القيمة إلى رقم فقط إن طابق نصُّ العرض اسمَها الحالي حرفياً باللغتين. بنود الطلبات القديمة نسخة ثابتة لا تتغيّر.
+
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
     date: '2026-12-14'
@@ -2578,6 +2598,7 @@ paths:
       parameters:
         - name: category_id
           in: query
+          description: التصنيف الرئيسي يشمل منتجات تصنيفاته الفرعية، كـ products_count في AdminCategory (REQ13)
           schema: {type: integer}
         - name: brand_id
           in: query
@@ -6000,6 +6021,12 @@ components:
             sort: {type: integer}
             image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
             products_count: {type: integer}
+            wholesale_from_pct_count:
+              type: integer
+              description: |
+                المنتجات التي يأتي سعر جملتها من نسبة التصنيف - تركيبة نشطة مسعّرة بلا wholesale_price يدوي، والمنتج ليس
+                wholesale_excluded. الرئيسي يجمع فروعه ما عدا فرعاً له نسبته الخاصة (لا يتبع نسبة الأب). لمن عنده
+                prices.manage فقط (REQ13).
             children:
               type: array
               items: {$ref: '#/components/schemas/AdminCategory'}
@@ -6030,20 +6057,38 @@ components:
       properties:
         name_ar: {type: string, maxLength: 60}
         name_en: {type: string, maxLength: 60, nullable: true}
+        unit:
+          type: string
+          maxLength: 20
+          nullable: true
+          example: GB
+          description: |
+            وحدة قيم النوع (REQ13)، لا تبدأ برقم أو فراغ. معها قيم النوع أرقام فقط. وضعها على نوع قائم يحوّل الأسماء التي
+            تنتهي بها إلى أرقام (128GB ← 128) دون تغيير المعروض، وغيرها يبقى ومعه needs_fix. null يعيدها إلى الأسماء.
+        unit_en: {type: string, maxLength: 20, nullable: true, example: inch, description: 'الوحدة بالإنجليزية. null - المتجر الإنجليزي يعرض العربية'}
+        unit_spaced: {type: boolean, default: false, description: 'فراغ بين الرقم والوحدة - false 128GB، true "55 إنش"'}
         display: {type: string, enum: [swatch, button]}
     AdminOptionValueInput:
       type: object
       properties:
-        name_ar: {type: string, maxLength: 60}
-        name_en: {type: string, maxLength: 60, nullable: true}
+        name_ar:
+          type: string
+          maxLength: 60
+          description: |
+            في نوع له unit رقم فقط (حتى 9 خانات و3 عشرية، مثل 128 أو 2.5) وإلا 422 على name_ar. القيمة التي معها
+            needs_fix تقبل اسمها الحالي كما هو عند تعديل حقول أخرى (REQ13).
+        name_en: {type: string, maxLength: 60, nullable: true, description: 'يُتجاهل للرقم في نوع له unit'}
         color_hex: {type: string, nullable: true, pattern: '^#[0-9A-Fa-f]{6}$', description: إلزامي للنوع الملوّن}
         is_hidden: {type: boolean}
     AdminOptionValue:
       allOf:
         - {$ref: '#/components/schemas/AdminOptionValueInput'}
         - type: object
-          required: [id, name_ar, sort, is_hidden, products_count]
+          required: [id, name_ar, label, needs_fix, sort, is_hidden, products_count]
           properties:
+            label: {type: string, example: 128GB, description: 'نص العرض الجاهز بالعربية (الرقم مع الوحدة، أو الاسم). لا تجمعوا الرقم والوحدة في الواجهة (REQ13)'}
+            label_en: {type: string, nullable: true, description: نص العرض بالإنجليزية}
+            needs_fix: {type: boolean, description: 'للنوع وحدة والقيمة ليست رقماً (مثل 1t) - تُعرض كما هي حتى يصلحها المالك'}
             id: {type: integer}
             sort: {type: integer}
             products_count: {type: integer}
@@ -6051,8 +6096,9 @@ components:
       allOf:
         - {$ref: '#/components/schemas/AdminOptionTypeInput'}
         - type: object
-          required: [id, name_ar, display, sort, values]
+          required: [id, name_ar, unit, unit_spaced, display, sort, products_count, values]
           properties:
+            products_count: {type: integer, description: 'عدد المنتجات (بلا تكرار) التي فيها تركيبة بأي قيمة من النوع (REQ13)'}
             id: {type: integer}
             sort: {type: integer}
             values: {type: array, items: {$ref: '#/components/schemas/AdminOptionValue'}}

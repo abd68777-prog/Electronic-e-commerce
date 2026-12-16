@@ -245,7 +245,7 @@ class VariantService
 
         return $variant->values
             ->sortBy(fn (OptionValue $value) => [$positions[$value->option_type_id] ?? PHP_INT_MAX, $value->option_type_id])
-            ->pluck('name_ar')
+            ->pluck('label_ar')
             ->implode(' / ');
     }
 

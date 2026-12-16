@@ -20,6 +20,9 @@ class OptionType extends Model
     protected $fillable = [
         'name_ar',
         'name_en',
+        'unit',
+        'unit_en',
+        'unit_spaced',
         'display',
         'sort',
     ];
@@ -32,6 +35,7 @@ class OptionType extends Model
         return [
             'display' => OptionDisplay::class,
             'sort' => 'integer',
+            'unit_spaced' => 'boolean',
         ];
     }
 
@@ -40,6 +44,6 @@ class OptionType extends Model
      */
     public function values(): HasMany
     {
-        return $this->hasMany(OptionValue::class)->orderBy('sort')->orderBy('id');
+        return $this->hasMany(OptionValue::class)->chaperone('optionType')->orderBy('sort')->orderBy('id');
     }
 }

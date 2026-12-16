@@ -31,7 +31,7 @@ class FacetsResource extends JsonResource
                 'display' => $facet['type']->display->value,
                 'values' => array_map(fn (array $entry) => [
                     'id' => $entry['value']->id,
-                    'name' => $this->localized($entry['value']->name_ar, $entry['value']->name_en),
+                    'name' => $this->localized($entry['value']->label_ar, $entry['value']->label_en),
                     'color_hex' => $entry['value']->color_hex,
                     'count' => $entry['count'],
                 ], $facet['values']),

@@ -15,4 +15,5 @@ return [
     'value_hidden' => 'This value is hidden and cannot be added to new variants.',
     'default_variant' => 'Default',
     'cart_full' => 'Your cart is full: :max different items at most.',
+    'value_needs_number' => 'The value must be a number only; the unit is added to it (for example 128 or 2.5).',
 ];

@@ -31,7 +31,7 @@ class AdminVariantResource extends JsonResource
             'values' => $this->values->sortBy(fn ($value) => $positions[$value->option_type_id] ?? PHP_INT_MAX)->values()->map(fn ($value) => [
                 'option_type_id' => $value->option_type_id,
                 'option_value_id' => $value->id,
-                'name_ar' => $value->name_ar,
+                'name_ar' => $value->label_ar,
             ])->all(),
             'label_ar' => VariantService::label($this->resource, $positions),
             'retail_price' => $this->retail_price,

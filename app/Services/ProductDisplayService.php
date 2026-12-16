@@ -102,7 +102,7 @@ class ProductDisplayService
      * The names of the option values the products' active variants use, per product id, in value order.
      *
      * @param  list<int>  $productIds
-     * @return SupportCollection<int, SupportCollection<int, object{name_ar: string, name_en: ?string}>>
+     * @return SupportCollection<int, SupportCollection<int, object{label_ar: string, label_en: ?string}>>
      */
     private function activeValueNames(array $productIds): SupportCollection
     {
@@ -113,12 +113,12 @@ class ProductDisplayService
             ->where('variants.status', VariantStatus::Active->value)
             ->distinct()
             ->orderBy('option_values.id')
-            ->get(['variants.product_id', 'option_values.id', 'option_values.name_ar', 'option_values.name_en'])
+            ->get(['variants.product_id', 'option_values.id', 'option_values.label_ar', 'option_values.label_en'])
             ->groupBy('product_id');
     }
 
     /**
-     * @param  SupportCollection<int, object{name_ar: string, name_en: ?string}>  $values
+     * @param  SupportCollection<int, object{label_ar: string, label_en: ?string}>  $values
      */
     private function composeSearchText(Product $product, SupportCollection $values): string
     {
@@ -127,7 +127,7 @@ class ProductDisplayService
             $product->brand?->name_ar, $product->brand?->name_en,
             $product->category?->name_ar, $product->category?->name_en,
             $product->category?->parent?->name_ar, $product->category?->parent?->name_en,
-            ...$values->flatMap(fn (object $value) => [$value->name_ar, $value->name_en])->all(),
+            ...$values->flatMap(fn (object $value) => [$value->label_ar, $value->label_en])->all(),
         ];
 
         $words = explode(' ', SearchNormalizer::normalize(implode(' ', array_filter($parts, fn ($part) => filled($part)))));

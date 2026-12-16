@@ -12,6 +12,7 @@ use App\Services\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -21,6 +22,8 @@ use Illuminate\Validation\ValidationException;
  */
 class OptionCatalogService
 {
+    private const LABELS = ['label_ar', 'label_en'];
+
     public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
 
     /**
@@ -28,7 +31,7 @@ class OptionCatalogService
      */
     public function list(): Collection
     {
-        return OptionType::query()
+        return $this->withTypeProductsCount(OptionType::query())
             ->with(['values' => fn ($query) => $this->withProductsCount($query)])
             ->orderBy('sort')
             ->orderBy('id')
@@ -37,12 +40,14 @@ class OptionCatalogService
 
     public function presentType(OptionType $type): OptionType
     {
-        return $type->load(['values' => fn ($query) => $this->withProductsCount($query)]);
+        return $this->withTypeProductsCount(OptionType::query())
+            ->with(['values' => fn ($query) => $this->withProductsCount($query)])
+            ->findOrFail($type->id);
     }
 
     public function presentValue(OptionValue $value): OptionValue
     {
-        return $this->withProductsCount(OptionValue::query())->findOrFail($value->id);
+        return $this->withProductsCount(OptionValue::query())->with('optionType')->findOrFail($value->id);
     }
 
     /**
@@ -53,7 +58,7 @@ class OptionCatalogService
         $type = DB::transaction(function () use ($data): OptionType {
             $type = OptionType::create([
                 'display' => OptionDisplay::Button,
-                ...$data,
+                ...$this->withUnit($data),
                 'sort' => (int) OptionType::query()->max('sort') + 1,
             ]);
             $this->audit->logCreated(AuditType::Catalog, 'option_type.created', $type);
@@ -66,6 +71,7 @@ class OptionCatalogService
 
     /**
      * A type switched to swatch needs a color on every value (VALIDATION_FAILED on `display`).
+     * Changing the unit rewrites the labels of its values (see applyUnit).
      *
      * @param  array<string, mixed>  $data  Validated AdminOptionTypeInput (any subset)
      */
@@ -78,8 +84,13 @@ class OptionCatalogService
         }
 
         DB::transaction(function () use ($type, $data): void {
-            $type->update($data);
+            $hadUnit = $type->unit !== null;
+            $type->update($this->withUnit($data, $type));
             $this->audit->logChanges(AuditType::Catalog, 'option_type.updated', $type);
+
+            if ($type->wasChanged(['unit', 'unit_en', 'unit_spaced'])) {
+                $this->applyUnit($type, $hadUnit);
+            }
         });
 
         return $this->presentType($type);
@@ -108,10 +119,10 @@ class OptionCatalogService
     {
         $value = DB::transaction(function () use ($type, $data): OptionValue {
             $value = $type->values()->create([
-                ...$data,
+                ...$this->valueData($type, $data),
                 'sort' => (int) OptionValue::query()->where('option_type_id', $type->id)->max('sort') + 1,
             ]);
-            $this->audit->logCreated(AuditType::Catalog, 'option_value.created', $value);
+            $this->audit->logCreated(AuditType::Catalog, 'option_value.created', $value, self::LABELS);
 
             return $value;
         });
@@ -125,11 +136,11 @@ class OptionCatalogService
     public function updateValue(OptionValue $value, array $data): OptionValue
     {
         DB::transaction(function () use ($value, $data): void {
-            $value->update($data);
-            $this->audit->logChanges(AuditType::Catalog, 'option_value.updated', $value);
+            $value->update($this->valueData($value->optionType, $data, $value));
+            $this->audit->logChanges(AuditType::Catalog, 'option_value.updated', $value, null, self::LABELS);
 
             // Value names are part of the search text of the products that use them.
-            if ($value->wasChanged(['name_ar', 'name_en'])) {
+            if ($value->wasChanged(self::LABELS)) {
                 RecomputeOptionValueProducts::dispatch($value->id)->afterCommit();
             }
         });
@@ -145,7 +156,7 @@ class OptionCatalogService
 
         DB::transaction(function () use ($value): void {
             $value->delete();
-            $this->audit->logDeleted(AuditType::Catalog, 'option_value.deleted', $value);
+            $this->audit->logDeleted(AuditType::Catalog, 'option_value.deleted', $value, self::LABELS);
         });
     }
 
@@ -165,10 +176,86 @@ class OptionCatalogService
         $this->sorter->apply(OptionValue::query()->where('option_type_id', $type->id), $ids, AuditType::Catalog, $type->id);
     }
 
+    /**
+     * Without a unit, its English form and spacing mean nothing.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withUnit(array $data, ?OptionType $type = null): array
+    {
+        $unit = array_key_exists('unit', $data) ? $data['unit'] : $type?->unit;
+
+        return $unit === null ? [...$data, 'unit' => null, 'unit_en' => null, 'unit_spaced' => false] : $data;
+    }
+
+    /**
+     * A number reads the same in both languages, so it has no English name.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function valueData(OptionType $type, array $data, ?OptionValue $value = null): array
+    {
+        $isNumber = preg_match(OptionValue::NUMBER_PATTERN, (string) ($data['name_ar'] ?? $value?->name_ar)) === 1;
+
+        return $type->unit !== null && $isNumber ? [...$data, 'name_en' => null] : $data;
+    }
+
+    /**
+     * Saves the values again after a unit change. A new unit turns "128GB" into the number 128 when
+     * the label stays the same; removing the unit puts it back in the names.
+     */
+    private function applyUnit(OptionType $type, bool $hadUnit): void
+    {
+        foreach ($type->values()->get() as $value) {
+            $value->setRelation('optionType', $type);
+
+            if ($type->unit === null) {
+                $value->fill(['name_ar' => $value->label_ar, 'name_en' => $value->label_en]);
+            } elseif (! $hadUnit) {
+                $this->stripUnit($value, $type);
+            }
+
+            $value->save();
+
+            if ($value->wasChanged(self::LABELS)) {
+                RecomputeOptionValueProducts::dispatch($value->id)->afterCommit();
+            }
+        }
+    }
+
+    private function stripUnit(OptionValue $value, OptionType $type): void
+    {
+        $number = trim(Str::beforeLast($value->name_ar, $type->unit));
+        $taken = OptionValue::query()->where('option_type_id', $type->id)->whereKeyNot($value->id)->where('name_ar', $number)->exists();
+
+        if (str_ends_with($value->name_ar, $type->unit) && preg_match(OptionValue::NUMBER_PATTERN, $number) === 1 && ! $taken) {
+            $value->fill(['name_ar' => $number, 'name_en' => null]);
+        }
+    }
+
     private function isValueUsed(int $valueId): bool
     {
         return DB::table('variant_values')->where('option_value_id', $valueId)->exists()
             || DB::table('product_images')->where('option_value_id', $valueId)->exists();
+    }
+
+    /**
+     * Adds products_count: the number of distinct products with a variant using any value of the type.
+     *
+     * @param  Builder<OptionType>  $query
+     * @return Builder<OptionType>
+     */
+    private function withTypeProductsCount(Builder $query): Builder
+    {
+        return $query->select('option_types.*')->addSelect([
+            'products_count' => DB::table('variant_values')
+                ->join('variants', 'variants.id', '=', 'variant_values.variant_id')
+                ->join('option_values', 'option_values.id', '=', 'variant_values.option_value_id')
+                ->whereColumn('option_values.option_type_id', 'option_types.id')
+                ->selectRaw('count(distinct variants.product_id)'),
+        ]);
     }
 
     /**

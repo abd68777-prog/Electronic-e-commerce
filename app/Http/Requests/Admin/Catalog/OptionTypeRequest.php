@@ -9,7 +9,8 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
- * AdminOptionTypeInput: name_ar is required on create; display defaults to button.
+ * AdminOptionTypeInput: name_ar is required on create; display defaults to button. With a unit the
+ * values are plain numbers; unit_en needs a unit.
  */
 class OptionTypeRequest extends FormRequest
 {
@@ -28,6 +29,9 @@ class OptionTypeRequest extends FormRequest
         return [
             'name_ar' => [...$present, 'string', 'max:60'],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:60'],
+            'unit' => ['sometimes', 'nullable', 'string', 'max:20', 'regex:/^[^\d\s]/u'],
+            'unit_en' => ['sometimes', 'nullable', 'string', 'max:20', 'regex:/^[^\d\s]/u'],
+            'unit_spaced' => ['sometimes', 'boolean'],
             'display' => ['sometimes', 'required', Rule::enum(OptionDisplay::class)],
         ];
     }

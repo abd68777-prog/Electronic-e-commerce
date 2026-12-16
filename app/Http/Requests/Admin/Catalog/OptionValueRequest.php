@@ -11,7 +11,8 @@ use Illuminate\Validation\Rule;
 
 /**
  * AdminOptionValueInput. The Arabic name is unique within the type, and a swatch type
- * needs a #RRGGBB color on every value.
+ * needs a #RRGGBB color on every value. In a type with a unit the name is a plain number; a value
+ * that is not one yet may keep its name while other fields change.
  */
 class OptionValueRequest extends FormRequest
 {
@@ -32,11 +33,13 @@ class OptionValueRequest extends FormRequest
 
         $present = $value ? ['sometimes', 'required'] : ['required'];
         $isSwatch = $type->display === OptionDisplay::Swatch;
+        $isNumber = $type->unit !== null && ($value === null || $this->input('name_ar') !== $value->name_ar);
         $colorRequired = $isSwatch && ($value === null || $value->color_hex === null);
 
         return [
             'name_ar' => [
                 ...$present, 'string', 'max:60',
+                ...($isNumber ? ['regex:'.OptionValue::NUMBER_PATTERN] : []),
                 Rule::unique('option_values', 'name_ar')->where('option_type_id', $type->id)->ignore($value?->id),
             ],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:60'],
@@ -46,5 +49,13 @@ class OptionValueRequest extends FormRequest
             ],
             'is_hidden' => ['sometimes', 'boolean'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function messages(): array
+    {
+        return ['name_ar.regex' => __('catalog.value_needs_number')];
     }
 }

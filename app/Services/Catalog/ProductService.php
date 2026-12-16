@@ -117,7 +117,11 @@ class ProductService
     private function applyFilters(Builder $query, array $filters): void
     {
         $query
-            ->when(isset($filters['category_id']), fn ($query) => $query->where('category_id', $filters['category_id']))
+            // A main category covers its subcategories, as its products_count does.
+            ->when(isset($filters['category_id']), fn ($query) => $query->whereIn('category_id', Category::query()
+                ->select('id')
+                ->where('id', $filters['category_id'])
+                ->orWhere('parent_id', $filters['category_id'])))
             ->when(isset($filters['brand_id']), fn ($query) => $query->where('brand_id', $filters['brand_id']))
             ->when(isset($filters['is_available']), fn ($query) => $query->where('is_available', $filters['is_available']))
             ->when(filled($filters['q'] ?? null), function ($query) use ($filters): void {

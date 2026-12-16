@@ -333,7 +333,10 @@ class CheckoutService
             'exchange_rate' => $this->rates->rate(),
             'coupon_id' => $quote['coupon']?->coupon->id,
             'coupon_code' => $quote['coupon']?->coupon->code,
-            'coupon_pct' => $quote['coupon']?->pct,
+            'coupon_type' => $quote['coupon']?->coupon->type,
+            'coupon_pct' => $quote['coupon']?->coupon->pct,
+            'coupon_amount' => $quote['coupon']?->coupon->amount,
+            'coupon_max_discount' => $quote['coupon']?->coupon->max_discount,
             'idempotency_key' => $data['idempotency_key'],
             'submitted_at' => now(),
         ]);

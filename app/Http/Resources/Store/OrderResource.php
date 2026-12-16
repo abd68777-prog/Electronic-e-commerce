@@ -71,7 +71,7 @@ class OrderResource extends JsonResource
                 'line_total_syp' => $rates->toSypAt($item->line_total, $rate),
             ])->all(),
             'subtotal' => $this->subtotal,
-            'coupon' => $this->coupon_code === null ? null : ['code' => $this->coupon_code, 'pct' => $this->coupon_pct],
+            'coupon' => $this->coupon_code === null ? null : ['code' => $this->coupon_code, ...$this->couponTerms()],
             'discount_total' => $this->discount_total,
             'total' => $this->total,
             ...$rates->totalsAt($this->subtotal, $this->total, $rate),

@@ -100,14 +100,14 @@ describe('quote', function () {
     it('prices the cart with a 10% coupon and a stable hash', function () {
         $first = checkoutVariant();
         $second = checkoutVariant(['retail_price' => '37.40']);
-        Coupon::factory()->create(['code' => 'SAVE10', 'pct' => '10.00']);
+        Coupon::factory()->create(['code' => 'SAVE10', 'type' => 'pct', 'pct' => '10.00', 'amount' => null, 'max_discount' => null]);
         fillCart($this->user, [$first->id => 2, $second->id => 1]);
 
         $data = quote(['coupon_code' => 'save10', 'payment_method' => 'shamcash'])->assertOk()->json('data');
 
         expect($data)->toMatchArray([
             'subtotal' => '237.40',
-            'coupon' => ['code' => 'SAVE10', 'pct' => '10.00'],
+            'coupon' => ['code' => 'SAVE10', 'type' => 'pct', 'pct' => '10.00', 'amount' => null, 'max_discount' => null],
             'discount_total' => '24.00',
             'total' => '213.40',
             'payment_method' => 'shamcash',

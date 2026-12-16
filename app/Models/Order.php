@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\CouponType;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
@@ -57,13 +58,31 @@ class Order extends Model
         'exchange_rate',
         'coupon_id',
         'coupon_code',
+        'coupon_type',
         'coupon_pct',
+        'coupon_amount',
+        'coupon_max_discount',
         'idempotency_key',
         'cancelled_by',
         'cancel_reason',
         'is_fraud',
         'submitted_at',
     ];
+
+    /**
+     * What the coupon was when the order was placed. Orders before REQ13 have only a percentage.
+     *
+     * @return array{type: string, pct: ?string, amount: ?string, max_discount: ?string}
+     */
+    public function couponTerms(): array
+    {
+        return [
+            'type' => ($this->coupon_type ?? CouponType::Pct)->value,
+            'pct' => $this->coupon_pct,
+            'amount' => $this->coupon_amount,
+            'max_discount' => $this->coupon_max_discount,
+        ];
+    }
 
     /**
      * @return array<string, string>
@@ -81,7 +100,10 @@ class Order extends Model
             'discount_total' => 'decimal:2',
             'total' => 'decimal:2',
             'exchange_rate' => 'decimal:2',
+            'coupon_type' => CouponType::class,
             'coupon_pct' => 'decimal:2',
+            'coupon_amount' => 'decimal:2',
+            'coupon_max_discount' => 'decimal:2',
             'is_fraud' => 'boolean',
             'submitted_at' => 'datetime',
         ];

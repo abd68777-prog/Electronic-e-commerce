@@ -126,7 +126,7 @@ it('returns the same order for a repeated idempotency key without using the coup
     expect($again->json('data.number'))->toBe($first->json('data.number'))
         ->and(Order::count())->toBe(1)
         ->and($coupon->fresh()->uses_count)->toBe(1)
-        ->and($first->json('data.coupon'))->toBe(['code' => 'SAVE10', 'pct' => '10.00'])
+        ->and($first->json('data.coupon'))->toBe(['code' => 'SAVE10', 'type' => 'pct', 'pct' => '10.00', 'amount' => null, 'max_discount' => null])
         ->and($first->json('data.total'))->toBe('90.00');
 });
 

@@ -24,6 +24,7 @@ class AdminCouponUsageResource extends JsonResource
             'user' => ['id' => $this->user->id, 'name' => $this->user->name],
             'status' => $this->status->value,
             'order_status' => $this->order->status->value,
+            ...$this->order->couponTerms(),
             'discount_total' => $this->order->discount_total,
             'created_at' => $this->created_at?->toIso8601ZuluString(),
         ];

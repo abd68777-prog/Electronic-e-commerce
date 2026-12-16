@@ -5,12 +5,13 @@ use Illuminate\Support\Facades\Route;
 
 /*
 | T30: the approved API surface. Every route below must exist with this method and path,
-| and no other route may exist under /api/v1. The 145 routes of T30 plus thirteen added later:
+| and no other route may exist under /api/v1. The 145 routes of T30 plus those added later:
 | GET /__ping (T01 health check), GET /barcode/{code} (barcode scan), the three
 | exchange-rate settings routes (FX1), and PUT /me/email, PUT /admin/me/password,
 | PUT /admin/customers/{id}/email and POST /admin/orders/{order}/revert (AUDIT1), and
 | POST /admin/orders/{order}/unmark-fraud (REQ9), and PATCH /admin/products/visibility,
-| PATCH /admin/products/category and DELETE /admin/products (REQ11).
+| PATCH /admin/products/category and DELETE /admin/products (REQ11). REQ13 adds
+| GET /admin/coupons/code-available.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -38,6 +39,7 @@ const APPROVED_ROUTES = [
     'PATCH /admin/categories/{category}',
     'DELETE /admin/categories/{category}',
     'GET /admin/coupons',
+    'GET /admin/coupons/code-available',
     'POST /admin/coupons',
     'GET /admin/coupons/{coupon}',
     'PATCH /admin/coupons/{coupon}',
@@ -196,6 +198,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(158)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(158);
+        ->and($registered)->toHaveCount(159)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(159);
 });

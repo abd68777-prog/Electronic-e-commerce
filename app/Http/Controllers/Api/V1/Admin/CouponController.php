@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\V1\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Coupons\CouponCodeRequest;
 use App\Http\Requests\Admin\Coupons\CouponIndexRequest;
 use App\Http\Requests\Admin\Coupons\CouponRequest;
 use App\Http\Resources\Admin\AdminCouponResource;
@@ -28,6 +29,15 @@ class CouponController extends Controller
         return $this->paginated($this->coupons->listQuery($request->filters()), AdminCouponResource::class, PerPage::ADMIN_MAX, PerPage::ADMIN_DEFAULT);
     }
 
+    public function codeAvailable(CouponCodeRequest $request): JsonResponse
+    {
+        $except = $request->validated('except');
+
+        return response()->json(['data' => [
+            'available' => $this->coupons->isCodeAvailable($request->validated('code'), $except === null ? null : (int) $except),
+        ]]);
+    }
+
     public function store(CouponRequest $request): JsonResponse
     {
         return AdminCouponResource::make($this->coupons->create($request->validated()))->response()->setStatusCode(201);
@@ -35,7 +45,7 @@ class CouponController extends Controller
 
     public function show(Coupon $coupon): AdminCouponResource
     {
-        return AdminCouponResource::make($coupon->load('category'));
+        return AdminCouponResource::make($this->coupons->present($coupon));
     }
 
     public function update(CouponRequest $request, Coupon $coupon): AdminCouponResource

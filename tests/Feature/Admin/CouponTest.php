@@ -142,3 +142,46 @@ it('needs coupons.manage', function () {
 
     $this->getJson('/api/v1/admin/coupons')->assertForbidden();
 });
+
+describe('types (REQ13)', function () {
+    it('keeps only the fields of the type', function () {
+        $id = $this->postJson('/api/v1/admin/coupons', ['code' => 'FIX5', 'type' => 'fixed', 'amount' => '5', 'pct' => '10', 'max_discount' => '3', 'applies_to' => 'all'])
+            ->assertCreated()
+            ->assertJsonPath('data.type', 'fixed')->assertJsonPath('data.amount', '5.00')
+            ->assertJsonPath('data.pct', null)->assertJsonPath('data.max_discount', null)
+            ->assertJsonPath('data.applies_to', 'all')->assertJsonPath('data.discount_total', '0.00')
+            ->json('data.id');
+
+        $this->patchJson("/api/v1/admin/coupons/{$id}", ['type' => 'pct'])->assertUnprocessable()->assertJsonValidationErrors(['pct'], 'details');
+        $this->patchJson("/api/v1/admin/coupons/{$id}", ['type' => 'pct', 'pct' => '20', 'max_discount' => '15'])
+            ->assertOk()->assertJsonPath('data.amount', null)->assertJsonPath('data.max_discount', '15.00');
+        $this->postJson('/api/v1/admin/coupons', ['code' => 'FIX6', 'type' => 'fixed'])->assertUnprocessable()->assertJsonValidationErrors(['amount'], 'details');
+    });
+
+    it('locks the new fields after use', function () {
+        $coupon = usedCoupon(['max_discount' => '10.00']);
+
+        $this->patchJson("/api/v1/admin/coupons/{$coupon->id}", ['max_discount' => '20.00'])->assertUnprocessable();
+        $this->patchJson("/api/v1/admin/coupons/{$coupon->id}", ['applies_to' => 'all'])->assertUnprocessable();
+        $this->patchJson("/api/v1/admin/coupons/{$coupon->id}", ['type' => 'pct', 'max_discount' => '10', 'is_active' => false])->assertOk();
+    });
+
+    it('sums the discount of confirmed orders only', function () {
+        $coupon = Coupon::factory()->create();
+        foreach ([['DELIVERED', '4.50'], ['CONFIRMED', '2.00'], ['CANCELLED', '50.00'], ['PENDING_CONFIRMATION', '70.00']] as [$status, $discount]) {
+            Order::factory()->create(['coupon_id' => $coupon->id, 'status' => $status, 'discount_total' => $discount]);
+        }
+
+        $this->getJson('/api/v1/admin/coupons')->assertJsonPath('data.0.discount_total', '6.50');
+        $this->getJson("/api/v1/admin/coupons/{$coupon->id}")->assertJsonPath('data.discount_total', '6.50');
+    });
+
+    it('says whether a code is free', function () {
+        $coupon = Coupon::factory()->create(['code' => 'RAMADAN10']);
+        $check = fn (array $query) => $this->getJson(route('admin.coupons.code-available', $query))->assertOk()->json('data.available');
+
+        expect($check(['code' => 'ramadan10']))->toBeFalse()
+            ->and($check(['code' => 'ramadan10', 'except' => $coupon->id]))->toBeTrue()
+            ->and($check(['code' => 'OTHER']))->toBeTrue();
+    });
+});

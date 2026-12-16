@@ -24,7 +24,13 @@ class QuoteResource extends JsonResource
         return [
             'lines' => $cart['lines'],
             'subtotal' => $cart['subtotal'],
-            'coupon' => $coupon === null ? null : ['code' => $coupon->coupon->code, 'pct' => $coupon->pct],
+            'coupon' => $coupon === null ? null : [
+                'code' => $coupon->coupon->code,
+                'type' => $coupon->coupon->type->value,
+                'pct' => $coupon->coupon->pct,
+                'amount' => $coupon->coupon->amount,
+                'max_discount' => $coupon->coupon->max_discount,
+            ],
             'discount_total' => $this->resource['discount_total'],
             'total' => $this->resource['total'],
             ...$rates->totalsAt($cart['subtotal'], $this->resource['total'], $rates->rate()),

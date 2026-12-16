@@ -52,6 +52,7 @@ function adminRouteMatrix(): array
         'PATCH admin/categories/{category}' => ['PATCH', 'admin/categories/{category}', ['catalog.manage']],
         'DELETE admin/categories/{category}' => ['DELETE', 'admin/categories/{category}', ['catalog.manage', 'catalog.delete']],
         'GET admin/coupons' => ['GET', 'admin/coupons', ['coupons.manage']],
+        'GET admin/coupons/code-available' => ['GET', 'admin/coupons/code-available', ['coupons.manage']],
         'POST admin/coupons' => ['POST', 'admin/coupons', ['coupons.manage']],
         'GET admin/coupons/{coupon}' => ['GET', 'admin/coupons/{coupon}', ['coupons.manage']],
         'PATCH admin/coupons/{coupon}' => ['PATCH', 'admin/coupons/{coupon}', ['coupons.manage']],

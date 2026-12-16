@@ -131,6 +131,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::COUPONS_MANAGE])->controller(
     ->prefix('coupons')->name('coupons.')->group(function () {
         Route::get('/', 'index')->name('index');
         Route::post('/', 'store')->name('store');
+        Route::get('code-available', 'codeAvailable')->name('code-available');
         Route::get('{coupon}', 'show')->whereNumber('coupon')->name('show');
         Route::patch('{coupon}', 'update')->whereNumber('coupon')->name('update');
         Route::delete('{coupon}', 'destroy')->whereNumber('coupon')->name('destroy');

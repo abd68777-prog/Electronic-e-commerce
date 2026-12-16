@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Enums\AuditType;
 use App\Enums\CartLineStatus;
+use App\Enums\CouponAppliesTo;
 use App\Enums\CouponScope;
+use App\Enums\CouponType;
 use App\Enums\CouponUsageStatus;
 use App\Enums\PriceType;
 use App\Exceptions\ApiException;
@@ -26,12 +28,15 @@ use Illuminate\Validation\ValidationException;
 
 /**
  * Coupons: the admin CRUD, and the check and discount used by the checkout quote (T18) and the
- * order (T19 reserves a use, T20 returns it on cancellation). Coupons are for retail customers only.
+ * order (T19 reserves a use, T20 returns it on cancellation). A coupon takes a percentage (capped by
+ * max_discount) or a fixed amount, off retail prices only or off wholesale prices too (REQ13).
  */
 class CouponService
 {
     /** Fields an admin can still change once a coupon has been used. */
     public const EDITABLE_AFTER_USE = ['is_active', 'ends_at', 'max_uses'];
+
+    private const DECIMALS = ['pct', 'amount', 'max_discount', 'min_subtotal'];
 
     private const WORK_SCALE = 10;
 
@@ -45,10 +50,38 @@ class CouponService
     {
         return Coupon::query()
             ->with('category')
+            ->withSum($this->discountSum(), 'discount_total')
             ->when(filled($filters['q'] ?? null), fn (Builder $query) => $query->where('code', 'like', '%'.addcslashes(mb_strtoupper(trim($filters['q'])), '%_\\').'%'))
             ->when(isset($filters['is_active']), fn (Builder $query) => $query->where('is_active', $filters['is_active']))
             ->orderByDesc('created_at')
             ->orderByDesc('id');
+    }
+
+    /**
+     * The coupon with its category and discount_total: what it took off confirmed orders.
+     */
+    public function present(Coupon $coupon): Coupon
+    {
+        return $coupon->load('category')->loadSum($this->discountSum(), 'discount_total');
+    }
+
+    /**
+     * Whether no other coupon has this code, for the form; saving still checks it.
+     */
+    public function isCodeAvailable(string $code, ?int $exceptId): bool
+    {
+        return ! Coupon::query()
+            ->where('code', mb_strtoupper(trim($code)))
+            ->when($exceptId !== null, fn (Builder $query) => $query->whereKeyNot($exceptId))
+            ->exists();
+    }
+
+    /**
+     * @return array<string, \Closure>
+     */
+    private function discountSum(): array
+    {
+        return ['orders as discount_total' => fn (Builder $orders) => $orders->whereIn('status', CustomerService::CONFIRMED_STATUSES)];
     }
 
     /**
@@ -63,7 +96,7 @@ class CouponService
             return $coupon;
         });
 
-        return $coupon->refresh()->load('category');
+        return $this->present($coupon->refresh());
     }
 
     /**
@@ -106,7 +139,7 @@ class CouponService
             $this->audit->logChanges(AuditType::Coupon, 'coupon.updated', $coupon);
         });
 
-        return $coupon->load('category');
+        return $this->present($coupon);
     }
 
     /**
@@ -136,9 +169,10 @@ class CouponService
      * Checks a coupon against a priced cart, in this order: not_found, inactive_period, exhausted,
      * already_used, traders_not_allowed, no_eligible_items, min_subtotal (COUPON_INVALID, 422).
      *
-     * Eligible lines: ok, retail, without a compare-at price, and in the coupon's category (or one of
-     * its subcategories) for a category coupon. Each line's discount is line_total × pct / 100 with no
-     * intermediate rounding; the sum is rounded with Money::round and never exceeds the eligible total.
+     * Eligible lines: ok, in the coupon's category (or one of its subcategories) for a category
+     * coupon, and either retail without a compare-at price, or wholesale when applies_to is all. An
+     * approved trader can only use a coupon that applies to all. min_subtotal is checked on the
+     * eligible total. See discount() for the amount.
      */
     public function evaluate(string $code, ?User $user, PricedCart $cart, ?Coupon $coupon = null): CouponResult
     {
@@ -162,7 +196,7 @@ class CouponService
             throw self::invalid('already_used');
         }
 
-        if ($this->pricing->isApprovedTrader($user)) {
+        if ($coupon->applies_to === CouponAppliesTo::Retail && $this->pricing->isApprovedTrader($user)) {
             throw self::invalid('traders_not_allowed');
         }
 
@@ -173,24 +207,36 @@ class CouponService
         }
 
         $eligibleTotal = '0.00';
-        $discount = '0';
 
         foreach ($eligible as $line) {
             $eligibleTotal = bcadd($eligibleTotal, $line->lineTotal, 2);
-            $discount = bcadd($discount, bcdiv(bcmul($line->lineTotal, $coupon->pct, self::WORK_SCALE), '100', self::WORK_SCALE), self::WORK_SCALE);
         }
 
         if ($coupon->min_subtotal !== null && bccomp($eligibleTotal, $coupon->min_subtotal, 2) < 0) {
             throw self::invalid('min_subtotal', ['min_subtotal' => $coupon->min_subtotal]);
         }
 
-        $discount = Money::round($discount);
+        return new CouponResult($coupon, array_map(fn ($line) => $line->variantId, $eligible), $this->discount($coupon, $eligibleTotal));
+    }
 
-        if (bccomp($discount, $eligibleTotal, 2) > 0) {
-            $discount = $eligibleTotal;
+    /**
+     * A percentage of the eligible total, rounded with Money::round and at most max_discount; or the
+     * fixed amount as it is. Never more than the eligible total.
+     */
+    private function discount(Coupon $coupon, string $eligibleTotal): string
+    {
+        if ($coupon->type === CouponType::Fixed) {
+            return self::least($coupon->amount, $eligibleTotal);
         }
 
-        return new CouponResult($coupon, $coupon->pct, array_map(fn ($line) => $line->variantId, $eligible), $discount);
+        $discount = Money::round(bcdiv(bcmul($eligibleTotal, $coupon->pct, self::WORK_SCALE), '100', self::WORK_SCALE));
+
+        return self::least($coupon->max_discount === null ? $discount : self::least($discount, $coupon->max_discount), $eligibleTotal);
+    }
+
+    private static function least(string $a, string $b): string
+    {
+        return bccomp($a, $b, 2) <= 0 ? $a : $b;
     }
 
     /**
@@ -242,7 +288,8 @@ class CouponService
      */
     private function eligibleLines(Coupon $coupon, PricedCart $cart): array
     {
-        $lines = array_values(array_filter($cart->lines, fn ($line) => $line->status === CartLineStatus::Ok && $line->priceType === PriceType::Retail));
+        $lines = array_values(array_filter($cart->lines, fn ($line) => $line->status === CartLineStatus::Ok
+            && ($line->priceType === PriceType::Retail || $coupon->applies_to === CouponAppliesTo::All)));
 
         if ($lines === []) {
             return [];
@@ -258,7 +305,7 @@ class CouponService
         return array_values(array_filter($lines, function ($line) use ($variants, $categoryIds): bool {
             $variant = $variants->get($line->variantId);
 
-            if ($variant === null || isset($this->pricing->priceForVariant($variant, false)['compare_at_price'])) {
+            if ($variant === null || ($line->priceType === PriceType::Retail && isset($this->pricing->priceForVariant($variant, false)['compare_at_price']))) {
                 return false;
             }
 
@@ -279,13 +326,13 @@ class CouponService
             $current instanceof \BackedEnum => $current->value === ($value instanceof \BackedEnum ? $value->value : $value),
             $current === null || $value === null => $current === $value,
             $current instanceof \DateTimeInterface => Carbon::instance($current)->equalTo($value),
-            in_array($field, ['pct', 'min_subtotal'], true) => bccomp((string) $current, (string) $value, 2) === 0,
+            in_array($field, self::DECIMALS, true) => bccomp((string) $current, (string) $value, 2) === 0,
             default => (string) (is_bool($current) ? (int) $current : $current) === (string) (is_bool($value) ? (int) $value : $value),
         };
     }
 
     /**
-     * Upper-case code, UTC dates (an ISO string with its zone; without one, Damascus time), and no
+     * Upper-case code, only the fields of the coupon's type, UTC dates (an ISO string with its zone; without one, Damascus time), and no
      * category for a coupon on everything.
      *
      * @param  array<string, mixed>  $data
@@ -303,10 +350,16 @@ class CouponService
             }
         }
 
-        foreach (['pct', 'min_subtotal'] as $field) {
+        foreach (self::DECIMALS as $field) {
             if (array_key_exists($field, $data) && $data[$field] !== null) {
                 $data[$field] = Money::format((string) $data[$field]);
             }
+        }
+
+        // A fixed coupon has no percentage or cap, and a percentage has no amount.
+        if ($coupon === null || array_intersect_key($data, array_flip(['type', 'pct', 'amount', 'max_discount'])) !== []) {
+            $isFixed = ($data['type'] ?? $coupon?->type->value ?? CouponType::Pct->value) === CouponType::Fixed->value;
+            $data = [...$data, ...($isFixed ? ['pct' => null, 'max_discount' => null] : ['amount' => null])];
         }
 
         $scope = $data['scope'] ?? $coupon?->scope?->value ?? CouponScope::All->value;

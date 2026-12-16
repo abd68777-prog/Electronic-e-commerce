@@ -143,7 +143,12 @@ x-frontend-changes:
       - '(2) اللوحة - AdminCategory.wholesale_from_pct_count (المالك) - "رح يتغيّر سعر الجملة لـ n منتج".'
       - '(3) اللوحة - AdminOptionType.products_count - "مستخدم بـ n منتج".'
       - '(4) اللوحة - unit وunit_en وunit_spaced على النوع؛ اعرضوا القيمة من label، وعلّموا needs_fix للمالك. المتجر لا يتغيّر - name فيه هو نص العرض الجاهز.'
+      - '(5) اللوحة - Coupon.discount_total - عمود "إجمالي الخصم".'
+      - '(6) اللوحة - GET /admin/coupons/code-available?code=&except= ← {available}.'
+      - '(7) اللوحة - type (pct أو fixed) وamount وmax_discount. المتجر - coupon في الـ quote والطلب صار {code, type, pct, amount, max_discount} - مع fixed يكون pct null فاعرضوا amount.'
+      - '(8) اللوحة - applies_to (retail أو all). مع all يستعمله التاجر المقبول والخصم على سعر الجملة.'
     behavior:
+      - 'الحقول type وpct وamount وmax_discount وapplies_to تُقفل بعد أول استعمال كـ pct اليوم.'
       - 'الأنواع القائمة أخذت وحدتها من قيمها (السعة GB، المقاس إنش، الدقة MP)، والمعروض في المتجر لم يتغيّر. name_ar لهذه القيم صار رقماً.'
       - 'AdminVariant.values[].name_ar هو نص العرض مع الوحدة.'
   REQ12:
@@ -364,6 +369,7 @@ x-implementation-notes:
       - (طلب المالك، ليست مهمة في Notion) 34 طلباً على ست دفعات، والأرقام بين قوسين أرقام الطلبات.
       - (2) العدّ يشترط سعر مفرق للتركيبة (بلا سعر مفرق لا سعر جملة من النسبة). فرع له نسبته لا يُجمع مع الأب لأن نسبة الأب لا تمسّه.
       - (4) الفراغ خاصية على النوع (unit_spaced) لا على الوحدة، وأضيف unit_en لأن المتجر الإنجليزي يعرض "43 inch". نص العرض محفوظ في option_values.label_ar/label_en ويُملأ عند كل حفظ، فيقرؤه المتجر والفلاتر وبنود الطلب ونص البحث. الـ migration يقترح الوحدة التي تنتهي بها أغلب قيم النوع (اثنتان على الأقل)، ويحوّل القيمة إلى رقم فقط إن طابق نصُّ العرض اسمَها الحالي حرفياً باللغتين. بنود الطلبات القديمة نسخة ثابتة لا تتغيّر.
+      - (7، 8 - قرار المالك، يغيّر م 5.3) fixed يُخصم من المنتجات المؤهلة فقط ولا يتجاوز مجموعها وبلا تقريب (المالك كتب المبلغ بنفسه)، والنسبة تُقرّب كالسابق ثم تُقص عند max_discount. min_subtotal على المجموع المؤهل كالسابق. الطلب يحفظ نسخة (coupon_type وcoupon_amount وcoupon_max_discount). كوبون all - شرط "بلا compare_at_price" لبنود المفرق فقط لأن سعر الجملة لا يتأثر به.
 
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
@@ -3789,6 +3795,35 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
+  /admin/coupons/code-available:
+    get:
+      tags: [Admin Coupons]
+      summary: هل الرمز متاح (أثناء الكتابة، REQ13)
+      description: لا يفرّق بين الأحرف الكبيرة والصغيرة. فحص مساعد فقط - الحفظ يبقى الفحص النهائي (422 على code).
+      operationId: adminCouponCodeAvailable
+      x-ability: coupons.manage
+      security: [{adminToken: []}]
+      parameters:
+        - {name: code, in: query, required: true, schema: {type: string, maxLength: 40}}
+        - {name: except, in: query, description: الكوبون الذي يُعدَّل, schema: {type: integer}}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [available]
+                    properties:
+                      available: {type: boolean}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
   /admin/coupons/{id}:
     parameters: [{$ref: '#/components/parameters/Id'}]
     get:
@@ -5481,7 +5516,10 @@ components:
           nullable: true
           properties:
             code: {type: string}
-            pct: {type: string, example: '10.00'}
+            type: {type: string, enum: [pct, fixed], description: 'REQ13'}
+            pct: {type: string, nullable: true, example: '10.00', description: null مع type=fixed}
+            amount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: المبلغ الثابت مع type=fixed}
+            max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: سقف خصم النسبة}
         discount_total: {$ref: '#/components/schemas/Money'}
         total: {$ref: '#/components/schemas/Money'}
         subtotal_syp: {$ref: '#/components/schemas/Syp'}
@@ -5599,7 +5637,10 @@ components:
           nullable: true
           properties:
             code: {type: string}
-            pct: {type: string}
+            type: {type: string, enum: [pct, fixed], description: 'REQ13'}
+            pct: {type: string, nullable: true, description: null مع type=fixed}
+            amount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+            max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         discount_total: {$ref: '#/components/schemas/Money'}
         total: {$ref: '#/components/schemas/Money'}
         subtotal_syp: {$ref: '#/components/schemas/Syp'}
@@ -6186,12 +6227,27 @@ components:
       description: الرمز يُخزّن بأحرف كبيرة. التواريخ تُدخل بتوقيت دمشق وتُرسل هنا بصيغة ISO مع المنطقة.
       properties:
         code: {type: string, maxLength: 40}
-        pct: {type: string, example: '10.00', description: من 1 إلى 90}
+        type: {type: string, enum: [pct, fixed], default: pct, description: 'نسبة، أو مبلغ ثابت بالدولار (REQ13)'}
+        pct: {type: string, nullable: true, example: '10.00', description: 'من 1 إلى 90، إلزامي مع type=pct ويُحفظ null مع fixed'}
+        amount:
+          allOf: [{$ref: '#/components/schemas/Money'}]
+          nullable: true
+          description: |
+            إلزامي مع type=fixed ويُحفظ null مع pct. يُخصم من المنتجات المؤهلة فقط (منتجات التصنيف مع scope=category)
+            ولا يتجاوز مجموعها، وبلا تقريب. لا يمس أجور التوصيل.
+        max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'سقف خصم النسبة (اختياري). يُحفظ null مع fixed'}
+        applies_to:
+          type: string
+          enum: [retail, all]
+          default: retail
+          description: |
+            retail - أسعار المفرق فقط، والتاجر المقبول يأخذ traders_not_allowed. all - يستعمله التاجر أيضاً والخصم على
+            سعر الجملة نفسه. المنتج المخفّض (compare_at_price) مستثنى من بنود المفرق في الحالتين (REQ13).
         starts_at: {type: string, format: date-time, nullable: true}
         ends_at: {type: string, format: date-time, nullable: true}
         max_uses: {type: integer, minimum: 1, nullable: true}
         once_per_customer: {type: boolean, default: true}
-        min_subtotal: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
+        min_subtotal: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'على مجموع المنتجات المؤهلة قبل الخصم، لكل الأنواع'}
         scope: {type: string, enum: [all, category]}
         category_id: {type: integer, nullable: true, description: إلزامي مع scope=category، والرئيسي يشمل فروعه}
         is_active: {type: boolean}
@@ -6199,8 +6255,9 @@ components:
       allOf:
         - {$ref: '#/components/schemas/CouponInput'}
         - type: object
-          required: [id, code, pct, scope, is_active, uses_count]
+          required: [id, code, type, pct, applies_to, scope, is_active, uses_count, discount_total]
           properties:
+            discount_total: {allOf: [{$ref: '#/components/schemas/Money'}], description: 'مجموع ما خصمه الكوبون من الطلبات المؤكدة فما بعدها، بلا الملغاة والمعلّقة (REQ13)'}
             id: {type: integer}
             uses_count: {type: integer, description: الاستخدامات الفعّالة (غير المُرجعة)}
             category: {allOf: [{$ref: '#/components/schemas/AdminRef'}], nullable: true}
@@ -6209,6 +6266,10 @@ components:
       type: object
       required: [order_id, order_number, user, status, order_status, created_at]
       properties:
+        type: {type: string, enum: [pct, fixed], description: 'REQ13'}
+        pct: {type: string, nullable: true, example: '10.00', description: null مع type=fixed}
+        amount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: المبلغ الثابت مع type=fixed}
+        max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: سقف خصم النسبة}
         order_id: {type: integer}
         order_number: {type: string}
         user: {$ref: '#/components/schemas/ActorRef'}

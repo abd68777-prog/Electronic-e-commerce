@@ -34,7 +34,7 @@ class AdminOrderListItemResource extends JsonResource
             'type' => $this->type->value,
             'payment_method' => $this->payment_method->value,
             'total' => $this->total,
-            'total_syp' => app(ExchangeRateService::class)->toSypAt($this->total, $this->exchange_rate),
+            'total_syp' => app(ExchangeRateService::class)->orderTotals($this->resource)['total_syp'],
             'status' => $this->status->value,
             'available_actions' => $service->availableActions($this->resource, $request->user()),
             'advance_to' => array_map(fn (OrderStatus $status) => $status->value, $service->advanceTo($this->resource)),

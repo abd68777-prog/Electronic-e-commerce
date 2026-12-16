@@ -88,7 +88,7 @@ x-email-render:
           دائماً recipient {name, email} وstore {name, phone, whatsapp}.
           order.*: order {number, status, type, payment_method, submitted_at (بتوقيت دمشق), customer_name,
           delivery {governorate_name, district_name, address_line}, items [{name, variant, qty, unit_price, unit_price_display,
-          line_total, line_total_display}], subtotal, discount_total, total (كل مبلغ مع *_display بصيغة "1,250.00 $"),
+          line_total, line_total_display}], subtotal, discount_total, delivery_fee (null إن لم تُحدّد، REQ13)، total وفيه الأجور (كل مبلغ مع *_display بصيغة "1,250.00 $"),
           coupon_code، total_syp وtotal_syp_display ("15,600 ل.س" أو "15,600 SYP" حسب locale) وexchange_rate
           بسعر الطلب المحفوظ، null لطلب بلا سعر} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
           cancelled_by_admin - reason وrefund_notice.
@@ -147,7 +147,14 @@ x-frontend-changes:
       - '(6) اللوحة - GET /admin/coupons/code-available?code=&except= ← {available}.'
       - '(7) اللوحة - type (pct أو fixed) وamount وmax_discount. المتجر - coupon في الـ quote والطلب صار {code, type, pct, amount, max_discount} - مع fixed يكون pct null فاعرضوا amount.'
       - '(8) اللوحة - applies_to (retail أو all). مع all يستعمله التاجر المقبول والخصم على سعر الجملة.'
+      - '(16) اللوحة - AdminGovernorate.delivery_fee وdelivery_days_min وdelivery_days_max (في PATCH أيضاً). null - "حدّد الأجور"، و"0.00" توصيل مجاني. والمتجر - نفسها في قائمة المحافظات.'
+      - '(17) المتجر - الـ quote فيه delivery_fee وdelivery_fee_syp والمدة، وtotal يشملها. null - "أجور التوصيل بتتأكد معك بالتلفون". أعيدوا الـ quote عند تغيير المحافظة.'
+      - '(17) اللوحة والمتجر - delivery_fee وdelivery_fee_syp في تفاصيل الطلب، والمبلغ المطلوب تحصيله هو total. قالب البريد - order.delivery_fee وdelivery_fee_display (null إن لم تُحدّد).'
+      - '(18) اللوحة - دمج POST /admin/districts/{id}/merge {text}، إخفاء POST /admin/districts/custom/ignore {governorate_id, text}، تراجع DELETE على المسار نفسه، والمخفية بـ ?ignored=1. الإضافة من نص مصحّح ترسل from_text.'
     behavior:
+      - '(17) المبيعات في الرئيسية وconfirmed_total وwholesale_total بلا أجور التوصيل. total وtotal_syp في قائمة الطلبات وتفاصيلها تشملها.'
+      - '(17) تغيّر أجور المحافظة بعد الـ quote يرجع 409 PRICE_CHANGED مع details.quote كتغيّر السعر.'
+      - '(18) طلب جديد بنص يطابق حياً رسمياً أو اسماً بديلاً يُربط بالحي تلقائياً، وdistrict_name يبقى كما كتبه الزبون.'
       - 'الحقول type وpct وamount وmax_discount وapplies_to تُقفل بعد أول استعمال كـ pct اليوم.'
       - 'الأنواع القائمة أخذت وحدتها من قيمها (السعة GB، المقاس إنش، الدقة MP)، والمعروض في المتجر لم يتغيّر. name_ar لهذه القيم صار رقماً.'
       - 'AdminVariant.values[].name_ar هو نص العرض مع الوحدة.'
@@ -370,6 +377,8 @@ x-implementation-notes:
       - (2) العدّ يشترط سعر مفرق للتركيبة (بلا سعر مفرق لا سعر جملة من النسبة). فرع له نسبته لا يُجمع مع الأب لأن نسبة الأب لا تمسّه.
       - (4) الفراغ خاصية على النوع (unit_spaced) لا على الوحدة، وأضيف unit_en لأن المتجر الإنجليزي يعرض "43 inch". نص العرض محفوظ في option_values.label_ar/label_en ويُملأ عند كل حفظ، فيقرؤه المتجر والفلاتر وبنود الطلب ونص البحث. الـ migration يقترح الوحدة التي تنتهي بها أغلب قيم النوع (اثنتان على الأقل)، ويحوّل القيمة إلى رقم فقط إن طابق نصُّ العرض اسمَها الحالي حرفياً باللغتين. بنود الطلبات القديمة نسخة ثابتة لا تتغيّر.
       - (7، 8 - قرار المالك، يغيّر م 5.3) fixed يُخصم من المنتجات المؤهلة فقط ولا يتجاوز مجموعها وبلا تقريب (المالك كتب المبلغ بنفسه)، والنسبة تُقرّب كالسابق ثم تُقص عند max_discount. min_subtotal على المجموع المؤهل كالسابق. الطلب يحفظ نسخة (coupon_type وcoupon_amount وcoupon_max_discount). كوبون all - شرط "بلا compare_at_price" لبنود المفرق فقط لأن سعر الجملة لا يتأثر به.
+      - (16، 17 - قرار المالك) الأجور في إجمالي الطلب، ولا تُحسب في المبيعات ومتوسط الطلب وconfirmed_total وwholesale_total (Order::goodsTotal وGOODS_SQL). الكوبون لا يمسها. الليرة - البضاعة والأجور تُقرّب كلٌّ وحدها ثم تُجمع، وكل total_syp (الـ quote والطلب والقوائم والبريد) من ExchangeRateService::totalsAt، فالأرقام تتطابق دائماً. quote_hash يشمل delivery_fee حين تُحدّد فقط، فهاش محافظة بلا أجور كما كان.
+      - (18) المقارنة في App\Support\DistrictName (فوق SearchNormalizer). الدمج في district_aliases والإخفاء في ignored_districts. الربط يغيّر district_id وdistrict_other فقط. حيّان رسميان بنفس الاسم بعد التنظيف لا يُربط بهما تلقائياً. نقل الحي لمحافظة أخرى يحذف أسماءه البديلة.
 
   REQ12:
     title: 'المتجر يرفض كمية أكبر من المخزون'
@@ -3918,7 +3927,8 @@ paths:
   /admin/governorates/{id}:
     patch:
       tags: [Admin Locations]
-      summary: تفعيل التوصيل أو تغيير الترتيب أو الاسم
+      summary: تفعيل التوصيل أو تغيير الأجور والمدة والترتيب والاسم
+      description: 'delivery_days_min أكبر من delivery_days_max (بعد دمج المُرسل مع المحفوظ) ← 422 على delivery_days_max. تغيير الأجور لا يمس الطلبات السابقة (REQ13).'
       operationId: adminUpdateGovernorate
       x-ability: locations.manage
       security: [{adminToken: []}]
@@ -3931,6 +3941,9 @@ paths:
               type: object
               properties:
                 delivery_enabled: {type: boolean}
+                delivery_fee: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'أجور التوصيل بالدولار (REQ13). null لم تُحدّد بعد (تُتفق بالهاتف)، و"0.00" توصيل مجاني'}
+                delivery_days_min: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقل مدة توصيل بالأيام}
+                delivery_days_max: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقصى مدة}
                 sort: {type: integer}
                 name_ar: {type: string, maxLength: 120}
                 name_en: {type: string, maxLength: 120, nullable: true}
@@ -4002,7 +4015,10 @@ paths:
     get:
       tags: [Admin Locations]
       summary: «أحياء كتبها الزبائن» بعدد تكرار كل منها
-      description: من الطلبات ذات district_other، مجمّعة حسب المحافظة والنص بعد trim وتوحيد المسافات (والأحرف عبر الـ collation)، الأكثر أولاً. النص الذي صار اسماً لحي رسمي في المحافظة نفسها لا يظهر (T23).
+      description: |
+        من الطلبات ذات district_other غير المربوطة بحي، مجمّعة حسب المحافظة والنص بعد التنظيف (للمقارنة فقط) - المسافات،
+        والتشكيل، وأ/إ/آ ← ا، وة ← ه، وى ← ي، و«ال» أول الكلمة. text هو الصيغة الأكثر تكراراً، والأكثر أولاً. النص المطابق
+        حرفياً لاسم حي رسمي في المحافظة لا يظهر (T23). المخفية لا تظهر إلا بـ ignored=1 (وحدها) (REQ13).
       operationId: adminListCustomDistricts
       x-ability: locations.manage
       security: [{adminToken: []}]
@@ -4010,6 +4026,7 @@ paths:
         - name: governorate_id
           in: query
           schema: {type: integer}
+        - {name: ignored, in: query, description: '1 - المخفية فقط', schema: {type: integer, enum: [0, 1]}}
       responses:
         '200':
           description: OK
@@ -4022,6 +4039,91 @@ paths:
                   data: {type: array, items: {$ref: '#/components/schemas/CustomDistrict'}}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
+
+  /admin/districts/custom/ignore:
+    post:
+      tags: [Admin Locations]
+      summary: إخفاء نص كتبه الزبائن من القائمة (REQ13)
+      description: بكل صيغه المتشابهة. لا يغيّر الطلبات. التكرار لا يضر.
+      operationId: adminIgnoreCustomDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [governorate_id, text]
+              properties:
+                governorate_id: {type: integer}
+                text: {type: string, maxLength: 120}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Locations]
+      summary: التراجع عن إخفاء نص (REQ13)
+      operationId: adminRestoreCustomDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [governorate_id, text]
+              properties:
+                governorate_id: {type: integer}
+                text: {type: string, maxLength: 120}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/districts/{id}/merge:
+    post:
+      tags: [Admin Locations]
+      summary: دمج نص كتبه الزبائن في حي موجود (REQ13)
+      description: |
+        يربط طلبات محافظة الحي التي كتبت النص (بكل صيغه المتشابهة) بالحي، ويحفظ النص اسماً بديلاً فيُربط الطلب التالي
+        الذي يكتبه تلقائياً. الطلب يبقى يعرض ما كتبه الزبون (district_name)، ويتغيّر الربط فقط.
+      operationId: adminMergeDistrict
+      x-ability: locations.manage
+      security: [{adminToken: []}]
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: {type: string, maxLength: 120}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [district, linked_orders]
+                    properties:
+                      district: {$ref: '#/components/schemas/AdminDistrict'}
+                      linked_orders: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
 
   /admin/districts/sort:
     put:
@@ -5289,6 +5391,9 @@ components:
         id: {type: integer}
         name: {type: string}
         delivery_enabled: {type: boolean}
+        delivery_fee: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'أجور التوصيل بالدولار (REQ13). null لم تُحدّد بعد (تُتفق بالهاتف)، و"0.00" توصيل مجاني'}
+        delivery_days_min: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقل مدة توصيل بالأيام}
+        delivery_days_max: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقصى مدة}
         center_lat: {type: number, format: double, nullable: true}
         center_lng: {type: number, format: double, nullable: true}
     District:
@@ -5521,9 +5626,13 @@ components:
             amount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: المبلغ الثابت مع type=fixed}
             max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: سقف خصم النسبة}
         discount_total: {$ref: '#/components/schemas/Money'}
-        total: {$ref: '#/components/schemas/Money'}
+        delivery_fee: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'أجور التوصيل بالدولار (REQ13). null لم تُحدّد بعد (تُتفق بالهاتف)، و"0.00" توصيل مجاني'}
+        delivery_days_min: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقل مدة توصيل بالأيام}
+        delivery_days_max: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقصى مدة}
+        total: {allOf: [{$ref: '#/components/schemas/Money'}], description: 'subtotal - discount_total + delivery_fee. بلا delivery_fee حين null'}
         subtotal_syp: {$ref: '#/components/schemas/Syp'}
-        discount_total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - total_syp، فالمجموع يتطابق دائماً'}
+        discount_total_syp: {$ref: '#/components/schemas/Syp'}
+        delivery_fee_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - discount_total_syp + delivery_fee_syp = total_syp دائماً (REQ13)'}
         total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: المبلغ المطلوب بالليرة}
         exchange_rate: {type: string, nullable: true, description: 'السعر الحالي. الطلب يحفظ السعر لحظة إرساله، وقد يختلف إن تغيّر بينهما'}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
@@ -5642,9 +5751,11 @@ components:
             amount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
             max_discount: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         discount_total: {$ref: '#/components/schemas/Money'}
-        total: {$ref: '#/components/schemas/Money'}
+        delivery_fee: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'أجور المحافظة لحظة الطلب، نسخة ثابتة (REQ13). null - طلب أقدم أو محافظة لم تُحدّد أجورها'}
+        total: {allOf: [{$ref: '#/components/schemas/Money'}], description: 'المبلغ المطلوب تحصيله، وفيه delivery_fee'}
         subtotal_syp: {$ref: '#/components/schemas/Syp'}
-        discount_total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - total_syp، فالمجموع يتطابق دائماً'}
+        discount_total_syp: {$ref: '#/components/schemas/Syp'}
+        delivery_fee_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: 'subtotal_syp - discount_total_syp + delivery_fee_syp = total_syp دائماً (REQ13)'}
         total_syp: {allOf: [{$ref: '#/components/schemas/Syp'}], description: المبلغ المطلوب بالليرة}
         exchange_rate: {type: string, nullable: true, example: '155.00', description: 'سعر الصرف لحظة إرسال الطلب، ومنه كل *_syp في الطلب. null لطلب قبل أول سعر'}
         receipts: {type: array, items: {$ref: '#/components/schemas/ReceiptView'}}
@@ -6288,6 +6399,9 @@ components:
         name_en: {type: string, nullable: true}
         sort: {type: integer}
         delivery_enabled: {type: boolean}
+        delivery_fee: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true, description: 'أجور التوصيل بالدولار (REQ13). null لم تُحدّد بعد (تُتفق بالهاتف)، و"0.00" توصيل مجاني'}
+        delivery_days_min: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقل مدة توصيل بالأيام}
+        delivery_days_max: {type: integer, nullable: true, minimum: 0, maximum: 90, description: أقصى مدة}
         center_lat: {type: number, format: double, nullable: true}
         center_lng: {type: number, format: double, nullable: true}
         districts_count: {type: integer}
@@ -6298,6 +6412,13 @@ components:
         name_ar: {type: string, maxLength: 120}
         name_en: {type: string, maxLength: 120, nullable: true}
         is_visible: {type: boolean}
+        from_text:
+          type: string
+          maxLength: 120
+          nullable: true
+          description: |
+            في الإنشاء فقط (REQ13) - النص الذي كتبه الزبائن إن صحّحه المالك في name_ar. طلبات النص وطلبات الاسم نفسه
+            تُربط بالحي الجديد.
     AdminDistrict:
       allOf:
         - {$ref: '#/components/schemas/AdminDistrictInput'}

@@ -31,6 +31,8 @@ class DistrictRequest extends FormRequest
             ],
             'name_en' => ['sometimes', 'nullable', 'string', 'max:120'],
             'is_visible' => ['sometimes', 'boolean'],
+            // On create only: the text a customer typed that this district was made from.
+            'from_text' => $district ? ['exclude'] : ['sometimes', 'nullable', 'string', 'max:120'],
         ];
     }
 

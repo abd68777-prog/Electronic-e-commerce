@@ -14,7 +14,7 @@ final class QuoteHasher
     /**
      * @param  iterable<array{variant_id: int, qty: int, price_type: string, unit_price: string}>  $lines
      */
-    public static function hash(iterable $lines, ?string $couponCode, string $discountTotal, string $total, string $paymentMethod): string
+    public static function hash(iterable $lines, ?string $couponCode, string $discountTotal, string $total, string $paymentMethod, ?string $deliveryFee = null): string
     {
         $rows = [];
 
@@ -30,6 +30,8 @@ final class QuoteHasher
             'discount_total' => $discountTotal,
             'total' => $total,
             'payment_method' => $paymentMethod,
+            // Only when set, so an unset fee (agreed by phone) and a free one (0.00) differ.
+            ...($deliveryFee === null ? [] : ['delivery_fee' => $deliveryFee]),
         ]));
     }
 

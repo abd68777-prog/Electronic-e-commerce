@@ -199,6 +199,8 @@ return [
     |
     */
 
-    'attributes' => [],
+    'attributes' => [
+        'delivery_days_min' => 'minimum delivery time',
+        'delivery_days_max' => 'maximum delivery time', ],
 
 ];

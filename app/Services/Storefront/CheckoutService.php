@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\AddressService;
 use App\Services\CouponService;
+use App\Services\DistrictMatcher;
 use App\Services\ExchangeRateService;
 use App\Services\Media\PrivateFileService;
 use App\Services\Pricing\CouponResult;
@@ -39,6 +40,7 @@ use Throwable;
 class CheckoutService
 {
     public function __construct(
+        private readonly DistrictMatcher $districts,
         private readonly CartService $carts,
         private readonly CouponService $coupons,
         private readonly SettingsService $settings,
@@ -71,7 +73,7 @@ class CheckoutService
      * (409 PRICE_CHANGED, after saving the new prices so the next quote passes) and the coupon
      * (422 COUPON_INVALID, checked only, not reserved).
      *
-     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, total: string, payment_method: PaymentMethod, quote_hash: string}
+     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, payment_method: PaymentMethod, quote_hash: string}
      */
     public function quote(User $user, int $governorateId, PaymentMethod $method, ?string $couponCode): array
     {
@@ -88,7 +90,7 @@ class CheckoutService
             ], $changed)]);
         }
 
-        return $this->price($user, $cart, $method, $couponCode);
+        return $this->price($user, $cart, $method, $couponCode, $governorateId);
     }
 
     /**
@@ -120,7 +122,7 @@ class CheckoutService
         $couponCode = $data['coupon_code'] ?? null;
         $cart = $this->checkedCart($user, $address['governorate']->id, $method);
 
-        $quote = $this->price($user, $cart, $method, $couponCode);
+        $quote = $this->price($user, $cart, $method, $couponCode, $address['governorate']->id);
 
         if ($quote['quote_hash'] !== $data['quote_hash']) {
             $this->carts->rememberSeenPrices($cart);
@@ -135,7 +137,7 @@ class CheckoutService
                 Variant::query()->whereKey(array_map(fn (array $line) => $line['priced']->variantId, $cart['lines']))->lockForUpdate()->get();
 
                 $cart = $this->checkedCart($user, $address['governorate']->id, $method);
-                $quote = $this->price($user, $cart, $method, $couponCode);
+                $quote = $this->price($user, $cart, $method, $couponCode, $address['governorate']->id);
 
                 if ($quote['quote_hash'] !== $data['quote_hash']) {
                     throw $this->priceChanged($quote);
@@ -213,13 +215,15 @@ class CheckoutService
     }
 
     /**
-     * The coupon (checked, not reserved), the totals and the quote_hash of a checked cart.
+     * The coupon (checked, not reserved), the governorate's delivery fee, the totals and the
+     * quote_hash of a checked cart.
      *
      * @param  array<string, mixed>  $cart
-     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, total: string, payment_method: PaymentMethod, quote_hash: string}
+     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, payment_method: PaymentMethod, quote_hash: string}
      */
-    private function price(User $user, array $cart, PaymentMethod $method, ?string $couponCode): array
+    private function price(User $user, array $cart, PaymentMethod $method, ?string $couponCode, int $governorateId): array
     {
+        $governorate = Governorate::query()->findOrFail($governorateId);
         $coupon = null;
         $discount = '0.00';
 
@@ -228,12 +232,16 @@ class CheckoutService
             $discount = $coupon->discountTotal;
         }
 
-        $total = bcsub($cart['subtotal'], $discount, 2);
+        // The coupon never touches the delivery fee; without a fee yet the total leaves it out.
+        $total = bcadd(bcsub($cart['subtotal'], $discount, 2), $governorate->delivery_fee ?? '0', 2);
 
         return [
             'cart' => $cart,
             'coupon' => $coupon,
             'discount_total' => $discount,
+            'delivery_fee' => $governorate->delivery_fee,
+            'delivery_days_min' => $governorate->delivery_days_min,
+            'delivery_days_max' => $governorate->delivery_days_max,
             'total' => $total,
             'payment_method' => $method,
             'quote_hash' => QuoteHasher::hash(
@@ -247,6 +255,7 @@ class CheckoutService
                 $discount,
                 $total,
                 $method->value,
+                $governorate->delivery_fee,
             ),
         ];
     }
@@ -280,7 +289,7 @@ class CheckoutService
 
             return [
                 'governorate' => $saved->governorate,
-                'district' => $saved->district,
+                'district' => $saved->district ?? $this->matchedDistrict($saved->governorate_id, $saved->district_other),
                 'district_other' => $saved->district_other,
                 'address_line' => $saved->address_line,
                 'lat' => $saved->lat,
@@ -293,12 +302,17 @@ class CheckoutService
 
         return [
             'governorate' => $governorate,
-            'district' => $district,
+            'district' => $district ?? $this->matchedDistrict($governorate->id, $data['district_other'] ?? null),
             'district_other' => $district === null ? ($data['district_other'] ?? null) : null,
             'address_line' => $data['address_line'],
             'lat' => $data['lat'],
             'lng' => $data['lng'],
         ];
+    }
+
+    private function matchedDistrict(int $governorateId, ?string $typed): ?District
+    {
+        return $typed === null ? null : $this->districts->match($governorateId, $typed);
     }
 
     /**
@@ -320,7 +334,8 @@ class CheckoutService
             'governorate_id' => $address['governorate']->id,
             'governorate_name' => $address['governorate']->name_ar,
             'district_id' => $address['district']?->id,
-            'district_name' => $address['district']?->name_ar ?? $address['district_other'],
+            // A typed name stays as typed, also when it was matched to an official district.
+            'district_name' => $address['district_other'] ?? $address['district']?->name_ar,
             'district_other' => $address['district'] === null && $address['district_other'] !== null,
             'address_line' => $address['address_line'],
             'preferred_place' => $data['preferred_place'] ?? null,
@@ -329,6 +344,7 @@ class CheckoutService
             'lng' => $address['lng'],
             'subtotal' => $quote['cart']['subtotal'],
             'discount_total' => $quote['discount_total'],
+            'delivery_fee' => $quote['delivery_fee'],
             'total' => $quote['total'],
             'exchange_rate' => $this->rates->rate(),
             'coupon_id' => $quote['coupon']?->coupon->id,

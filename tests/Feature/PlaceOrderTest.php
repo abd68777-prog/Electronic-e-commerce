@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\ExchangeRateService;
 use App\Services\SettingsService;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
@@ -322,4 +323,59 @@ it('limits orders to 10 a minute per user', function () {
 
 it('needs a store token', function () {
     $this->postJson('/api/v1/orders', [])->assertUnauthorized();
+});
+
+describe('delivery fee (REQ13)', function () {
+    it('adds the governorate fee to the total, after the coupon, in dollars and pounds', function () {
+        app(ExchangeRateService::class)->update(['mode' => 'manual', 'manual_rate' => '155.00']);
+        $this->governorate->update(['delivery_fee' => '3.33', 'delivery_days_min' => 1, 'delivery_days_max' => 2]);
+        Coupon::factory()->create(['code' => 'SAVE10']);
+        cartOf($this->user, [orderVariant()->id => 1]);
+        $this->withToken($this->user->createToken('store', ['store'])->plainTextToken);
+
+        // 90.00 × 155 = 13950 and 3.33 × 155 = 516.15 → 520.
+        $this->postJson('/api/v1/checkout/quote', ['governorate_id' => $this->governorate->id, 'payment_method' => 'cod', 'coupon_code' => 'SAVE10'])
+            ->assertOk()
+            ->assertJsonPath('data.discount_total', '10.00')->assertJsonPath('data.delivery_fee', '3.33')->assertJsonPath('data.total', '93.33')
+            ->assertJsonPath('data.delivery_days_min', 1)->assertJsonPath('data.delivery_days_max', 2)
+            ->assertJsonPath('data.delivery_fee_syp', '520')->assertJsonPath('data.total_syp', '14470');
+
+        placeOrder($this->user, ['coupon_code' => 'SAVE10'])
+            ->assertCreated()
+            ->assertJsonPath('data.delivery_fee', '3.33')->assertJsonPath('data.total', '93.33')->assertJsonPath('data.total_syp', '14470');
+
+        // A later fee does not change the order, and sales count the goods only.
+        $this->governorate->update(['delivery_fee' => '50.00']);
+        $order = Order::query()->sole();
+        expect($order->delivery_fee)->toBe('3.33')->and($order->goodsTotal())->toBe('90.00');
+
+        $order->update(['status' => 'DELIVERED']);
+        app('auth')->forgetGuards();
+        $this->withToken(User::factory()->owner()->create()->createToken('admin', ['admin'])->plainTextToken);
+        $this->getJson('/api/v1/admin/dashboard')
+            ->assertJsonPath('data.sales.total', '90.00')->assertJsonPath('data.sales.total_syp', '13950')
+            ->assertJsonPath('data.sales.average_order_value', '90.00');
+        $this->getJson('/api/v1/admin/customers')->assertJsonPath('data.0.confirmed_total', '90.00');
+        $this->getJson('/api/v1/admin/orders')->assertJsonPath('data.0.total', '93.33')->assertJsonPath('data.0.total_syp', '14470');
+    });
+
+    it('asks to confirm again when the fee changed since the quote', function (?string $fee) {
+        cartOf($this->user, [orderVariant()->id => 1]);
+        $this->withToken($this->user->createToken('store', ['store'])->plainTextToken);
+        $hash = $this->postJson('/api/v1/checkout/quote', ['governorate_id' => $this->governorate->id, 'payment_method' => 'cod'])
+            ->assertJsonPath('data.delivery_fee', null)->assertJsonPath('data.total', '100.00')->json('data.quote_hash');
+        $this->governorate->update(['delivery_fee' => $fee]);
+
+        placeOrder($this->user, ['quote_hash' => $hash])
+            ->assertStatus(409)->assertJsonPath('code', 'PRICE_CHANGED')->assertJsonPath('details.quote.delivery_fee', $fee);
+    })->with(['a fee' => ['5.00'], 'free' => ['0.00']]);
+
+    it('links a typed district it knows and keeps the text', function () {
+        $this->district->update(['name_ar' => 'المزة']);
+        cartOf($this->user, [orderVariant()->id => 1]);
+
+        placeOrder($this->user, ['district_id' => null, 'district_other' => 'مزه'])->assertCreated();
+
+        expect(Order::query()->sole())->district_id->toBe($this->district->id)->district_other->toBeFalse()->district_name->toBe('مزه');
+    });
 });

@@ -7,6 +7,7 @@ use App\Enums\AuditType;
 use App\Exceptions\ExchangeRateUnavailable;
 use App\Models\AdminNotification;
 use App\Models\ExchangeRate;
+use App\Models\Order;
 use App\Models\Setting;
 use App\Services\Storefront\RevalidateBuffer;
 use App\Support\Money;
@@ -112,21 +113,35 @@ class ExchangeRateService
     }
 
     /**
-     * Totals in pounds: the subtotal and the total converted, the discount their difference, so
-     * subtotal_syp - discount_total_syp = total_syp always.
+     * Totals in pounds. The subtotal, the goods (subtotal less discount) and the delivery fee are
+     * converted, and the rest follows, so subtotal_syp - discount_total_syp + delivery_fee_syp =
+     * total_syp always. Every total_syp of a quote or an order comes from here.
      *
-     * @return array{subtotal_syp: ?string, discount_total_syp: ?string, total_syp: ?string}
+     * @param  string  $goods  The total without the delivery fee
+     * @return array{subtotal_syp: ?string, discount_total_syp: ?string, delivery_fee_syp: ?string, total_syp: ?string}
      */
-    public function totalsAt(string $subtotal, string $total, ?string $rate): array
+    public function totalsAt(string $subtotal, string $goods, ?string $deliveryFee, ?string $rate): array
     {
         $subtotalSyp = $this->toSypAt($subtotal, $rate);
-        $totalSyp = $this->toSypAt($total, $rate);
+        $goodsSyp = $this->toSypAt($goods, $rate);
+        $feeSyp = $this->toSypAt($deliveryFee, $rate);
 
         return [
             'subtotal_syp' => $subtotalSyp,
-            'discount_total_syp' => $subtotalSyp === null ? null : bcsub($subtotalSyp, $totalSyp, 0),
-            'total_syp' => $totalSyp,
+            'discount_total_syp' => $subtotalSyp === null ? null : bcsub($subtotalSyp, $goodsSyp, 0),
+            'delivery_fee_syp' => $feeSyp,
+            'total_syp' => $goodsSyp === null ? null : bcadd($goodsSyp, $feeSyp ?? '0', 0),
         ];
+    }
+
+    /**
+     * totalsAt() of an order, at its own rate.
+     *
+     * @return array{subtotal_syp: ?string, discount_total_syp: ?string, delivery_fee_syp: ?string, total_syp: ?string}
+     */
+    public function orderTotals(Order $order): array
+    {
+        return $this->totalsAt($order->subtotal, $order->goodsTotal(), $order->delivery_fee, $order->exchange_rate);
     }
 
     /**

@@ -18,6 +18,9 @@ use Smartlife\Locations\Models\Concerns\HasLocalizedName;
  * @property string|null $name_en
  * @property int $sort
  * @property bool $delivery_enabled
+ * @property string|null $delivery_fee USD; null = not set yet, 0.00 = free
+ * @property int|null $delivery_days_min
+ * @property int|null $delivery_days_max
  * @property string|null $center_lat
  * @property string|null $center_lng
  */
@@ -26,13 +29,16 @@ class Governorate extends Model
     /** @use HasFactory<GovernorateFactory> */
     use HasFactory, HasLocalizedName;
 
-    protected $fillable = ['country_id', 'name_ar', 'name_en', 'sort', 'delivery_enabled', 'center_lat', 'center_lng'];
+    protected $fillable = ['country_id', 'name_ar', 'name_en', 'sort', 'delivery_enabled', 'delivery_fee', 'delivery_days_min', 'delivery_days_max', 'center_lat', 'center_lng'];
 
     protected function casts(): array
     {
         return [
             'sort' => 'integer',
             'delivery_enabled' => 'boolean',
+            'delivery_fee' => 'decimal:2',
+            'delivery_days_min' => 'integer',
+            'delivery_days_max' => 'integer',
             'center_lat' => 'decimal:7',
             'center_lng' => 'decimal:7',
         ];

@@ -21,7 +21,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * The panel's home page: what waits for action, and sales for accounts with dashboard.sales.
  * Sales count confirmed orders and every later step, by submitted_at, at their total (after the
- * coupon), with days in Damascus time. Pound amounts add up each order's own total_syp (at the
+ * coupon, without the delivery fee), with days in Damascus time. Pound amounts add up each order's own goods in pounds (at the
  * rate saved with it, FX1); they are null when an order counted has no rate.
  */
 class DashboardService
@@ -157,8 +157,8 @@ class DashboardService
         $row = (clone $orders)->toBase()
             ->selectRaw('COUNT(*) as orders_count')
             ->selectRaw('COALESCE(SUM(exchange_rate IS NULL), 0) as without_rate')
-            ->selectRaw('COALESCE(SUM(CASE WHEN type = ? THEN total END), 0) as retail_total', [OrderType::Retail->value])
-            ->selectRaw('COALESCE(SUM(CASE WHEN type = ? THEN total END), 0) as wholesale_total', [OrderType::Wholesale->value])
+            ->selectRaw('COALESCE(SUM(CASE WHEN type = ? THEN '.Order::GOODS_SQL.' END), 0) as retail_total', [OrderType::Retail->value])
+            ->selectRaw('COALESCE(SUM(CASE WHEN type = ? THEN '.Order::GOODS_SQL.' END), 0) as wholesale_total', [OrderType::Wholesale->value])
             ->selectRaw("COALESCE(SUM(CASE WHEN type = ? THEN {$syp} END), 0) as retail_total_syp", [OrderType::Retail->value])
             ->selectRaw("COALESCE(SUM(CASE WHEN type = ? THEN {$syp} END), 0) as wholesale_total_syp", [OrderType::Wholesale->value])
             ->first();
@@ -197,7 +197,7 @@ class DashboardService
         $rows = (clone $orders)->toBase()
             ->selectRaw("DATE(CONVERT_TZ(submitted_at, '+00:00', ?)) as day", [$offset])
             ->selectRaw('COUNT(*) as orders_count')
-            ->selectRaw('SUM(total) as total')
+            ->selectRaw('SUM('.Order::GOODS_SQL.') as total')
             ->selectRaw("SUM({$syp}) as total_syp")
             ->selectRaw('SUM(exchange_rate IS NULL) as without_rate')
             ->groupBy('day')
@@ -217,13 +217,13 @@ class DashboardService
     }
 
     /**
-     * One order's total in pounds, as Money::toSyp: up to the pound step, at the order's own rate.
+     * One order's goods (total less delivery fee) in pounds, as Money::toSyp: up to the pound step, at the order's own rate.
      * NULL for an order without a rate. Exact: total and exchange_rate are decimals.
      */
     private function sypExpression(): string
     {
         $step = (int) config('smartlife.exchange_rate.syp_step');
 
-        return "CEILING(total * exchange_rate / {$step}) * {$step}";
+        return 'CEILING('.Order::GOODS_SQL." * exchange_rate / {$step}) * {$step}";
     }
 }

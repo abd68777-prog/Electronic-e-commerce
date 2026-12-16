@@ -30,6 +30,8 @@ class Order extends Model
         });
     }
 
+    public const GOODS_SQL = '(orders.total - COALESCE(orders.delivery_fee, 0))';
+
     /**
      * @var list<string>
      */
@@ -54,6 +56,7 @@ class Order extends Model
         'lng',
         'subtotal',
         'discount_total',
+        'delivery_fee',
         'total',
         'exchange_rate',
         'coupon_id',
@@ -68,6 +71,15 @@ class Order extends Model
         'is_fraud',
         'submitted_at',
     ];
+
+    /**
+     * The order without its delivery fee: what sales and customer totals count (the owner's
+     * decision, REQ13). GOODS_SQL is the same in SQL.
+     */
+    public function goodsTotal(): string
+    {
+        return bcsub($this->total, $this->delivery_fee ?? '0', 2);
+    }
 
     /**
      * What the coupon was when the order was placed. Orders before REQ13 have only a percentage.
@@ -98,6 +110,7 @@ class Order extends Model
             'lng' => 'decimal:7',
             'subtotal' => 'decimal:2',
             'discount_total' => 'decimal:2',
+            'delivery_fee' => 'decimal:2',
             'total' => 'decimal:2',
             'exchange_rate' => 'decimal:2',
             'coupon_type' => CouponType::class,

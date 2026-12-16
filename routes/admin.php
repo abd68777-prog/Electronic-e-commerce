@@ -189,7 +189,10 @@ Route::middleware(['admin.auth', 'can:'.Abilities::LOCATIONS_MANAGE])->controlle
         Route::get('/', 'districts')->name('index');
         Route::post('/', 'storeDistrict')->name('store');
         Route::get('custom', 'customDistricts')->name('custom');
+        Route::post('custom/ignore', 'ignoreCustomDistrict')->name('custom.ignore');
+        Route::delete('custom/ignore', 'restoreCustomDistrict')->name('custom.restore');
         Route::put('sort', 'sortDistricts')->name('sort');
+        Route::post('{district}/merge', 'mergeDistrict')->whereNumber('district')->name('merge');
         Route::patch('{district}', 'updateDistrict')->whereNumber('district')->name('update');
         Route::delete('{district}', 'destroyDistrict')->whereNumber('district')->name('destroy');
     });

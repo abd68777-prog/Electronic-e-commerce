@@ -19,6 +19,7 @@ class QuoteResource extends JsonResource
     {
         $cart = CartResource::make($this->resource['cart'])->resolve($request);
         $coupon = $this->resource['coupon'];
+        $fee = $this->resource['delivery_fee'];
         $rates = app(ExchangeRateService::class);
 
         return [
@@ -32,8 +33,11 @@ class QuoteResource extends JsonResource
                 'max_discount' => $coupon->coupon->max_discount,
             ],
             'discount_total' => $this->resource['discount_total'],
+            'delivery_fee' => $fee,
+            'delivery_days_min' => $this->resource['delivery_days_min'],
+            'delivery_days_max' => $this->resource['delivery_days_max'],
             'total' => $this->resource['total'],
-            ...$rates->totalsAt($cart['subtotal'], $this->resource['total'], $rates->rate()),
+            ...$rates->totalsAt($cart['subtotal'], bcsub($this->resource['total'], $fee ?? '0', 2), $fee, $rates->rate()),
             'exchange_rate' => $rates->rate(),
             'payment_method' => $this->resource['payment_method']->value,
             'quote_hash' => $this->resource['quote_hash'],

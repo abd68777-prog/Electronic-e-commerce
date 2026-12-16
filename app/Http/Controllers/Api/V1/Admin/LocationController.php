@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\Catalog\SortRequest;
 use App\Http\Requests\Admin\Locations\DistrictIndexRequest;
 use App\Http\Requests\Admin\Locations\DistrictRequest;
+use App\Http\Requests\Admin\Locations\DistrictTextRequest;
 use App\Http\Requests\Admin\Locations\GovernorateRequest;
 use App\Http\Resources\Admin\AdminDistrictResource;
 use App\Http\Resources\Admin\AdminGovernorateResource;
@@ -68,6 +69,27 @@ class LocationController extends Controller
      */
     public function customDistricts(DistrictIndexRequest $request): AnonymousResourceCollection
     {
-        return CustomDistrictResource::collection($this->locations->customDistricts($request->governorateId()));
+        return CustomDistrictResource::collection($this->locations->customDistricts($request->governorateId(), $request->boolean('ignored')));
+    }
+
+    public function mergeDistrict(DistrictTextRequest $request, District $district): JsonResponse
+    {
+        $linked = $this->locations->mergeText($district, $request->validated('text'));
+
+        return response()->json(['data' => ['district' => AdminDistrictResource::make($district)->resolve($request), 'linked_orders' => $linked]]);
+    }
+
+    public function ignoreCustomDistrict(DistrictTextRequest $request): Response
+    {
+        $this->locations->ignoreText((int) $request->validated('governorate_id'), $request->validated('text'));
+
+        return response()->noContent();
+    }
+
+    public function restoreCustomDistrict(DistrictTextRequest $request): Response
+    {
+        $this->locations->restoreText((int) $request->validated('governorate_id'), $request->validated('text'));
+
+        return response()->noContent();
     }
 }

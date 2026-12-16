@@ -52,6 +52,7 @@ class EmailPayloads
                 ])->values()->all(),
                 ...$this->money('subtotal', $order->subtotal),
                 ...$this->money('discount_total', $order->discount_total),
+                ...$this->deliveryFee($order),
                 ...$this->money('total', $order->total),
                 ...$this->pounds($order, $locale),
                 'coupon_code' => $order->coupon_code,
@@ -89,8 +90,15 @@ class EmailPayloads
     }
 
     /**
-     * @return array<string, string>
+     * Null when the governorate had no fee yet: it is agreed by phone, and not free.
+     *
+     * @return array{delivery_fee: ?string, delivery_fee_display: ?string}
      */
+    private function deliveryFee(Order $order): array
+    {
+        return $order->delivery_fee === null ? ['delivery_fee' => null, 'delivery_fee_display' => null] : $this->money('delivery_fee', $order->delivery_fee);
+    }
+
     /**
      * The total in pounds at the order's rate (nulls when it has none).
      *
@@ -98,7 +106,7 @@ class EmailPayloads
      */
     private function pounds(Order $order, string $locale): array
     {
-        $totalSyp = app(ExchangeRateService::class)->toSypAt($order->total, $order->exchange_rate);
+        $totalSyp = app(ExchangeRateService::class)->orderTotals($order)['total_syp'];
 
         return [
             'total_syp' => $totalSyp,
@@ -107,6 +115,9 @@ class EmailPayloads
         ];
     }
 
+    /**
+     * @return array<string, string>
+     */
     private function money(string $key, mixed $amount): array
     {
         $amount = Money::format((string) ($amount ?? '0'));

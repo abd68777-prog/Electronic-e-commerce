@@ -23,7 +23,7 @@ class OrderSummaryResource extends JsonResource
             'number' => $this->number,
             'submitted_at' => $this->submitted_at->toIso8601ZuluString(),
             'total' => $this->total,
-            'total_syp' => app(ExchangeRateService::class)->toSypAt($this->total, $this->exchange_rate),
+            'total_syp' => app(ExchangeRateService::class)->orderTotals($this->resource)['total_syp'],
             'status' => $this->status->value,
             'payment_method' => $this->payment_method->value,
             'item_count' => (int) ($this->items_sum_qty ?? 0),

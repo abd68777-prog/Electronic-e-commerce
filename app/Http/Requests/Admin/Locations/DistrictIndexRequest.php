@@ -17,6 +17,7 @@ class DistrictIndexRequest extends FormRequest
     {
         return [
             'governorate_id' => [$this->routeIs('admin.districts.custom') ? 'sometimes' : 'required', 'integer'],
+            'ignored' => ['sometimes', 'boolean'],
         ];
     }
 

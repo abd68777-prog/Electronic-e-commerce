@@ -73,8 +73,9 @@ class OrderResource extends JsonResource
             'subtotal' => $this->subtotal,
             'coupon' => $this->coupon_code === null ? null : ['code' => $this->coupon_code, ...$this->couponTerms()],
             'discount_total' => $this->discount_total,
+            'delivery_fee' => $this->delivery_fee,
             'total' => $this->total,
-            ...$rates->totalsAt($this->subtotal, $this->total, $rate),
+            ...$rates->orderTotals($this->resource),
             'exchange_rate' => $rate,
             'receipts' => $this->receipts->sortBy('id')->values()->map(fn (PaymentReceipt $receipt) => [
                 'id' => $receipt->id,

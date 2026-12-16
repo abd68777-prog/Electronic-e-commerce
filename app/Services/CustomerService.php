@@ -127,7 +127,8 @@ class CustomerService
     }
 
     /**
-     * A trader's confirmed wholesale purchases: wholesale orders confirmed and at every later step.
+     * A trader's confirmed wholesale purchases: wholesale orders confirmed and at every later step,
+     * without their delivery fees.
      */
     public function traderWholesaleTotal(TraderProfile $profile): string
     {
@@ -135,7 +136,8 @@ class CustomerService
             ->where('user_id', $profile->user_id)
             ->where('type', OrderType::Wholesale)
             ->whereIn('status', self::CONFIRMED_STATUSES)
-            ->sum('total')));
+            ->selectRaw('COALESCE(SUM('.Order::GOODS_SQL.'), 0) as goods')
+            ->value('goods')));
     }
 
     /**
@@ -156,7 +158,7 @@ class CustomerService
     private function wholesaleTotal(): Builder
     {
         return Order::query()
-            ->selectRaw('SUM(total)')
+            ->selectRaw('SUM('.Order::GOODS_SQL.')')
             ->whereColumn('orders.user_id', 'trader_profiles.user_id')
             ->where('type', OrderType::Wholesale)
             ->whereIn('status', self::CONFIRMED_STATUSES);
@@ -202,7 +204,7 @@ class CustomerService
     {
         return $query
             ->withCount('orders')
-            ->withSum(['orders as confirmed_total' => fn ($orders) => $orders->whereIn('status', self::CONFIRMED_STATUSES)], 'total');
+            ->withSum(['orders as confirmed_total' => fn ($orders) => $orders->whereIn('status', self::CONFIRMED_STATUSES)], DB::raw(Order::GOODS_SQL));
     }
 
     /**

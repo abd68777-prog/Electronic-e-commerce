@@ -76,6 +76,9 @@ describe('GET /api/v1/locations/governorates', function () {
                 'id' => $governorate->id,
                 'name' => 'دمشق',
                 'delivery_enabled' => true,
+                'delivery_fee' => null,
+                'delivery_days_min' => null,
+                'delivery_days_max' => null,
                 'center_lat' => 33.5138,
                 'center_lng' => 36.2765,
             ]]]);

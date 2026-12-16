@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\TraderProfile;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\DistrictMatcher;
 use App\Services\SettingsService;
 use Smartlife\Locations\Models\District;
 use Smartlife\Locations\Models\Governorate;
@@ -251,4 +252,66 @@ it('refuses a store token', function () {
     $this->withToken(User::factory()->customer()->create()->createToken('store', ['store'])->plainTextToken)
         ->getJson(route('admin.governorates.index'))
         ->assertForbidden();
+});
+
+describe('REQ13', function () {
+    it('sets the delivery fee and time, checking the days against the saved ones', function () {
+        locationsPanel();
+        $update = fn (array $data) => $this->patchJson(route('admin.governorates.update', $this->damascus), $data);
+
+        $update(['delivery_fee' => '2.5', 'delivery_days_min' => 1, 'delivery_days_max' => 2])
+            ->assertOk()->assertJsonPath('data.delivery_fee', '2.50')->assertJsonPath('data.delivery_days_max', 2);
+        $update(['delivery_days_min' => 3])->assertUnprocessable()->assertJsonValidationErrors(['delivery_days_max'], 'details');
+        $update(['delivery_fee' => '-1'])->assertUnprocessable();
+        $this->getJson('/api/v1/locations/governorates?for=delivery')->assertJsonFragment(['id' => $this->damascus->id, 'delivery_fee' => '2.50', 'delivery_days_min' => 1]);
+        $update(['delivery_fee' => null])->assertOk()->assertJsonPath('data.delivery_fee', null);
+    });
+
+    it('groups the spellings of one name', function () {
+        locationsPanel();
+        foreach (['الشعلة', 'الشعلة', 'شعله', ' الشعله '] as $text) {
+            customOrder($this->damascus, $text);
+        }
+
+        $this->getJson(route('admin.districts.custom'))->assertJsonCount(1, 'data')->assertJsonPath('data.0.text', 'الشعلة')->assertJsonPath('data.0.count', 4);
+    });
+
+    it('merges a typed text into a district and links the next orders by its alias', function () {
+        locationsPanel();
+        $district = District::factory()->create(['governorate_id' => $this->damascus->id, 'name_ar' => 'باب توما']);
+        $order = customOrder($this->damascus, 'القصاع');
+        $elsewhere = customOrder($this->rif, 'القصاع');
+
+        $this->postJson(route('admin.districts.merge', $district), ['text' => 'قصاع'])
+            ->assertOk()->assertJsonPath('data.linked_orders', 1)->assertJsonPath('data.district.id', $district->id);
+
+        expect($order->fresh())->district_id->toBe($district->id)->district_other->toBeFalse()->district_name->toBe('القصاع')
+            ->and($elsewhere->fresh()->district_id)->toBeNull()
+            ->and(app(DistrictMatcher::class)->match($this->damascus->id, 'القصّاع')?->id)->toBe($district->id)
+            ->and(app(DistrictMatcher::class)->match($this->rif->id, 'القصاع'))->toBeNull();
+    });
+
+    it('links the orders of a district added from a typed text', function () {
+        locationsPanel();
+        $order = customOrder($this->damascus, 'الميدن');
+
+        $id = $this->postJson(route('admin.districts.store'), ['governorate_id' => $this->damascus->id, 'name_ar' => 'الميدان', 'from_text' => 'الميدن'])->assertCreated()->json('data.id');
+
+        expect($order->fresh()->district_id)->toBe($id);
+        $this->getJson(route('admin.districts.custom'))->assertJsonCount(0, 'data');
+    });
+
+    it('ignores a text and brings it back', function () {
+        locationsPanel();
+        customOrder($this->damascus, 'قرب الجامع');
+        $body = ['governorate_id' => $this->damascus->id, 'text' => 'قرب الجامع'];
+
+        $this->postJson(route('admin.districts.custom.ignore'), $body)->assertNoContent();
+        $this->getJson(route('admin.districts.custom'))->assertJsonCount(0, 'data');
+        $this->getJson(route('admin.districts.custom', ['ignored' => 1]))->assertJsonCount(1, 'data');
+
+        $this->deleteJson(route('admin.districts.custom.restore'), $body)->assertNoContent();
+        $this->getJson(route('admin.districts.custom'))->assertJsonCount(1, 'data');
+        $this->postJson(route('admin.districts.custom.ignore'), ['governorate_id' => $this->damascus->id, 'text' => ' - '])->assertUnprocessable();
+    });
 });

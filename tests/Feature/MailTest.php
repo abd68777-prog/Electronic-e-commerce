@@ -67,6 +67,35 @@ describe('the fifteen emails', function () {
             ->and(json_encode($mail->data))->not->toContain('wholesale_price');
     });
 
+    it('gives every amount of the order in pounds at its rate, without the rate (REQ16)', function () {
+        $this->order->update(['exchange_rate' => '155.00', 'delivery_fee' => '5.00', 'total' => '1255.00']);
+
+        OrderPlaced::dispatch($this->order);
+
+        $order = queuedEmail(EmailEvent::OrderPlaced)->data['order'];
+        expect($order['items'][0])->toMatchArray([
+            'unit_price_syp' => '108500', 'unit_price_syp_display' => '108,500 ل.س',
+            'line_total_syp' => '217000', 'line_total_syp_display' => '217,000 ل.س',
+        ])
+            ->and($order)->toMatchArray([
+                'subtotal_syp' => '217000', 'subtotal_syp_display' => '217,000 ل.س',
+                'discount_total_syp' => '23250', 'discount_total_syp_display' => '23,250 ل.س',
+                'delivery_fee_syp' => '780', 'delivery_fee_syp_display' => '780 ل.س',
+                'total_syp' => '194530', 'total_syp_display' => '194,530 ل.س',
+            ])
+            ->and($order)->not->toHaveKey('exchange_rate')
+            ->and(json_encode(queuedEmail(EmailEvent::OrderPlaced)->data))->not->toContain('155.00');
+    });
+
+    it('gives null pounds for an order placed before the first rate (REQ16)', function () {
+        OrderPlaced::dispatch($this->order);
+
+        $order = queuedEmail(EmailEvent::OrderPlaced)->data['order'];
+        expect($order['items'][0]['line_total_syp_display'])->toBeNull()
+            ->and($order['subtotal_syp_display'])->toBeNull()
+            ->and($order['total_syp_display'])->toBeNull();
+    });
+
     it('sends each order status email', function (OrderStatus $from, OrderStatus $to, ActorType $actor, EmailEvent $event) {
         OrderStatusChanged::dispatch($this->order, $from, $to, $actor, 'سبب');
 

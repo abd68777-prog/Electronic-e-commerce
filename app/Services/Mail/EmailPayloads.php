@@ -12,14 +12,16 @@ use App\Support\Money;
 
 /**
  * The data each email gives the frontend to render. Amounts come raw and for display
- * ("1,250.00 $"), times in Damascus. Nothing here names a staff member, and an order shows only
- * the prices its customer paid.
+ * ("1,250.00 $"), each with its pounds at the order's rate ("15,600 ل.س", REQ16: the customer
+ * sees only these), times in Damascus. Nothing here names a staff member or the exchange rate, and
+ * an order shows only the prices its customer paid.
  */
 class EmailPayloads
 {
     public function __construct(
         private readonly EmailLinks $links,
         private readonly SettingsService $settings,
+        private readonly ExchangeRateService $rates,
     ) {}
 
     /**
@@ -29,6 +31,8 @@ class EmailPayloads
     {
         $order->loadMissing('items');
         $english = $locale === 'en';
+        $rate = $order->exchange_rate;
+        $totals = $this->rates->orderTotals($order);
 
         return [
             'order' => [
@@ -49,12 +53,17 @@ class EmailPayloads
                     'qty' => $item->qty,
                     ...$this->money('unit_price', $item->unit_price),
                     ...$this->money('line_total', $item->line_total),
+                    ...$this->pounds('unit_price_syp', $this->rates->toSypAt($item->unit_price, $rate), $locale),
+                    ...$this->pounds('line_total_syp', $this->rates->toSypAt($item->line_total, $rate), $locale),
                 ])->values()->all(),
                 ...$this->money('subtotal', $order->subtotal),
                 ...$this->money('discount_total', $order->discount_total),
                 ...$this->deliveryFee($order),
                 ...$this->money('total', $order->total),
-                ...$this->pounds($order, $locale),
+                ...$this->pounds('subtotal_syp', $totals['subtotal_syp'], $locale),
+                ...$this->pounds('discount_total_syp', $totals['discount_total_syp'], $locale),
+                ...$this->pounds('delivery_fee_syp', $totals['delivery_fee_syp'], $locale),
+                ...$this->pounds('total_syp', $totals['total_syp'], $locale),
                 'coupon_code' => $order->coupon_code,
             ],
             'links' => ['order' => $this->links->order($order, $locale)],
@@ -100,19 +109,14 @@ class EmailPayloads
     }
 
     /**
-     * The total in pounds at the order's rate (nulls when it has none).
+     * A pound amount and its display ("15,600 ل.س" / "15,600 SYP"); nulls for an order without a
+     * rate, or a delivery fee not set.
      *
-     * @return array{total_syp: ?string, total_syp_display: ?string, exchange_rate: ?string}
+     * @return array<string, ?string>
      */
-    private function pounds(Order $order, string $locale): array
+    private function pounds(string $key, ?string $syp, string $locale): array
     {
-        $totalSyp = app(ExchangeRateService::class)->orderTotals($order)['total_syp'];
-
-        return [
-            'total_syp' => $totalSyp,
-            'total_syp_display' => $totalSyp === null ? null : Money::displaySyp($totalSyp, $locale),
-            'exchange_rate' => $order->exchange_rate,
-        ];
+        return [$key => $syp, $key.'_display' => $syp === null ? null : Money::displaySyp($syp, $locale)];
     }
 
     /**

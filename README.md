@@ -47,6 +47,7 @@ CREATE DATABASE smartlife_test CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 ```bash
 php artisan migrate --seed     # المناطق، المالك، الإعدادات، الصفحات (+ بيانات تجريبية في local/staging)
+php artisan demo:images          # صور المنتجات التجريبية لقاعدة مبذورة قبل رسمها (MEDIA_DRIVER=local فقط)
 php artisan serve
 
 # في نافذتين أخريين: البريد والمهام المؤجلة، والمهام المجدولة

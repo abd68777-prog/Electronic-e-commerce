@@ -17,6 +17,7 @@ use App\Models\OptionValue;
 use App\Models\Product;
 use App\Models\User;
 use App\Models\Variant;
+use App\Services\Media\DemoProductImages;
 use App\Services\ProductDisplayService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +57,8 @@ class DemoSeeder extends Seeder
                 'is_active' => true,
             ]);
         });
+
+        $this->writeImageFiles();
     }
 
     /**
@@ -280,9 +283,51 @@ class DemoSeeder extends Seeder
             return $variant;
         });
 
-        $product->images()->create(['path_base' => 'demo/placeholder', 'width' => 1600, 'height' => 1600, 'sort' => 0]);
+        $this->createImages($product, $spec);
 
         app(ProductDisplayService::class)->recompute($product);
+    }
+
+    /**
+     * A general picture, then one per colour the product comes in, linked to that colour. Their
+     * files are drawn after the transaction (DemoProductImages).
+     *
+     * @param  array<string, mixed>  $spec
+     */
+    private function createImages(Product $product, array $spec): void
+    {
+        $base = DemoProductImages::PREFIX.$product->slug;
+        $size = ['width' => DemoProductImages::SIZE, 'height' => DemoProductImages::SIZE];
+        $product->images()->create(['path_base' => $base, ...$size, 'sort' => 0]);
+
+        $colours = collect($spec['variants'])
+            ->flatMap(fn (array $variantSpec): array => $variantSpec[0])
+            ->filter(fn (string $key): bool => str_starts_with($key, 'color.'))
+            ->unique()
+            ->values();
+
+        foreach ($colours as $sort => $key) {
+            $product->images()
+                ->create(['path_base' => $base.'-'.str($key)->after('color.'), ...$size, 'sort' => $sort + 1])
+                ->values()
+                ->attach($this->values[$key]->id);
+        }
+    }
+
+    /**
+     * Draws the demo pictures' files on the local disk; with Cloudinary they are left out.
+     */
+    private function writeImageFiles(): void
+    {
+        $images = app(DemoProductImages::class);
+
+        if (! $images->canWrite()) {
+            $this->command?->warn('Demo pictures are drawn on the local disk only (MEDIA_DRIVER=local); skipped.');
+
+            return;
+        }
+
+        $this->command?->info('Drew '.$images->writeAll().' demo pictures.');
     }
 
     private function seedUsers(): void

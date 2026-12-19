@@ -6,14 +6,17 @@ use App\Models\Brand;
 use App\Models\Coupon;
 use App\Models\Page;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\Setting;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoSeeder;
 use Database\Seeders\ProductionSeeder;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 
 beforeEach(function () {
+    Storage::fake('public');
     config()->set('smartlife.owner', [
         'name' => 'Store Owner',
         'email' => 'owner@smartlife.test',
@@ -113,5 +116,44 @@ describe('DemoSeeder', function () {
 
         expect(Product::count())->toBe(10)
             ->and(Coupon::count())->toBe(1);
+    });
+
+    it('draws a picture for every demo product, and one per colour linked to it (REQ16)', function () {
+        $this->seed([ProductionSeeder::class, DemoSeeder::class]);
+
+        $iphone = Product::firstWhere('slug', 'iphone-15-pro');
+        $images = $iphone->images()->with('values:id,name_en')->orderBy('sort')->get();
+
+        expect($images->pluck('path_base')->all())->toBe(['demo/iphone-15-pro', 'demo/iphone-15-pro-black', 'demo/iphone-15-pro-titanium'])
+            ->and($images->map(fn (ProductImage $image) => $image->values->pluck('name_en')->all())->all())->toBe([[], ['Black'], ['Blue Titanium']])
+            ->and(ProductImage::count())->toBe(Product::count() + 8);
+
+        foreach (ProductImage::pluck('path_base') as $pathBase) {
+            foreach (['sm', 'md', 'lg'] as $size) {
+                expect(Storage::disk('public')->exists("{$pathBase}-{$size}.webp"))->toBeTrue();
+            }
+        }
+
+        $gallery = $this->getJson(route('store.products.show', 'iphone-15-pro'))->assertOk()->json('data.images');
+        $file = str($gallery[0]['lg'])->after('/storage/')->toString();
+
+        expect($file)->toBe('demo/iphone-15-pro-lg.webp')
+            ->and(getimagesizefromstring(Storage::disk('public')->get($file))[0])->toBe(800);
+    });
+});
+
+describe('demo:images', function () {
+    it('draws the missing files of demo pictures seeded before (REQ16)', function () {
+        $first = Product::factory()->create();
+        $second = Product::factory()->create();
+        ProductImage::factory()->for($first)->create(['path_base' => 'demo/placeholder']);
+        ProductImage::factory()->for($second)->create(['path_base' => 'demo/placeholder']);
+        ProductImage::factory()->for($second)->create(['path_base' => 'products/1/uploaded']);
+
+        $this->artisan('demo:images')->expectsOutput('Drew 1 demo pictures.')->assertSuccessful();
+
+        expect(Storage::disk('public')->allFiles())->toEqualCanonicalizing([
+            'demo/placeholder-lg.webp', 'demo/placeholder-md.webp', 'demo/placeholder-sm.webp',
+        ]);
     });
 });

@@ -87,10 +87,13 @@ x-email-render:
         description: |
           دائماً recipient {name, email} وstore {name, phone, whatsapp}.
           order.*: order {number, status, type, payment_method, submitted_at (بتوقيت دمشق), customer_name,
-          delivery {governorate_name, district_name, address_line}, items [{name, variant, qty, unit_price, unit_price_display,
-          line_total, line_total_display}], subtotal, discount_total, delivery_fee (null إن لم تُحدّد، REQ13)، total وفيه الأجور (كل مبلغ مع *_display بصيغة "1,250.00 $"),
-          coupon_code، total_syp وtotal_syp_display ("15,600 ل.س" أو "15,600 SYP" حسب locale) وexchange_rate
-          بسعر الطلب المحفوظ، null لطلب بلا سعر} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
+          delivery {governorate_name, district_name, address_line}, items [{name, variant, qty, unit_price_syp, unit_price_syp_display,
+          line_total_syp, line_total_syp_display, unit_price, unit_price_display, line_total, line_total_display}],
+          subtotal_syp، discount_total_syp، delivery_fee_syp، total_syp وفيه الأجور، كلٌّ مع *_syp_display ("15,600 ل.س" أو
+          "15,600 SYP" حسب locale) بسعر الطلب المحفوظ - null لطلب بلا سعر، وdelivery_fee_syp null إن لم تُحدّد الأجور (REQ13)،
+          coupon_code}. (REQ16) الزبون يرى الليرة فقط - اعرضوا *_syp_display ولا تحسبوا شيئاً؛ سعر الصرف لم يعد في البيانات.
+          مهمل - subtotal، discount_total، delivery_fee، total وunit_price وline_total بالدولار مع *_display ("1,250.00 $")، تبقى
+          مؤقتاً لحين انتقال قوالب البريد ثم تُحذف} وlinks.order. receipt_rejected وcancelled_by_customer - reason. delivered - links.warranty.
           cancelled_by_admin - reason وrefund_notice.
           trader.*: trader {name, shop_name}، reason، links.trader_account.
           staff.invite: links.set_password، expires_in_hours (48). password.reset: links.reset، expires_in_minutes (60).
@@ -134,6 +137,18 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ16:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 18)'
+    date: '2026-12-19'
+    applies_to: المتجر
+    todo:
+      - '(8) المتجر - (قرار المالك 2026-12-19) الزبون يرى الليرة فقط، في المتجر والبريد وكل مكان عنده - اعرضوا *_syp كما هو ولا تعرضوا مبلغاً بالدولار ولا سعر الصرف. يستبدل "اعرضوا كل سعر بالعملتين" في FX1. *_syp null (قبل أول سعر صرف) - لا تعرضوا الدولار بدلاً منه.'
+      - '(8) قوالب البريد (x-email-render، order.*) - items[].unit_price_syp_display وline_total_syp_display، وsubtotal_syp_display وdiscount_total_syp_display وdelivery_fee_syp_display وtotal_syp_display، جاهزة بالفواصل والعملة حسب locale. حقول الدولار مهملة وستُحذف بعد انتقالكم.'
+      - '(7) صور المنتجات التجريبية - أعيدوا البذر (migrate:fresh --seed) لصورة عامة لكل منتج وصورة لكل لون مربوطة بقيمته، أو شغّلوا php artisan demo:images على قاعدة مبذورة سابقاً ليُرسم ملف demo/placeholder. تُرسم على القرص المحلي فقط (MEDIA_DRIVER=local)، 800×800.'
+    behavior:
+      - '(8) exchange_rate لم يعد في بيانات البريد.'
+      - '(8) المجاميع بالليرة من سعر الطلب المحفوظ، وكل سطر يُقرَّب وحده للأعلى، فمجموع line_total_syp قد يزيد بضع ليرات عن subtotal_syp (كما في السلة والطلب).'
+      - '(1-5) أُنجزت في REQ14 وREQ15. (6) عنوان التحديث في compose.yaml (STORE_REVALIDATE_URL إلى host.docker.internal:3000، يتغيّر بـ DOCKER_STORE_REVALIDATE_URL) والسر في .env.'
   REQ15:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 17)'
     date: '2026-12-19'
@@ -303,10 +318,10 @@ x-frontend-changes:
     date: '2026-12-10'
     applies_to: المتجر واللوحة
     todo:
-      - 'المتجر - اعرضوا كل سعر بالعملتين، الدولار أولاً ثم الليرة، مثل "100.00 $" و"15,500 ل.س". خذوا الليرة من الحقل *_syp المجاور كما هو (price_syp، compare_at_price_syp، unit_price_syp، line_total_syp، subtotal_syp، discount_total_syp، total_syp، wholesale_hint.wholesale_unit_price_syp) ولا تحسبوها، لأن التقريب للأعلى لأقرب 10 يتم في الـ API. أضيفوا الفواصل للآلاف فقط.'
+      - '(استُبدل بـ REQ16 - المتجر يعرض الليرة فقط) المتجر - اعرضوا كل سعر بالعملتين، الدولار أولاً ثم الليرة، مثل "100.00 $" و"15,500 ل.س". خذوا الليرة من الحقل *_syp المجاور كما هو (price_syp، compare_at_price_syp، unit_price_syp، line_total_syp، subtotal_syp، discount_total_syp، total_syp، wholesale_hint.wholesale_unit_price_syp) ولا تحسبوها، لأن التقريب للأعلى لأقرب 10 يتم في الـ API. أضيفوا الفواصل للآلاف فقط.'
       - 'المتجر - *_syp قد يكون null (لا سعر صرف بعد): اعرضوا الدولار وحده حينها.'
       - 'المتجر - وسموا كل fetch فيه أسعار (المنتجات والتصنيفات والماركات والرئيسية والبحث) و/settings/public بالوسم exchange-rate أيضاً، فيتحدّث كل شيء حين يتغيّر السعر (x-revalidate).'
-      - 'المتجر - في ملخص الطلب وصفحة الطلب اعرضوا total_syp كمبلغ الدفع بالليرة، وexchange_rate كنص صغير مثل "سعر الصرف 155 ل.س". صفحة الطلب تستعمل سعر الطلب المحفوظ، لا السعر الحالي.'
+      - '(استُبدل بـ REQ16 - بلا سعر الصرف) المتجر - في ملخص الطلب وصفحة الطلب اعرضوا total_syp كمبلغ الدفع بالليرة، وexchange_rate كنص صغير مثل "سعر الصرف 155 ل.س". صفحة الطلب تستعمل سعر الطلب المحفوظ، لا السعر الحالي.'
       - 'فلتر السعر (price_min وprice_max) وحدود facets تبقى بالدولار. إن عرضتم المنزلق بالليرة فحوّلوا الحدود للدولار قبل الإرسال بقسمتها على currency.exchange_rate.'
       - 'اللوحة - شاشة "سعر الصرف" في الإعدادات (للمالك، settings.manage) من GET/PUT /admin/settings/exchange-rate - الوضع (تلقائي من SP Today أو يدوي)، الهامش %، السعر اليدوي، السعر المستعمل ومصدره، آخر قراءة من SP Today، وتحذير إن is_stale. زر "تحديث الآن" يرسل POST /admin/settings/exchange-rate/refresh (502 EXCHANGE_RATE_UNAVAILABLE إن تعذّر).'
       - 'اللوحة - تنبيهان جديدان exchange_rate.stale وexchange_rate.rejected (للمالك) يفتحان شاشة سعر الصرف. قائمة الطلبات وتفاصيلها فيها total_syp وexchange_rate.'
@@ -410,6 +425,15 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ16:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 18)'
+    date: '2026-12-19'
+    notes:
+      - '(طلب المالك، ليست مهمة في Notion) الطلبات 7 و8 فقط - 1 إلى 5 أُنجزت في REQ14 وREQ15، و6 في compose.yaml (لا .env كما اقترحت الواجهة، لتبقى Laragon على .env).'
+      - '(7) DemoProductImages يرسم الصور بـ GD (جهاز بلون القيمة أو من لوحة ألوان، واسم المنتج بالإنجليزية بالخط المدمج) ويكتبها عبر ProductImageFiles بالمقاسات الثلاثة. على القرص المحلي فقط - مع Cloudinary يتخطّاها البذر ويرفض demo:images، فلا يُرفع شيء تجريبي. 800×800 لا 1600 حتى يبقى البذر سريعاً.'
+      - '(7) البذر - صورة عامة demo/{slug} لكل منتج، وdemo/{slug}-{لون} لكل لون من تركيباته مربوطة بقيمته (product_image_values)، فيمكن تجربة has_images. demo:images يرسم كل path_base تحت demo/ مرة (demo/placeholder القديمة المشتركة بين المنتجات باسم Smart Life).'
+      - '(8) بيانات البريد - *_syp و*_syp_display لكل مبلغ (البند بـ toSypAt بسعر الطلب كما في OrderResource، والمجاميع من orderTotals). حُذف exchange_rate. حقول الدولار باقية مهملة لحين انتقال القوالب.'
+      - '(8) واجهة المتجر (settings/public وquote والطلب) ما زالت ترجع الدولار وexchange_rate - قرار المالك عن العرض، والواجهة لا تعرضها. حذفها تغيير أكبر لم يُطلب.'
   REQ15:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 17)'
     date: '2026-12-19'
@@ -548,7 +572,7 @@ x-implementation-notes:
     title: 'عرض الأسعار بالدولار والليرة الجديدة، بسعر صرف من SP Today'
     date: '2026-12-10'
     notes:
-      - (طلب المالك، ليست مهمة في Notion) الأسعار تبقى بالدولار في القاعدة والحساب. كل مبلغ يراه الزبون يأتي معه *_syp بالليرة الجديدة، محسوباً وقت الرد بـ bcmath (Money::toSyp)، لا عمود له. (قرار المالك) العرض بالعملتين معاً، والتقريب للأعلى لأقرب 10 ليرات جديدة.
+      - (طلب المالك، ليست مهمة في Notion) الأسعار تبقى بالدولار في القاعدة والحساب. كل مبلغ يراه الزبون يأتي معه *_syp بالليرة الجديدة، محسوباً وقت الرد بـ bcmath (Money::toSyp)، لا عمود له. (قرار المالك) العرض بالعملتين معاً، والتقريب للأعلى لأقرب 10 ليرات جديدة. (استُبدل في 2026-12-19، REQ16) الزبون يرى الليرة فقط، والدولار وسعر الصرف في اللوحة فقط.
       - (قرار المالك) المصدر سعر البيع لدمشق من SP Today - GET https://api-v2.sp-today.com/api/v1/currencies بترويسة X-API-Key (SPTODAY_API_KEY، مفتاح مجاني من لوحتهم). التوثيق الرسمي غير منشور (صفحة الـ API ترجع 404)، فشكل الرد أُخذ من تكامل منشور يستعمله - ok، data.unit، data.currencies[].code وcities.damascus.sell. الوحدة old تُقسم على 100 (حذف الصفرين)، وnew تؤخذ كما هي، وغيرهما يُرفض. تحقّقنا من رد حقيقي في 2026-12-10 - unit=old وdamascus.sell=15525، فالسعر 155.25 ليرة جديدة.
       - جدول exchange_rates - سطر لكل تغيّر في السعر، وchecked_at لكل قراءة بلا تغيير. exchange-rate:fetch كل 30 دقيقة (onOneServer). السعر المستعمل مخزّن في الكاش (exchange_rate.current) ويُحسب مرة لكل طلب (scoped).
       - الحماية - فشل القراءة يُبقي السعر الأخير ويُسجَّل في السجل. سعر خارج 1 إلى 100000 يُرفض. تغيّر أكثر من 25% عن آخر سعر لا يُطبّق تلقائياً، ويصل للمالك تنبيه exchange_rate.rejected (مرة كل 6 ساعات)، ويطبّقه زر التحديث في اللوحة. بلا قراءة ناجحة 24 ساعة يصل تنبيه exchange_rate.stale (مرة كل 24 ساعة). التنبيهات لمن عنده settings.manage فقط.

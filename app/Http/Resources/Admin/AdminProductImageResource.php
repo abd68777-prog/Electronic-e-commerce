@@ -22,7 +22,9 @@ class AdminProductImageResource extends JsonResource
     {
         return [
             'id' => $this->id,
-            'option_value_id' => $this->option_value_id,
+            'option_value_ids' => $this->valueIds(),
+            // Deprecated (REQ15): the value when there is exactly one.
+            'option_value_id' => count($this->valueIds()) === 1 ? $this->valueIds()[0] : null,
             'sort' => $this->sort,
             'processing' => $this->isProcessing(),
             'image' => $this->isProcessing() ? null : ImageUrls::fromBase($this->path_base, $this->width, $this->height),

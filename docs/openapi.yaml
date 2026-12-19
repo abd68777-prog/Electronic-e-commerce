@@ -134,6 +134,16 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ15:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 17)'
+    date: '2026-12-19'
+    applies_to: المتجر واللوحة
+    todo:
+      - 'اللوحة - قائمة الصورة اختيار واحد لكل خيار (من الأنواع التي has_images=true)، وترسل option_value_ids - في الرفع option_value_ids[] (multipart، لا شيء لصورة عامة)، وفي PATCH مصفوفة ([] لصورة عامة). خطأ القيم على option_value_ids.'
+      - 'المتجر - ProductImage.option_value_ids - اعرضوا الصورة لما تحتوي التركيبة المختارة كل قيمها، والأكثر قيماً أولاً (الأحمر 55 قبل الأحمر)، ثم العامة.'
+    behavior:
+      - 'option_value_id ما زال يُقرأ في الطلبات حين لا يُرسل option_value_ids، ويرجع في الردود حين للصورة قيمة واحدة بالضبط (وإلا null). مهمل - انتقلوا إلى option_value_ids.'
+      - 'صورة البطاقة والسلة والطلب الجديد تُختار بنفس القاعدة من تركيبة المنتج المعروضة أو المختارة.'
   REQ14:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 16)'
     date: '2026-12-19'
@@ -145,7 +155,7 @@ x-frontend-changes:
       - '(5) اللوحة - AdminOptionType.has_images (مربع "الصور بتتغيّر معه" بشاشة الخيارات)، وقائمة الصورة تعرض قيم الأنواع التي has_images=true فقط. تعطيله وعليه صور مربوطة 409 IN_USE مع details.images_count.'
     behavior:
       - '(3) المتجر - GET /categories وhome.categories لا يرجعان التصنيف الذي ليس فيه منتج ظاهر ومتوفر، ويعود وحده لما يرجع المخزون. صفحة التصنيف بالـ slug تبقى تفتح.'
-      - '(5) المتجر - OptionTypeView.has_images. ربط صورة بقيمة نوع has_images=false صار 422 على option_value_id.'
+      - '(5) المتجر - OptionTypeView.has_images. ربط صورة بقيمة نوع has_images=false صار 422 (على option_value_ids منذ REQ15).'
       - '(1) أي 403 لحساب موظف على مسار أدمن لصلاحية ناقصة صار يُكتب في سجل التدقيق تلقائياً.'
   REQ13:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 12)'
@@ -400,6 +410,14 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ15:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 17)'
+    date: '2026-12-19'
+    notes:
+      - '(طلب المالك، ليست مهمة في Notion) جدول ربط product_image_values (مثل variant_values، بمفاتيح أجنبية - حذف الصورة يحذف روابطها، والقيمة المربوطة لا تُحذف) بدل العمود product_images.option_value_id، وانتقلت قيمة كل صورة إليه.'
+      - 'option_value_id بقي للتوافق - يُقرأ في الطلبات حين لا يُرسل option_value_ids، ويرجع في الردود للصورة ذات القيمة الواحدة. يمكن حذفه بعد انتقال الواجهتين.'
+      - 'اختيار الصورة لتركيبة (البطاقة والسلة وصورة بند الطلب) - من الصور التي كل قيمها في التركيبة، الأكثر قيماً ثم الترتيب؛ وإلا أول صورة عامة؛ وإلا أول صورة.'
+      - 'تدقيق product_image.updated وproduct.images_uploaded وproduct_image.deleted صار بـ option_value_ids. حذف كل القيم يُسجَّل after.option_value_ids = null.'
   REQ14:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 16)'
     date: '2026-12-19'
@@ -3069,10 +3087,15 @@ paths:
                   type: array
                   maxItems: 15
                   items: {type: string, format: binary}
+                'option_value_ids[]':
+                  type: array
+                  items: {type: integer}
+                  description: 'القيم التي تُظهرها الصورة (REQ15) - من أنواع المنتج التي has_images=true فقط، وقيمة واحدة على الأكثر لكل نوع، وإلا 422 على option_value_ids. فارغ - صورة عامة.'
                 option_value_id:
                   type: integer
                   nullable: true
-                  description: قيمة تُربط بها الصور، أو فارغ لصور عامة. القيمة من نوع has_images=true فقط، وإلا 422 (REQ14)
+                  deprecated: true
+                  description: 'قيمة واحدة، يُقرأ حين لا يُرسل option_value_ids (REQ15)'
       responses:
         '201':
           description: تم
@@ -3116,7 +3139,7 @@ paths:
         schema: {type: integer}
     patch:
       tags: [Admin Products]
-      summary: ربط الصورة بلون أو جعلها عامة
+      summary: ربط الصورة بقيم (لون، مقاس...) أو جعلها عامة
       operationId: adminUpdateProductImage
       x-ability: products.manage
       security: [{adminToken: []}]
@@ -3126,9 +3149,10 @@ paths:
           application/json:
             schema:
               type: object
-              required: [option_value_id]
+              description: 'option_value_ids أو (مهمل) option_value_id - أحدهما إلزامي (REQ15).'
               properties:
-                option_value_id: {type: integer, nullable: true, description: 'قيمة من أنواع المنتج التي has_images=true (وإلا 422)، أو null لصورة عامة (REQ14)'}
+                option_value_ids: {type: array, items: {type: integer}, example: [12, 31], description: 'القيم التي تُظهرها الصورة (REQ15) - من أنواع المنتج التي has_images=true فقط، وقيمة واحدة على الأكثر لكل نوع، وإلا 422 على option_value_ids. فارغ - صورة عامة.'}
+                option_value_id: {type: integer, nullable: true, deprecated: true, description: 'قيمة واحدة أو null، يُقرأ حين لا يُرسل option_value_ids'}
       responses:
         '200':
           description: OK
@@ -5515,10 +5539,11 @@ components:
       allOf:
         - {$ref: '#/components/schemas/Image'}
         - type: object
-          required: [id]
+          required: [id, option_value_ids]
           properties:
             id: {type: integer}
-            option_value_id: {type: integer, nullable: true, description: قيمة اللون، أو null لصورة عامة}
+            option_value_ids: {type: array, items: {type: integer}, description: 'قيم الصورة (REQ15)، قيمة لكل نوع على الأكثر. تُعرض الصورة لما تحتوي التركيبة المختارة كل قيمها، والأكثر قيماً أولاً. فارغة - صورة عامة.'}
+            option_value_id: {type: integer, nullable: true, deprecated: true, description: 'القيمة حين للصورة قيمة واحدة بالضبط، وإلا null (REQ15)'}
     ProductDetail:
       type: object
       required: [id, slug, name, category, option_types, variants, display_variant_id, images, is_available, similar, seo]
@@ -6374,10 +6399,11 @@ components:
         variant_id: {type: integer}
     AdminProductImage:
       type: object
-      required: [id, sort, processing]
+      required: [id, option_value_ids, sort, processing]
       properties:
         id: {type: integer}
-        option_value_id: {type: integer, nullable: true}
+        option_value_ids: {type: array, items: {type: integer}, description: 'قيم الصورة، مرتبة تصاعدياً (REQ15). فارغة - صورة عامة'}
+        option_value_id: {type: integer, nullable: true, deprecated: true, description: 'القيمة حين للصورة قيمة واحدة بالضبط، وإلا null (REQ15)'}
         sort: {type: integer}
         processing: {type: boolean}
         image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}

@@ -13,6 +13,7 @@ use App\Models\ProductImage;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\ProductDisplayService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
@@ -428,7 +429,9 @@ describe('option types that change the pictures (REQ14)', function () {
         actingAsStaff();
         $type = OptionType::factory()->swatch()->create();
         $value = OptionValue::factory()->for($type)->create(['color_hex' => '#000000']);
-        $image = ProductImage::factory()->count(2)->create(['option_value_id' => $value->id])->first();
+        $images = ProductImage::factory()->count(2)->create();
+        $images->each(fn (ProductImage $image) => $image->values()->attach($value->id));
+        $image = $images->first();
 
         $this->patchJson(route('admin.option-types.update', $type), ['has_images' => false])
             ->assertConflict()
@@ -436,7 +439,7 @@ describe('option types that change the pictures (REQ14)', function () {
             ->assertJsonPath('details.images_count', 2);
         expect($type->fresh()->has_images)->toBeTrue();
 
-        ProductImage::query()->update(['option_value_id' => null]);
+        DB::table('product_image_values')->delete();
 
         $this->patchJson(route('admin.option-types.update', $type), ['has_images' => false])
             ->assertOk()

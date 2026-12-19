@@ -364,6 +364,7 @@ class ProductService
                     $newImage->product_id = $copy->id;
                     $newImage->path_base = $pathBase;
                     $newImage->save();
+                    $newImage->values()->attach($image->valueIds());
                 }
 
                 $this->display->recompute($copy);

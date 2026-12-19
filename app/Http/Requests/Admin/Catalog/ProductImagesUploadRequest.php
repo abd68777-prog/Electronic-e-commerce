@@ -10,7 +10,8 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Http\UploadedFile;
 
 /**
- * POST /admin/products/{id}/images: images[] (jpeg, png or webp, 5 MB each) and option_value_id.
+ * POST /admin/products/{id}/images: images[] (jpeg, png or webp, 5 MB each) and option_value_ids[]
+ * (REQ15; none for general pictures). The single option_value_id is still read when option_value_ids is not sent.
  */
 class ProductImagesUploadRequest extends FormRequest
 {
@@ -27,7 +28,9 @@ class ProductImagesUploadRequest extends FormRequest
         return [
             'images' => ['required', 'array', 'min:1', 'max:'.ProductImageService::MAX_IMAGES],
             'images.*' => ['required', 'file', 'max:'.ImageProcessor::MAX_KILOBYTES, new AllowedImage],
-            'option_value_id' => ['nullable', 'integer'],
+            'option_value_ids' => ['sometimes', 'array'],
+            'option_value_ids.*' => ['integer', 'distinct'],
+            'option_value_id' => ['sometimes', 'nullable', 'integer'],
         ];
     }
 
@@ -39,8 +42,15 @@ class ProductImagesUploadRequest extends FormRequest
         return array_values($this->file('images'));
     }
 
-    public function optionValueId(): ?int
+    /**
+     * @return list<int>
+     */
+    public function optionValueIds(): array
     {
-        return $this->filled('option_value_id') ? (int) $this->input('option_value_id') : null;
+        if ($this->has('option_value_ids')) {
+            return array_values(array_map('intval', $this->validated('option_value_ids')));
+        }
+
+        return $this->filled('option_value_id') ? [(int) $this->input('option_value_id')] : [];
     }
 }

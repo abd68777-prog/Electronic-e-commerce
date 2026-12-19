@@ -82,16 +82,11 @@ class Variant extends Model
     }
 
     /**
-     * The image of the variant's colour, else the first general image, else the first one.
-     * Needs values and product.images loaded.
+     * The picture of the variant's combination (ProductImage::pickFor). Needs values and
+     * product.images loaded.
      */
     public function displayImage(): ?ProductImage
     {
-        $images = $this->product->images;
-        $valueIds = $this->values->modelKeys();
-
-        return $images->first(fn (ProductImage $image) => in_array($image->option_value_id, $valueIds, true))
-            ?? $images->firstWhere('option_value_id', null)
-            ?? $images->first();
+        return ProductImage::pickFor($this->product->images, $this->values->modelKeys());
     }
 }

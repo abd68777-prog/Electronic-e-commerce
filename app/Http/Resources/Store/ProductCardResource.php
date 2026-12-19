@@ -45,14 +45,10 @@ class ProductCardResource extends JsonResource
     }
 
     /**
-     * The image of the display variant's colour, else the first general image, else the first one.
+     * The picture of the display variant's combination (ProductImage::pickFor).
      */
     private function displayImage(): ?ProductImage
     {
-        $valueIds = $this->displayVariant?->values->modelKeys() ?? [];
-
-        return $this->images->first(fn (ProductImage $image) => in_array($image->option_value_id, $valueIds, true))
-            ?? $this->images->firstWhere('option_value_id', null)
-            ?? $this->images->first();
+        return ProductImage::pickFor($this->images, $this->displayVariant?->values->modelKeys() ?? []);
     }
 }

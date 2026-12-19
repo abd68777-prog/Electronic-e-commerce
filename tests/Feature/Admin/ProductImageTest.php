@@ -1,6 +1,7 @@
 <?php
 
 use App\Jobs\ProcessProductImage;
+use App\Models\AuditLog;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -9,6 +10,7 @@ use App\Models\User;
 use App\Models\Variant;
 use App\Services\Catalog\ProductImageService;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Testing\TestResponse;
@@ -153,7 +155,7 @@ describe('POST /admin/products/{id}/images', function () {
 
         uploadImages($this->product, [UploadedFile::fake()->image('a.jpg', 50, 50)], $foreign->id)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('option_value_id', 'details');
+            ->assertJsonValidationErrors('option_value_ids', 'details');
 
         uploadImages($this->product, [UploadedFile::fake()->image('a.jpg', 50, 50)], $black->id)
             ->assertCreated()
@@ -168,14 +170,14 @@ describe('POST /admin/products/{id}/images', function () {
 
         uploadImages($this->product, [UploadedFile::fake()->image('a.jpg', 50, 50)], $size->id)
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('option_value_id', 'details');
+            ->assertJsonValidationErrors('option_value_ids', 'details');
         expect(ProductImage::query()->count())->toBe(0);
 
         $image = ProductImage::factory()->for($this->product)->create();
         $this->patchJson(route('admin.products.images.update', [$this->product, $image]), ['option_value_id' => $size->id])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors('option_value_id', 'details');
-        expect($image->fresh()->option_value_id)->toBeNull();
+            ->assertJsonValidationErrors('option_value_ids', 'details');
+        expect($image->fresh()->valueIds())->toBe([]);
     });
 
     it('is closed to an admin without products.manage', function () {
@@ -246,5 +248,80 @@ describe('managing product images', function () {
 
         $this->deleteJson(route('admin.products.images.destroy', [$other, $this->first]))->assertNotFound();
         expect(ProductImage::query()->find($this->first->id))->not->toBeNull();
+    });
+});
+
+describe('pictures of a combination (REQ15)', function () {
+    beforeEach(function () {
+        mediaAdmin('staff');
+        $color = OptionType::factory()->swatch()->create();
+        $size = OptionType::factory()->create(['has_images' => true]);
+        $this->storage = OptionType::factory()->create(['has_images' => false]);
+        [$this->red, $this->black] = OptionValue::factory()->for($color)->count(2)->create()->all();
+        [$this->inch55, $this->inch65] = OptionValue::factory()->for($size)->count(2)->create()->all();
+        $this->product->optionTypes()->attach($color->id, ['position' => 1]);
+        $this->product->optionTypes()->attach($size->id, ['position' => 2]);
+    });
+
+    it('uploads pictures of a combination and links one back to general', function () {
+        $id = $this->post(route('admin.products.images.store', $this->product), [
+            'images' => [UploadedFile::fake()->image('a.jpg', 50, 50)],
+            'option_value_ids' => [$this->inch55->id, $this->red->id],
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertJsonPath('data.0.option_value_ids', collect([$this->red->id, $this->inch55->id])->sort()->values()->all())
+            ->assertJsonPath('data.0.option_value_id', null)
+            ->json('data.0.id');
+
+        $this->patchJson(route('admin.products.images.update', [$this->product, $id]), ['option_value_ids' => [$this->black->id]])
+            ->assertOk()
+            ->assertJsonPath('data.option_value_ids', [$this->black->id])
+            ->assertJsonPath('data.option_value_id', $this->black->id);
+
+        $this->patchJson(route('admin.products.images.update', [$this->product, $id]), ['option_value_ids' => []])
+            ->assertOk()
+            ->assertJsonPath('data.option_value_ids', []);
+
+        expect(DB::table('product_image_values')->count())->toBe(0)
+            ->and(AuditLog::query()->where('action', 'product_image.updated')->latest('id')->first()->only('before', 'after'))
+            ->toBe(['before' => ['option_value_ids' => [$this->black->id]], 'after' => ['option_value_ids' => null]]);
+    });
+
+    it('refuses two values of one option, a value of another product and a type without pictures', function (Closure $values) {
+        $image = ProductImage::factory()->for($this->product)->create();
+
+        $this->patchJson(route('admin.products.images.update', [$this->product, $image]), ['option_value_ids' => $values()])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('option_value_ids', 'details');
+        expect($image->fresh()->valueIds())->toBe([]);
+    })->with([
+        'two colours' => [fn () => [test()->red->id, test()->black->id]],
+        'another product' => [fn () => [test()->red->id, OptionValue::factory()->create()->id]],
+        'storage size' => [fn () => [OptionValue::factory()->for(test()->storage)->create()->id]],
+        'nothing sent' => [fn () => 'x'],
+    ]);
+
+    it('shows the store the picture of the chosen combination, the most specific first', function () {
+        $general = ProductImage::factory()->for($this->product)->create(['sort' => 1]);
+        $red = ProductImage::factory()->for($this->product)->create(['sort' => 2]);
+        $red->values()->attach($this->red->id);
+        $red55 = ProductImage::factory()->for($this->product)->create(['sort' => 3]);
+        $red55->values()->attach([$this->red->id, $this->inch55->id]);
+        $images = $this->product->images()->get();
+
+        expect(ProductImage::pickFor($images, [$this->red->id, $this->inch55->id])->id)->toBe($red55->id)
+            ->and(ProductImage::pickFor($images, [$this->red->id, $this->inch65->id])->id)->toBe($red->id)
+            ->and(ProductImage::pickFor($images, [$this->black->id, $this->inch55->id])->id)->toBe($general->id);
+    });
+
+    it('keeps a value with pictures from being deleted, and copies the links with the product', function () {
+        $image = ProductImage::factory()->for($this->product)->create();
+        $image->values()->attach([$this->red->id, $this->inch55->id]);
+
+        $this->withToken(User::factory()->owner()->create()->createToken('admin', ['admin'])->plainTextToken);
+        $this->deleteJson(route('admin.option-types.values.destroy', [$this->red->option_type_id, $this->red]))->assertConflict();
+
+        $copyId = $this->postJson(route('admin.products.duplicate', $this->product))->assertCreated()->json('data.id');
+        expect(Product::query()->find($copyId)->images()->sole()->valueIds())->toBe($image->valueIds());
     });
 });

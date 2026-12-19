@@ -19,7 +19,7 @@ class ProductImageController extends Controller
 
     public function store(ProductImagesUploadRequest $request, Product $product): JsonResponse
     {
-        $images = $this->images->upload($product, $request->images(), $request->optionValueId());
+        $images = $this->images->upload($product, $request->images(), $request->optionValueIds());
 
         return AdminProductImageResource::collection($images)->response()->setStatusCode(201);
     }
@@ -33,7 +33,7 @@ class ProductImageController extends Controller
 
     public function update(ProductImageUpdateRequest $request, Product $product, ProductImage $image): AdminProductImageResource
     {
-        return AdminProductImageResource::make($this->images->setOptionValue($image, $request->optionValueId()));
+        return AdminProductImageResource::make($this->images->setOptionValues($image, $request->optionValueIds()));
     }
 
     public function destroy(Product $product, ProductImage $image): Response

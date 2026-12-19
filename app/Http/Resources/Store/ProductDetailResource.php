@@ -57,7 +57,9 @@ class ProductDetailResource extends JsonResource
             'images' => $this->images->map(fn (ProductImage $image) => [
                 'id' => $image->id,
                 ...ImageUrls::fromBase($image->path_base, $image->width, $image->height),
-                'option_value_id' => $image->option_value_id,
+                'option_value_ids' => $image->valueIds(),
+                // Deprecated (REQ15): the value when there is exactly one.
+                'option_value_id' => count($image->valueIds()) === 1 ? $image->valueIds()[0] : null,
             ])->values()->all(),
             'is_available' => $this->is_available,
             'similar' => ProductCardResource::collection($this->similar)->resolve($request),

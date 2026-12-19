@@ -37,15 +37,16 @@ class ProductImageService
      * are still processing unless the queue runs synchronously.
      *
      * @param  list<UploadedFile>  $files
+     * @param  list<int>  $valueIds  The combination the pictures show; none for general pictures
      * @return Collection<int, ProductImage>
      */
-    public function upload(Product $product, array $files, ?int $optionValueId): Collection
+    public function upload(Product $product, array $files, array $valueIds): Collection
     {
-        $this->assertValueOfProduct($product, $optionValueId);
+        $valueIds = $this->assertValuesOfProduct($product, $valueIds);
         $stored = [];
 
         try {
-            $images = DB::transaction(function () use ($product, $files, $optionValueId, &$stored): Collection {
+            $images = DB::transaction(function () use ($product, $files, $valueIds, &$stored): Collection {
                 Product::query()->whereKey($product->id)->lockForUpdate()->first();
 
                 if ($product->images()->count() + count($files) > self::MAX_IMAGES) {
@@ -60,17 +61,18 @@ class ProductImageService
                     $original = $file->storeAs("tmp/product-images/{$product->id}", $uuid.'.'.($file->guessExtension() ?? 'img'), ['disk' => 'local']);
                     $stored[] = $original;
 
-                    $images->push($product->images()->create([
-                        'option_value_id' => $optionValueId,
+                    $image = $product->images()->create([
                         'path_base' => "products/{$product->id}/{$uuid}",
                         'original_path' => $original,
                         'sort' => ++$sort,
-                    ]));
+                    ]);
+                    $image->values()->attach($valueIds);
+                    $images->push($image);
                 }
 
                 $this->audit->log(AuditType::Product, 'product.images_uploaded', $product, null, [
                     'image_ids' => $images->modelKeys(),
-                    'option_value_id' => $optionValueId,
+                    'option_value_ids' => $valueIds,
                 ]);
 
                 return $images;
@@ -131,17 +133,23 @@ class ProductImageService
         });
     }
 
-    public function setOptionValue(ProductImage $image, ?int $optionValueId): ProductImage
+    /**
+     * @param  list<int>  $valueIds  The combination the picture shows; none for a general picture
+     */
+    public function setOptionValues(ProductImage $image, array $valueIds): ProductImage
     {
-        $this->assertValueOfProduct($image->product, $optionValueId);
+        $valueIds = $this->assertValuesOfProduct($image->product, $valueIds);
+        $before = $image->valueIds();
 
-        DB::transaction(function () use ($image, $optionValueId): void {
-            $image->update(['option_value_id' => $optionValueId]);
-            $this->audit->logChanges(AuditType::Product, 'product_image.updated', $image, ['option_value_id']);
-            $this->display->recompute($image->product);
-        });
+        if ($before !== $valueIds) {
+            DB::transaction(function () use ($image, $valueIds, $before): void {
+                $image->values()->sync($valueIds);
+                $this->audit->log(AuditType::Product, 'product_image.updated', $image, ['option_value_ids' => $before], ['option_value_ids' => $valueIds]);
+                $this->display->recompute($image->product);
+            });
+        }
 
-        return $image;
+        return $image->load('values:id');
     }
 
     public function delete(ProductImage $image): void
@@ -150,7 +158,7 @@ class ProductImageService
 
         DB::transaction(function () use ($image, $product): void {
             $image->delete();
-            $this->audit->log(AuditType::Product, 'product_image.deleted', $image, ['product_id' => $product->id, 'option_value_id' => $image->option_value_id]);
+            $this->audit->log(AuditType::Product, 'product_image.deleted', $image, ['product_id' => $product->id, 'option_value_ids' => $image->valueIds()]);
             $this->display->recompute($product);
         });
 
@@ -167,27 +175,37 @@ class ProductImageService
     }
 
     /**
-     * A linked value must belong to one of the product's option types, one whose pictures change
-     * with it (has_images).
+     * The values of a picture (REQ15): each from one of the product's option types whose pictures
+     * change with it (has_images), at most one per type. 422 on option_value_ids otherwise.
+     *
+     * @param  list<int>  $valueIds
+     * @return list<int> Sorted
      */
-    private function assertValueOfProduct(Product $product, ?int $optionValueId): void
+    private function assertValuesOfProduct(Product $product, array $valueIds): array
     {
-        if ($optionValueId === null) {
-            return;
+        $valueIds = collect($valueIds)->map(fn ($id): int => (int) $id)->unique()->sort()->values()->all();
+
+        if ($valueIds === []) {
+            return [];
         }
 
-        $value = OptionValue::query()
+        $values = OptionValue::query()
             ->with('optionType:id,has_images')
-            ->whereKey($optionValueId)
+            ->whereKey($valueIds)
             ->whereIn('option_type_id', $product->optionTypes()->pluck('option_types.id'))
-            ->first();
+            ->get();
 
-        if ($value === null) {
-            throw ValidationException::withMessages(['option_value_id' => __('media.value_not_in_product')]);
+        $message = match (true) {
+            $values->count() !== count($valueIds) => __('media.value_not_in_product'),
+            $values->contains(fn (OptionValue $value) => ! $value->optionType->has_images) => __('media.type_without_images'),
+            $values->pluck('option_type_id')->duplicates()->isNotEmpty() => __('media.one_value_per_option'),
+            default => null,
+        };
+
+        if ($message !== null) {
+            throw ValidationException::withMessages(['option_value_ids' => $message]);
         }
 
-        if (! $value->optionType->has_images) {
-            throw ValidationException::withMessages(['option_value_id' => __('media.type_without_images')]);
-        }
+        return $valueIds;
     }
 }

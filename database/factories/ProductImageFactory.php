@@ -18,7 +18,6 @@ class ProductImageFactory extends Factory
     {
         return [
             'product_id' => Product::factory(),
-            'option_value_id' => null,
             'path_base' => 'products/'.fake()->uuid(),
             'width' => 1600,
             'height' => 1600,

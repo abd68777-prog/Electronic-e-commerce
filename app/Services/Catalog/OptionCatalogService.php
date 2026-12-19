@@ -89,10 +89,11 @@ class OptionCatalogService
         }
 
         if (array_key_exists('has_images', $data) && ! $data['has_images'] && $type->has_images) {
-            $linked = DB::table('product_images')
-                ->join('option_values', 'option_values.id', '=', 'product_images.option_value_id')
+            $linked = DB::table('product_image_values')
+                ->join('option_values', 'option_values.id', '=', 'product_image_values.option_value_id')
                 ->where('option_values.option_type_id', $type->id)
-                ->count();
+                ->distinct()
+                ->count('product_image_values.product_image_id');
 
             if ($linked > 0) {
                 throw ApiException::make('IN_USE', 409, ['images_count' => $linked]);
@@ -259,7 +260,7 @@ class OptionCatalogService
     private function isValueUsed(int $valueId): bool
     {
         return DB::table('variant_values')->where('option_value_id', $valueId)->exists()
-            || DB::table('product_images')->where('option_value_id', $valueId)->exists();
+            || DB::table('product_image_values')->where('option_value_id', $valueId)->exists();
     }
 
     /**

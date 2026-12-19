@@ -212,7 +212,7 @@ stdout_logfile=/var/www/smartlife/storage/logs/worker.log
 | `TRUSTED_PROXIES` | البروكسيات الموثوقة لـ `X-Forwarded-For` (عناوين أو `*`)، فارغ في التطوير |
 | `SANCTUM_EXPIRATION` | عمر رمز دخول المتجر بالدقائق (43200 = 30 يوماً) |
 | `ADMIN_TOKEN_DAYS` | عمر رمز دخول اللوحة بالأيام (7) |
-| `STORE_REVALIDATE_URL`, `REVALIDATE_SECRET` | إبلاغ المتجر بإبطال صفحاته (`x-revalidate` في العقد). فارغ: لا يُرسل شيء |
+| `STORE_REVALIDATE_URL`, `REVALIDATE_SECRET` | إبلاغ المتجر بإبطال صفحاته (`x-revalidate` في العقد). فارغ: لا يُرسل شيء. في Docker يضع `compose.yaml` الرابط `http://host.docker.internal:3000/api/revalidate` (غيّره بـ `DOCKER_STORE_REVALIDATE_URL`، وفارغاً لا يُرسل شيء)، والسر من `.env` |
 | `MAIL_MAILER`, `MAIL_SCHEME`, `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS`, `MAIL_FROM_NAME` | البريد عبر Brevo: `smtp` على `smtp-relay.brevo.com:587` (STARTTLS). `log` في التطوير |
 | `MAIL_RENDER_URL`, `MAIL_RENDER_SECRET` | الواجهة التي تبني HTML الرسائل (`x-email-render` في العقد) والسر المشترك |
 | `MEDIA_DRIVER` | الصور العامة: `local` أو `cloudinary` |

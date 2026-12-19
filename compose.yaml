@@ -26,6 +26,13 @@ x-app: &app
     DB_DUMP_OPTIONS: "--skip-ssl-verify-server-cert"
     # The address the API answers on here, for the URLs of uploaded files (.env's APP_URL is Laragon's).
     APP_URL: "http://localhost:${APP_PORT:-8010}"
+    # The storefront's revalidation route (x-revalidate) on the host machine: localhost inside a
+    # container is the container itself. .env's STORE_REVALIDATE_URL stays Laragon's; the secret is
+    # still read from .env. Set DOCKER_STORE_REVALIDATE_URL to another URL, or to nothing to send none.
+    STORE_REVALIDATE_URL: "${DOCKER_STORE_REVALIDATE_URL-http://host.docker.internal:3000/api/revalidate}"
+  # host.docker.internal on Linux too (Docker Desktop has it already).
+  extra_hosts:
+    - "host.docker.internal:host-gateway"
   depends_on:
     mysql:
       condition: service_healthy

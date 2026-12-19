@@ -146,7 +146,7 @@ describe('POST /admin/products/{id}/images', function () {
 
     it('links the images to a value of the product only', function () {
         mediaAdmin('staff');
-        $color = OptionType::factory()->create();
+        $color = OptionType::factory()->swatch()->create();
         $black = OptionValue::factory()->for($color)->create();
         $this->product->optionTypes()->attach($color->id, ['position' => 1]);
         $foreign = OptionValue::factory()->create();
@@ -158,6 +158,24 @@ describe('POST /admin/products/{id}/images', function () {
         uploadImages($this->product, [UploadedFile::fake()->image('a.jpg', 50, 50)], $black->id)
             ->assertCreated()
             ->assertJsonPath('data.0.option_value_id', $black->id);
+    });
+
+    it('refuses a value of a type the pictures do not change with (REQ14)', function () {
+        mediaAdmin('staff');
+        $storage = OptionType::factory()->create(['has_images' => false]);
+        $size = OptionValue::factory()->for($storage)->create();
+        $this->product->optionTypes()->attach($storage->id, ['position' => 1]);
+
+        uploadImages($this->product, [UploadedFile::fake()->image('a.jpg', 50, 50)], $size->id)
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('option_value_id', 'details');
+        expect(ProductImage::query()->count())->toBe(0);
+
+        $image = ProductImage::factory()->for($this->product)->create();
+        $this->patchJson(route('admin.products.images.update', [$this->product, $image]), ['option_value_id' => $size->id])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors('option_value_id', 'details');
+        expect($image->fresh()->option_value_id)->toBeNull();
     });
 
     it('is closed to an admin without products.manage', function () {
@@ -207,7 +225,7 @@ describe('managing product images', function () {
     });
 
     it('links an image to a value and back to general', function () {
-        $color = OptionType::factory()->create();
+        $color = OptionType::factory()->swatch()->create();
         $black = OptionValue::factory()->for($color)->create();
         $this->product->optionTypes()->attach($color->id, ['position' => 1]);
 

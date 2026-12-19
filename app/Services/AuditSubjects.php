@@ -54,6 +54,12 @@ class AuditSubjects
         'district' => 'governorate',
     ];
 
+    /** The rows that remove an item for good: every *.deleted, and a cancelled invitation (the staff account goes). */
+    private const DELETION_ACTIONS = [
+        'product.deleted', 'product_image.deleted', 'category.deleted', 'brand.deleted', 'option_type.deleted',
+        'option_value.deleted', 'coupon.deleted', 'banner.deleted', 'district.deleted', 'staff.invite_cancelled',
+    ];
+
     /** The relations a name needs. */
     private const WITH = [Variant::class => ['product', 'values'], ProductImage::class => ['product']];
 
@@ -88,6 +94,35 @@ class AuditSubjects
             $log->currentLabel = $model === null ? null : $this->name($model);
             $log->subjectDeleted = $class !== null && $log->subject_id !== null && $model === null;
         }
+    }
+
+    /**
+     * When and by whom an item that is gone was deleted, from its audit row (REQ14), for the panel's
+     * 404. Null when no row says it was deleted (it never existed, or was removed with its parent).
+     *
+     * @param  class-string<Model>  $class
+     * @return array{deleted_at: string, deleted_by: array{id: int, name: string}|null}|null
+     */
+    public function deletion(string $class, mixed $id): ?array
+    {
+        $types = array_keys(self::MODELS, $class, true);
+
+        if ($types === [] || ! is_numeric($id)) {
+            return null;
+        }
+
+        $log = AuditLog::query()
+            ->with('actor:id,name')
+            ->whereIn('subject_type', $types)
+            ->where('subject_id', (int) $id)
+            ->whereIn('action', self::DELETION_ACTIONS)
+            ->latest('id')
+            ->first();
+
+        return $log === null ? null : [
+            'deleted_at' => $log->created_at->toIso8601ZuluString(),
+            'deleted_by' => $log->actor === null ? null : ['id' => $log->actor->id, 'name' => $log->actor->name],
+        ];
     }
 
     private static function typeOf(string $subjectType, string $action): string

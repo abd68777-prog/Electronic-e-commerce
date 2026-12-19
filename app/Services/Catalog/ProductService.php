@@ -387,8 +387,10 @@ class ProductService
     {
         $previous = $product->getPrevious();
 
+        // A visible product that moves can empty its old category or fill the new one, and the
+        // category tree on every page (home) leaves out the empty ones.
         if ($product->wasChanged('category_id')) {
-            $this->revalidate->add(...$this->revalidate->categoryTags($previous['category_id'] ?? null));
+            $this->revalidate->add(...$this->revalidate->categoryTags($previous['category_id'] ?? null), ...($product->is_visible ? ['home'] : []));
         }
 
         if ($product->wasChanged('brand_id') && ($previous['brand_id'] ?? null) !== null) {

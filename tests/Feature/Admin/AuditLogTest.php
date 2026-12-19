@@ -344,3 +344,54 @@ describe('names, kinds and the export (REQ13)', function () {
             ->and(str_getcsv($lines[1], escape: ''))->toBe(['2026-12-16 13:00:00', 'المالك', 'تعديل', 'brand.updated', 'brand', "'=HYPERLINK(\"http://evil\")", 'is_visible: false ← true', AuditLog::query()->where('type', 'catalog')->latest('id')->value('ip')]);
     });
 });
+
+describe('access.denied (REQ14)', function () {
+    it('logs a staff account refused by a route ability once in ten minutes, without the body', function () {
+        $staff = auditPanel('staff');
+
+        $this->getJson(route('admin.audit-logs.index').'?q=secret')->assertForbidden();
+        $this->getJson(route('admin.audit-logs.index'))->assertForbidden();
+
+        $log = AuditLog::query()->where('action', 'access.denied')->sole();
+        expect($log->actor_id)->toBe($staff->id)
+            ->and($log->type)->toBe(AuditType::Staff)
+            ->and([$log->subject_type, $log->subject_id])->toBe(['staff', $staff->id])
+            ->and($log->after)->toEqual(['ability' => 'audit.view', 'route' => 'admin.audit-logs.index'])
+            ->and($log->ip)->not->toBeNull()
+            ->and(AuditKind::of('access.denied'))->toBe(AuditKind::Access);
+
+        $this->travel(11)->minutes();
+        $this->getJson(route('admin.audit-logs.index'))->assertForbidden();
+        expect(AuditLog::query()->where('action', 'access.denied')->count())->toBe(2);
+    });
+
+    it('logs a refused request with only the route name when a form request refuses it', function () {
+        auditPanel('staff');
+        $product = Product::factory()->create();
+
+        $this->patchJson(route('admin.products.update', $product), ['wholesale_excluded' => true])->assertForbidden();
+
+        expect(AuditLog::query()->where('action', 'access.denied')->sole()->after)->toBe(['route' => 'admin.products.update']);
+    });
+
+    it('lets the panel report its owner only page, shared with the route refusal', function () {
+        auditPanel('staff');
+
+        $this->postJson(route('admin.audit-logs.access-denied'), ['ability' => 'settings.manage', 'path' => '/admin/settings'])->assertNoContent();
+        $this->getJson(route('admin.settings.store'))->assertForbidden();
+
+        expect(AuditLog::query()->where('action', 'access.denied')->sole()->after)->toEqual(['ability' => 'settings.manage', 'path' => '/admin/settings']);
+
+        $this->postJson(route('admin.audit-logs.access-denied'), ['ability' => 'orders.manage'])->assertNoContent();
+        $this->postJson(route('admin.audit-logs.access-denied'), ['ability' => 'nope'])->assertUnprocessable()->assertJsonValidationErrors('ability', 'details');
+        expect(AuditLog::query()->where('action', 'access.denied')->count())->toBe(1);
+    });
+
+    it('writes nothing for the owner, who has every ability', function () {
+        auditPanel();
+
+        $this->postJson(route('admin.audit-logs.access-denied'), ['ability' => 'audit.view'])->assertNoContent();
+
+        expect(AuditLog::query()->where('action', 'access.denied')->exists())->toBeFalse();
+    });
+});

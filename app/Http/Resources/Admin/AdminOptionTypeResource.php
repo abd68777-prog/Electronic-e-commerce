@@ -24,6 +24,7 @@ class AdminOptionTypeResource extends JsonResource
             'unit_en' => $this->unit_en,
             'unit_spaced' => $this->unit_spaced,
             'display' => $this->display->value,
+            'has_images' => $this->has_images,
             'sort' => $this->sort,
             'products_count' => (int) $this->products_count,
             'values' => AdminOptionValueResource::collection($this->whenLoaded('values')),

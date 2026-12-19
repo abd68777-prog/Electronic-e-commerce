@@ -245,3 +245,5 @@ Route::middleware(['admin.auth', 'can:'.Abilities::STAFF_MANAGE])->controller(St
 // The audit log: read only, the owner.
 Route::middleware(['admin.auth', 'can:'.Abilities::AUDIT_VIEW])->get('audit-logs', [AuditLogController::class, 'index'])->name('audit-logs.index');
 Route::middleware(['admin.auth', 'can:'.Abilities::AUDIT_VIEW])->get('audit-logs/export', [AuditLogController::class, 'export'])->name('audit-logs.export');
+// Any panel account: the "owner only" page reports itself (REQ14).
+Route::middleware(['admin.auth', 'throttle:30,1'])->post('audit-logs/access-denied', [AuditLogController::class, 'accessDenied'])->name('audit-logs.access-denied');

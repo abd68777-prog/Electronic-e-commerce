@@ -17,5 +17,6 @@ return [
         'update' => 'Updated',
         'status' => 'Status changed',
         'remove' => 'Deleted, cancelled or disabled',
+        'access' => 'Access refused',
     ],
 ];

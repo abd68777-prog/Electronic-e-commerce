@@ -9,6 +9,7 @@ use App\Models\Coupon;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
+use App\Models\ProductImage;
 use App\Models\User;
 use App\Models\Variant;
 use App\Services\ProductDisplayService;
@@ -395,5 +396,51 @@ describe('option units (REQ13)', function () {
         }
 
         $this->getJson(route('admin.option-types.index'))->assertJsonPath('data.0.products_count', 1);
+    });
+});
+
+describe('option types that change the pictures (REQ14)', function () {
+    it('defaults has_images to true for swatch and false otherwise', function () {
+        actingAsStaff();
+
+        $this->postJson(route('admin.option-types.store'), ['name_ar' => 'اللون', 'display' => 'swatch'])
+            ->assertCreated()
+            ->assertJsonPath('data.has_images', true);
+        $this->postJson(route('admin.option-types.store'), ['name_ar' => 'السعة'])
+            ->assertCreated()
+            ->assertJsonPath('data.has_images', false);
+        $this->postJson(route('admin.option-types.store'), ['name_ar' => 'المقاس', 'has_images' => true])
+            ->assertCreated()
+            ->assertJsonPath('data.has_images', true);
+    });
+
+    it('keeps has_images when display changes', function () {
+        actingAsStaff();
+        $type = OptionType::factory()->swatch()->create();
+
+        $this->patchJson(route('admin.option-types.update', $type), ['display' => 'button'])
+            ->assertOk()
+            ->assertJsonPath('data.display', 'button')
+            ->assertJsonPath('data.has_images', true);
+    });
+
+    it('refuses turning has_images off while pictures are linked to its values', function () {
+        actingAsStaff();
+        $type = OptionType::factory()->swatch()->create();
+        $value = OptionValue::factory()->for($type)->create(['color_hex' => '#000000']);
+        $image = ProductImage::factory()->count(2)->create(['option_value_id' => $value->id])->first();
+
+        $this->patchJson(route('admin.option-types.update', $type), ['has_images' => false])
+            ->assertConflict()
+            ->assertJsonPath('code', 'IN_USE')
+            ->assertJsonPath('details.images_count', 2);
+        expect($type->fresh()->has_images)->toBeTrue();
+
+        ProductImage::query()->update(['option_value_id' => null]);
+
+        $this->patchJson(route('admin.option-types.update', $type), ['has_images' => false])
+            ->assertOk()
+            ->assertJsonPath('data.has_images', false);
+        expect($image->fresh())->not->toBeNull();
     });
 });

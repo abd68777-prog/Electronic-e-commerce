@@ -9,6 +9,7 @@ use App\Jobs\RecomputeOptionValueProducts;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Services\AuditLogger;
+use App\Services\Storefront\RevalidateBuffer;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
@@ -24,7 +25,7 @@ class OptionCatalogService
 {
     private const LABELS = ['label_ar', 'label_en'];
 
-    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly SortService $sorter, private readonly AuditLogger $audit, private readonly RevalidateBuffer $revalidate) {}
 
     /**
      * @return Collection<int, OptionType>
@@ -56,8 +57,10 @@ class OptionCatalogService
     public function createType(array $data): OptionType
     {
         $type = DB::transaction(function () use ($data): OptionType {
+            $display = OptionDisplay::from($data['display'] ?? OptionDisplay::Button->value);
             $type = OptionType::create([
-                'display' => OptionDisplay::Button,
+                'display' => $display,
+                'has_images' => $display === OptionDisplay::Swatch,
                 ...$this->withUnit($data),
                 'sort' => (int) OptionType::query()->max('sort') + 1,
             ]);
@@ -71,6 +74,8 @@ class OptionCatalogService
 
     /**
      * A type switched to swatch needs a color on every value (VALIDATION_FAILED on `display`).
+     * has_images cannot be turned off while pictures are linked to its values (409 IN_USE with
+     * images_count): unlink them first, so the store's pictures never change unseen.
      * Changing the unit rewrites the labels of its values (see applyUnit).
      *
      * @param  array<string, mixed>  $data  Validated AdminOptionTypeInput (any subset)
@@ -83,6 +88,17 @@ class OptionCatalogService
             throw ValidationException::withMessages(['display' => __('catalog.swatch_needs_colors')]);
         }
 
+        if (array_key_exists('has_images', $data) && ! $data['has_images'] && $type->has_images) {
+            $linked = DB::table('product_images')
+                ->join('option_values', 'option_values.id', '=', 'product_images.option_value_id')
+                ->where('option_values.option_type_id', $type->id)
+                ->count();
+
+            if ($linked > 0) {
+                throw ApiException::make('IN_USE', 409, ['images_count' => $linked]);
+            }
+        }
+
         DB::transaction(function () use ($type, $data): void {
             $hadUnit = $type->unit !== null;
             $type->update($this->withUnit($data, $type));
@@ -90,6 +106,11 @@ class OptionCatalogService
 
             if ($type->wasChanged(['unit', 'unit_en', 'unit_spaced'])) {
                 $this->applyUnit($type, $hadUnit);
+            }
+
+            // The product page shows how the type is drawn and whether its pictures follow it.
+            if ($type->wasChanged(['display', 'has_images'])) {
+                $this->revalidate->productPages(DB::table('product_option_types')->where('option_type_id', $type->id)->pluck('product_id')->map(fn ($id): int => (int) $id)->all());
             }
         });
 

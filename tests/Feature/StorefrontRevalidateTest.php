@@ -71,6 +71,22 @@ it('adds the home page when a product is shown or hidden', function () {
     expect(revalidatedTags())->toContain('home', "product:{$product->id}", "category:{$product->category_id}");
 });
 
+it('adds the home page when a visible product moves to another category (REQ14)', function () {
+    revalidateAsOwner();
+    $from = Category::factory()->create();
+    $to = Category::factory()->create();
+    $product = Product::factory()->create(['category_id' => $from->id, 'is_visible' => true]);
+    Variant::factory()->for($product)->create();
+    // Derived columns settled first, so only the move can bring home in.
+    app(ProductDisplayService::class)->recompute($product);
+    app(RevalidateBuffer::class)->flush();
+    Queue::fake([RevalidateStorefront::class]);
+
+    $this->patchJson(route('admin.products.update', $product), ['category_id' => $to->id])->assertOk();
+
+    expect(revalidatedTags())->toContain('home', "category:{$from->id}", "category:{$to->id}");
+});
+
 it('revalidates the home page for banners, the page for its key, and settings', function (Closure $request, string $tag) {
     revalidateAsOwner();
 

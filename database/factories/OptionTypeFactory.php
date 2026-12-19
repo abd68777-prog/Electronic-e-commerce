@@ -20,7 +20,16 @@ class OptionTypeFactory extends Factory
             'name_ar' => 'خيار '.fake()->unique()->numberBetween(1, 999999),
             'name_en' => fake()->word(),
             'display' => OptionDisplay::Button,
+            'has_images' => false,
             'sort' => 0,
         ];
+    }
+
+    /**
+     * A colour: drawn as swatches, and the product's pictures change with it.
+     */
+    public function swatch(): static
+    {
+        return $this->state(['display' => OptionDisplay::Swatch, 'has_images' => true]);
     }
 }

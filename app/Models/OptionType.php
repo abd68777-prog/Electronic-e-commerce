@@ -24,6 +24,7 @@ class OptionType extends Model
         'unit_en',
         'unit_spaced',
         'display',
+        'has_images',
         'sort',
     ];
 
@@ -36,6 +37,7 @@ class OptionType extends Model
             'display' => OptionDisplay::class,
             'sort' => 'integer',
             'unit_spaced' => 'boolean',
+            'has_images' => 'boolean',
         ];
     }
 

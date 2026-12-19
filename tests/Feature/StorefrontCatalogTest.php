@@ -320,9 +320,12 @@ describe('home and categories', function () {
     });
 
     it('serves the visible tree and 404s a hidden category', function () {
-        Category::factory()->create(['parent_id' => $this->category->id, 'slug' => 'android']);
-        Category::factory()->create(['parent_id' => $this->category->id, 'is_visible' => false]);
-        Category::factory()->create(['slug' => 'secret', 'is_visible' => false]);
+        $android = Category::factory()->create(['parent_id' => $this->category->id, 'slug' => 'android']);
+        $hidden = Category::factory()->create(['parent_id' => $this->category->id, 'is_visible' => false]);
+        $secret = Category::factory()->create(['slug' => 'secret', 'is_visible' => false]);
+        foreach ([$android, $hidden, $secret] as $category) {
+            storeProduct(['category_id' => $category->id]);
+        }
 
         $this->getJson('/api/v1/categories')
             ->assertJsonPath('data.*.slug', ['phones'])
@@ -336,5 +339,33 @@ describe('home and categories', function () {
         $this->getJson('/api/v1/categories/secret')->assertNotFound()->assertJsonPath('code', 'NOT_FOUND');
         $this->category->update(['is_visible' => false]);
         $this->getJson('/api/v1/categories/android')->assertNotFound();
+    });
+
+    it('leaves out a category with nothing to buy and brings it back when stock returns (REQ14)', function () {
+        $phones = $this->category;
+        $laptops = Category::factory()->create(['slug' => 'laptops', 'sort' => 2]);
+        $gaming = Category::factory()->create(['parent_id' => $laptops->id, 'slug' => 'gaming']);
+        Category::factory()->create(['parent_id' => $laptops->id, 'slug' => 'empty-child']);
+        $tablets = Category::factory()->create(['slug' => 'tablets', 'sort' => 3]);
+        Category::factory()->create(['slug' => 'nothing', 'sort' => 4]);
+
+        $phone = storeProduct(['category_id' => $phones->id], [[['is_available' => false]]]);
+        storeProduct(['category_id' => $gaming->id]);
+        storeProduct(['category_id' => $tablets->id, 'is_visible' => false]);
+
+        $this->getJson('/api/v1/categories')
+            ->assertJsonPath('data.*.slug', ['laptops'])
+            ->assertJsonPath('data.0.children.*.slug', ['gaming']);
+        $this->getJson('/api/v1/home')->assertJsonPath('data.categories.*.slug', ['laptops']);
+
+        // Stock returns: the category comes back by itself.
+        $phone->variants()->update(['is_available' => true]);
+        app(ProductDisplayService::class)->recompute($phone->fresh());
+
+        $this->getJson('/api/v1/categories')->assertJsonPath('data.*.slug', ['phones', 'laptops']);
+        $this->getJson('/api/v1/home')->assertJsonPath('data.categories.*.slug', ['phones', 'laptops']);
+
+        // An empty category's own page still opens, so an old link is not a 404.
+        $this->getJson('/api/v1/categories/nothing')->assertOk();
     });
 });

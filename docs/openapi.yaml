@@ -134,6 +134,19 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ14:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 16)'
+    date: '2026-12-19'
+    applies_to: المتجر واللوحة
+    todo:
+      - '(1) اللوحة - صفحة "هالصفحة للمالك بس" تنادي POST /admin/audit-logs/access-denied مع {ability, path} (204 دائماً). مرة كل 10 دقائق لنفس الحساب والصلاحية، فلا داعي لمنع التكرار في الواجهة.'
+      - '(1) اللوحة - سجل التدقيق - إجراء جديد access.denied ونوع عملية جديد kind=access (لون وفلتر). after فيه ability وroute (رفض من الـ API) أو path (من الصفحة).'
+      - '(2) اللوحة - 404 لعنصر محذوف فيه details.deleted_at وdetails.deleted_by (ActorRef أو null للنظام). عنصر لم يوجد أبداً details فارغ كما قبل.'
+      - '(5) اللوحة - AdminOptionType.has_images (مربع "الصور بتتغيّر معه" بشاشة الخيارات)، وقائمة الصورة تعرض قيم الأنواع التي has_images=true فقط. تعطيله وعليه صور مربوطة 409 IN_USE مع details.images_count.'
+    behavior:
+      - '(3) المتجر - GET /categories وhome.categories لا يرجعان التصنيف الذي ليس فيه منتج ظاهر ومتوفر، ويعود وحده لما يرجع المخزون. صفحة التصنيف بالـ slug تبقى تفتح.'
+      - '(5) المتجر - OptionTypeView.has_images. ربط صورة بقيمة نوع has_images=false صار 422 على option_value_id.'
+      - '(1) أي 403 لحساب موظف على مسار أدمن لصلاحية ناقصة صار يُكتب في سجل التدقيق تلقائياً.'
   REQ13:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 12)'
     date: '2026-12-16'
@@ -387,6 +400,16 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ14:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 16)'
+    date: '2026-12-19'
+    notes:
+      - (طلب المالك، ليست مهمة في Notion) الطلبات 1 و2 و3 و5. الطلب 4 (صور المنتجات التجريبية) أُسقط من الملف وتركه المالك.
+      - '(1) الطريقتان معاً - رفض تلقائي لأي 403 على مسار أدمن (bootstrap/app.php)، ومسار POST /admin/audit-logs/access-denied لصفحة اللوحة التي تُعرض من صلاحيات الجلسة بلا نداء للـ API. مفتاح منع التكرار واحد (الحساب والصلاحية، 10 دقائق) فالصفحة التي تفعل الاثنين تكتب سطراً واحداً. رفض FormRequest (مثل حقول الجملة بلا prices.manage) لا يعرف الصلاحية، فيُكتب باسم المسار.'
+      - '(1) النوع staff والعنصر هو الموظف نفسه (subject_type staff). لا جسم الطلب ولا الاستعلام. المالك لا يُرفض أبداً فلا يُكتب له شيء.'
+      - '(2) لا حذف ناعم في المشروع، فالمصدر سطر التدقيق - كل *.deleted وstaff.invite_cancelled. مسارات الأدمن فقط ولحساب لوحة، فالمتجر لا يعرف من حذف. يشمل الـ 404 من ربط المسار ومن findOrFail في الخدمات (الموظفون).'
+      - '(3) التصنيف الفرعي يظهر بمنتج ظاهر وقابل للنشر ومتوفر، والرئيسي بمنتج له أو بفرع ظاهر. طُبّق أيضاً على home.categories لنفس السبب. نقل منتج ظاهر بين تصنيفين يرسل home الآن (التوفّر والإظهار كانا يرسلانه).'
+      - '(5) الافتراضي عند الإنشاء true للألوان وfalse لغيرها، وعند التعديل يبقى كما هو ولو تغيّر display. الأنواع القائمة - الألوان true، ونوع غير ملوّن عليه صور مربوطة true أيضاً حتى لا يختفي ربط موجود. تعطيله وعليه صور مربوطة 409 IN_USE مع images_count بدل فكّ الربط بصمت. تغيير display أو has_images يعيد بناء صفحات منتجات النوع.'
   REQ13:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 12)'
     date: '2026-12-16'
@@ -1031,6 +1054,10 @@ paths:
     get:
       tags: [Catalog]
       summary: شجرة التصنيفات الظاهرة
+      description: |
+        (REQ14) لا ترجع الشجرة تصنيفاً ليس فيه ما يُشترى - الفرعي يظهر إذا كان فيه منتج ظاهر وقابل للنشر ومتوفر، والرئيسي
+        إذا كان فيه منتج كهذا أو فرع ظاهر. يعود التصنيف وحده لما يرجع المخزون، ويُرسل وسم home عند ذلك. نفس القاعدة في
+        home.categories. صفحة التصنيف بالـ slug تبقى تفتح (رابط قديم لا يعطي 404).
       operationId: listCategories
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
       responses:
@@ -3045,7 +3072,7 @@ paths:
                 option_value_id:
                   type: integer
                   nullable: true
-                  description: قيمة لون تُربط بها الصور، أو فارغ لصور عامة
+                  description: قيمة تُربط بها الصور، أو فارغ لصور عامة. القيمة من نوع has_images=true فقط، وإلا 422 (REQ14)
       responses:
         '201':
           description: تم
@@ -3101,7 +3128,7 @@ paths:
               type: object
               required: [option_value_id]
               properties:
-                option_value_id: {type: integer, nullable: true}
+                option_value_id: {type: integer, nullable: true, description: 'قيمة من أنواع المنتج التي has_images=true (وإلا 422)، أو null لصورة عامة (REQ14)'}
       responses:
         '200':
           description: OK
@@ -3405,6 +3432,7 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {description: 'IN_USE - تعطيل has_images وعلى قيم النوع صور مربوطة، مع details.images_count (REQ14)', content: {application/json: {schema: {$ref: '#/components/schemas/Error'}}}}
         '422': {$ref: '#/components/responses/ValidationFailed'}
     delete:
       tags: [Admin Catalog]
@@ -4738,8 +4766,9 @@ paths:
           in: query
           description: |
             نوع العملية (REQ13) - create (إنشاء، دعوة، نسخ، رفع صور، ملاحظة)، update (تعديل، ترتيب، إعدادات، كلمة مرور)،
-            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض).
-          schema: {type: string, enum: [create, update, status, remove]}
+            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض)،
+            access (REQ14 - access.denied، موظف رُفض لصلاحية ناقصة).
+          schema: {type: string, enum: [create, update, status, remove, access]}
         - name: q
           in: query
           description: جزء من اسم العنصر (REQ13). يجد كل أسطر العنصر حتى التي كُتبت قبل تغيير اسمه أو بعده.
@@ -4789,8 +4818,9 @@ paths:
           in: query
           description: |
             نوع العملية (REQ13) - create (إنشاء، دعوة، نسخ، رفع صور، ملاحظة)، update (تعديل، ترتيب، إعدادات، كلمة مرور)،
-            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض).
-          schema: {type: string, enum: [create, update, status, remove]}
+            status (تأكيد، تقدّم، إرجاع، إزالة احتيال، إظهار، توفّر، قبول، تفعيل، فك حظر، تحويل)، remove (حذف، إلغاء، إيقاف، حظر، رفض)،
+            access (REQ14 - access.denied، موظف رُفض لصلاحية ناقصة).
+          schema: {type: string, enum: [create, update, status, remove, access]}
         - name: q
           in: query
           description: جزء من اسم العنصر (REQ13). يجد كل أسطر العنصر حتى التي كُتبت قبل تغيير اسمه أو بعده.
@@ -4804,6 +4834,34 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/audit-logs/access-denied:
+    post:
+      tags: [Admin Audit]
+      summary: صفحة "للمالك فقط" فُتحت (REQ14)
+      description: |
+        تناديها اللوحة عندما تعرض لحساب موظف صفحة تحتاج صلاحية ليست له (رابط قديم أو مُشارك). تكتب سطر access.denied
+        (type staff، العنصر الموظف نفسه، after فيه ability وpath، مع IP والمتصفح). أي 403 من مسار أدمن لصلاحية ناقصة
+        يكتب نفس السطر تلقائياً (after فيه ability وroute)، والاثنان يشتركان في منع التكرار - مرة كل 10 دقائق لنفس الحساب
+        والصلاحية. لا يُكتب شيء إن كانت للحساب الصلاحية (المالك دائماً). حد 30 طلباً في الدقيقة.
+      operationId: adminReportAccessDenied
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ability]
+              properties:
+                ability: {type: string, enum: [orders.manage, orders.revert, dashboard.sales, products.manage, prices.manage, catalog.manage, catalog.delete, customers.view, customers.block, traders.manage, coupons.manage, locations.manage, content.manage, settings.manage, staff.manage, audit.view], description: الصلاحية التي احتاجتها الصفحة}
+                path: {type: string, maxLength: 200, pattern: '^/', nullable: true, example: /admin/settings, description: مسار صفحة اللوحة}
+      responses:
+        '204': {description: تم (كُتب السطر أو لم يلزم)}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
 components:
   securitySchemes:
@@ -4907,10 +4965,21 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
     NotFound:
-      description: '`NOT_FOUND`'
+      description: |
+        `NOT_FOUND`. في مسارات الأدمن (REQ14)، العنصر الذي حُذف (له سطر *.deleted أو staff.invite_cancelled في سجل التدقيق)
+        يرجع details - deleted_at (UTC) وdeleted_by (ActorRef، أو null لحذف النظام). عنصر لم يوجد أبداً details فارغ.
+        المتجر لا يرجع هذه التفاصيل.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Error'}
+          examples:
+            deleted:
+              value:
+                code: NOT_FOUND
+                message: العنصر غير موجود
+                details:
+                  deleted_at: '2026-12-19T09:30:00Z'
+                  deleted_by: {id: 1, name: المالك}
     ValidationFailed:
       description: '`VALIDATION_FAILED` (مع أخطاء الحقول في `details`)، أو `COUPON_INVALID` أو `RECEIPT_REQUIRED`'
       content:
@@ -5408,11 +5477,12 @@ components:
             وهي متوفرة. غير ذلك null، والواجهة تفتح النافذة الجانبية لاختيار التركيبة.
     OptionTypeView:
       type: object
-      required: [id, name, display, position, values]
+      required: [id, name, display, has_images, position, values]
       properties:
         id: {type: integer}
         name: {type: string}
         display: {type: string, enum: [swatch, button]}
+        has_images: {type: boolean, description: 'صور المنتج تتغيّر مع هذا الخيار (REQ14)'}
         position: {type: integer, enum: [1, 2]}
         values:
           type: array
@@ -6417,6 +6487,11 @@ components:
         unit_en: {type: string, maxLength: 20, nullable: true, example: inch, description: 'الوحدة بالإنجليزية. null - المتجر الإنجليزي يعرض العربية'}
         unit_spaced: {type: boolean, default: false, description: 'فراغ بين الرقم والوحدة - false 128GB، true "55 إنش"'}
         display: {type: string, enum: [swatch, button]}
+        has_images:
+          type: boolean
+          description: |
+            صور المنتج تتغيّر مع هذا الخيار (REQ14)، فتُربط الصور بقيمه. الافتراضي عند الإنشاء true لـ swatch وfalse لغيره،
+            وعند التعديل يبقى كما هو ولو تغيّر display. تعطيله وعليه صور مربوطة 409 IN_USE مع details.images_count.
     AdminOptionValueInput:
       type: object
       properties:
@@ -6445,7 +6520,7 @@ components:
       allOf:
         - {$ref: '#/components/schemas/AdminOptionTypeInput'}
         - type: object
-          required: [id, name_ar, unit, unit_spaced, display, sort, products_count, values]
+          required: [id, name_ar, unit, unit_spaced, display, has_images, sort, products_count, values]
           properties:
             products_count: {type: integer, description: 'عدد المنتجات (بلا تكرار) التي فيها تركيبة بأي قيمة من النوع (REQ13)'}
             id: {type: integer}
@@ -6814,7 +6889,7 @@ components:
         action: {type: string, example: product.updated}
         subject_type: {type: string}
         subject_id: {type: integer, nullable: true}
-        kind: {type: string, nullable: true, enum: [create, update, status, remove, null], description: 'نوع العملية، وهو فلتر kind (REQ13)'}
+        kind: {type: string, nullable: true, enum: [create, update, status, remove, access, null], description: 'نوع العملية، وهو فلتر kind (REQ13). access لـ access.denied (REQ14)'}
         subject_label:
           type: string
           nullable: true

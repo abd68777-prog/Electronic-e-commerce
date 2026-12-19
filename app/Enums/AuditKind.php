@@ -12,6 +12,7 @@ enum AuditKind: string
     case Update = 'update';
     case Status = 'status';
     case Remove = 'remove';
+    case Access = 'access';
 
     private const ACTIONS = [
         'create' => [
@@ -40,6 +41,7 @@ enum AuditKind: string
             'order.cancel', 'order.reject_receipt', 'trader.rejected', 'trader.suspended', 'customer.blocked',
             'staff.disabled', 'staff.invite_cancelled',
         ],
+        'access' => ['access.denied'],
     ];
 
     /**

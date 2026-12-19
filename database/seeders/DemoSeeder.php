@@ -89,7 +89,7 @@ class DemoSeeder extends Seeder
         $typeSort = 0;
 
         foreach ($definitions as $typeKey => [$nameAr, $nameEn, $display, $values]) {
-            $type = OptionType::create(['name_ar' => $nameAr, 'name_en' => $nameEn, 'display' => $display, 'sort' => ++$typeSort]);
+            $type = OptionType::create(['name_ar' => $nameAr, 'name_en' => $nameEn, 'display' => $display, 'has_images' => $display === OptionDisplay::Swatch, 'sort' => ++$typeSort]);
             $types[$typeKey] = $type;
             $valueSort = 0;
 

@@ -10,6 +10,7 @@ use App\Models\Category;
 use App\Models\Product;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * The public catalog pages: home, category tree, category and brand pages, and the product page.
@@ -39,7 +40,7 @@ class CatalogPageService
     {
         return [
             'banners' => $this->banners(),
-            'categories' => Category::query()->whereNull('parent_id')->where('is_visible', true)->orderBy('sort')->orderBy('id')->get(),
+            'categories' => $this->mainCategoriesWithStock()->orderBy('sort')->orderBy('id')->get(),
             'brands' => Brand::query()->where('is_visible', true)->orderBy('sort')->orderBy('id')->get(),
             'featured' => $this->availableProducts()
                 ->where('products.is_featured', true)
@@ -71,19 +72,51 @@ class CatalogPageService
     }
 
     /**
-     * Visible main categories with their visible children, in order.
+     * Visible main categories with their visible children, in order, leaving out every category
+     * with nothing to buy (REQ14): a child shows when one of its products is visible, publishable and
+     * available; a main category when one of its own products is, or one of its children shows.
+     * A category comes back by itself when stock returns.
      *
      * @return Collection<int, Category>
      */
     public function categoryTree(): Collection
     {
-        return Category::query()
-            ->whereNull('parent_id')
-            ->where('is_visible', true)
-            ->with(['children' => fn ($children) => $children->where('is_visible', true)->orderBy('sort')->orderBy('id')])
+        return $this->mainCategoriesWithStock()
+            ->with(['children' => fn (HasMany $children) => $this->withStock($children->getQuery()->where('is_visible', true))->orderBy('sort')->orderBy('id')])
             ->orderBy('sort')
             ->orderBy('id')
             ->get();
+    }
+
+    /**
+     * @return Builder<Category>
+     */
+    private function mainCategoriesWithStock(): Builder
+    {
+        return Category::query()
+            ->whereNull('parent_id')
+            ->where('is_visible', true)
+            ->where(fn (Builder $main) => $this->withStock($main)
+                ->orWhereHas('children', fn (Builder $child) => $this->withStock($child->where('is_visible', true))));
+    }
+
+    /**
+     * Categories with a product the store sells now. The category's own visibility is the caller's.
+     *
+     * @param  Builder<Category>  $categories
+     * @return Builder<Category>
+     */
+    private function withStock(Builder $categories): Builder
+    {
+        // The model's own table name: a subcategory inside whereHas('children') is an alias.
+        $categoryId = $categories->getModel()->qualifyColumn('id');
+
+        return $categories->whereExists(fn ($products) => $products->selectRaw('1')
+            ->from('products')
+            ->whereColumn('products.category_id', $categoryId)
+            ->where('products.is_visible', true)
+            ->where('products.is_publishable', true)
+            ->where('products.is_available', true));
     }
 
     /**

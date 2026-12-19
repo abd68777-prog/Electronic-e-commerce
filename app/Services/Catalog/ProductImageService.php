@@ -167,7 +167,8 @@ class ProductImageService
     }
 
     /**
-     * A linked value must belong to one of the product's option types.
+     * A linked value must belong to one of the product's option types, one whose pictures change
+     * with it (has_images).
      */
     private function assertValueOfProduct(Product $product, ?int $optionValueId): void
     {
@@ -175,13 +176,18 @@ class ProductImageService
             return;
         }
 
-        $belongs = OptionValue::query()
+        $value = OptionValue::query()
+            ->with('optionType:id,has_images')
             ->whereKey($optionValueId)
             ->whereIn('option_type_id', $product->optionTypes()->pluck('option_types.id'))
-            ->exists();
+            ->first();
 
-        if (! $belongs) {
+        if ($value === null) {
             throw ValidationException::withMessages(['option_value_id' => __('media.value_not_in_product')]);
+        }
+
+        if (! $value->optionType->has_images) {
+            throw ValidationException::withMessages(['option_value_id' => __('media.type_without_images')]);
         }
     }
 }

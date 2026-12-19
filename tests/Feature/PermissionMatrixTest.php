@@ -34,6 +34,7 @@ function adminRouteMatrix(): array
     return [
         'GET admin/audit-logs/export' => ['GET', 'admin/audit-logs/export', ['audit.view']],
         'GET admin/audit-logs' => ['GET', 'admin/audit-logs', ['audit.view']],
+        'POST admin/audit-logs/access-denied' => ['POST', 'admin/audit-logs/access-denied', []],
         'POST admin/auth/logout' => ['POST', 'admin/auth/logout', []],
         'GET admin/banners' => ['GET', 'admin/banners', ['content.manage']],
         'POST admin/banners' => ['POST', 'admin/banners', ['content.manage']],

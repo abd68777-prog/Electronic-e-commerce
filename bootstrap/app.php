@@ -7,7 +7,11 @@ use App\Http\Middleware\EnsureStaffActive;
 use App\Http\Middleware\EnsureStoreUser;
 use App\Http\Middleware\OptionalStoreAuth;
 use App\Http\Middleware\SetLocale;
+use App\Services\AccessDeniedLogger;
+use App\Services\AuditSubjects;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -109,6 +113,28 @@ return Application::configure(basePath: dirname(__DIR__))
             };
 
             $details = [];
+
+            // A staff account refused for a missing ability is written to the audit log (REQ14).
+            // The route's own can: abilities it lacks; a FormRequest refusal names only the route.
+            $refusal = $e->getPrevious();
+            $user = $request->user();
+            if ($status === 403 && $refusal instanceof AuthorizationException && $request->is('api/v1/admin/*') && $user?->isAdminUser()) {
+                $missing = collect($request->route()?->gatherMiddleware() ?? [])
+                    ->filter(fn (mixed $middleware) => is_string($middleware) && str_starts_with($middleware, 'can:'))
+                    ->map(fn (string $middleware) => substr($middleware, 4))
+                    ->first(fn (string $ability) => ! $user->can($ability));
+
+                rescue(fn () => app(AccessDeniedLogger::class)->record($user, $missing, $request->route()?->getName()));
+            }
+
+            // The panel's 404 for an item that was deleted says when and by whom (REQ14). Admin routes
+            // only: the store never learns who deleted anything.
+            $missing = $e->getPrevious();
+            if ($status === 404 && $missing instanceof ModelNotFoundException && $request->is('api/v1/admin/*')
+                && $request->user()?->isAdminUser() && count($missing->getIds()) === 1) {
+                $details = app(AuditSubjects::class)->deletion($missing->getModel(), $missing->getIds()[0]) ?? [];
+            }
+
             if ($status === 429 && isset($e->getHeaders()['Retry-After'])) {
                 $details['retry_after'] = (int) $e->getHeaders()['Retry-After'];
             }

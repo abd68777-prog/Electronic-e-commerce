@@ -80,6 +80,7 @@ class ProductDetailResource extends JsonResource
             'id' => $type->id,
             'name' => $this->localized($type->name_ar, $type->name_en),
             'display' => $type->display->value,
+            'has_images' => $type->has_images,
             'position' => $positions[$type->id],
             'values' => $used->where('option_type_id', $type->id)
                 ->sortBy(fn (OptionValue $value) => [$value->sort, $value->id])

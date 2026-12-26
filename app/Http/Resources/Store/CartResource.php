@@ -64,7 +64,7 @@ class CartResource extends JsonResource
         ];
 
         $rates = app(ExchangeRateService::class);
-        $view = $rates->withSyp($view, ['unit_price', 'line_total', 'compare_at_price']);
+        $view = $rates->withSyp($view, ['unit_price', 'line_total', 'previous_unit_price', 'compare_at_price']);
 
         if ($priced->wholesaleHint !== null) {
             $view['wholesale_hint'] = $rates->withSyp($priced->wholesaleHint, ['wholesale_unit_price']);

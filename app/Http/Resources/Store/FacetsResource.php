@@ -4,6 +4,7 @@ namespace App\Http\Resources\Store;
 
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Brand;
+use App\Models\Category;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -20,6 +21,13 @@ class FacetsResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
+            'categories' => $this->when(isset($this->resource['categories']), fn (): array => $this->resource['categories']
+                ->map(fn (Category $category): array => [
+                    'id' => $category->id,
+                    'slug' => $category->slug,
+                    'name' => $this->localized($category->name_ar, $category->name_en),
+                    'count' => (int) $category->getAttribute('products_count'),
+                ])->values()->all()),
             'brands' => $this->resource['brands']->map(fn (Brand $brand) => [
                 ...BrandSummaryResource::make($brand)->resolve($request),
                 'count' => (int) $brand->getAttribute('products_count'),

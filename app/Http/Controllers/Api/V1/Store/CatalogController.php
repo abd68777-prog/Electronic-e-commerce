@@ -12,6 +12,7 @@ use App\Http\Resources\Store\FacetsResource;
 use App\Http\Resources\Store\HomeResource;
 use App\Http\Resources\Store\ProductCardResource;
 use App\Http\Resources\Store\ProductDetailResource;
+use App\Models\Product;
 use App\Services\Storefront\CatalogPageService;
 use App\Services\Storefront\ProductListingService;
 use App\Support\PerPage;
@@ -47,6 +48,16 @@ class CatalogController extends Controller
         return CategoryPageResource::make($this->pages->category($slug));
     }
 
+    public function allProducts(ProductListRequest $request): JsonResponse
+    {
+        return $this->products($request, Product::query()->visibleInStore());
+    }
+
+    public function allFacets(ProductListRequest $request): FacetsResource
+    {
+        return $this->facets($request, Product::query()->visibleInStore());
+    }
+
     public function categoryProducts(ProductListRequest $request, string $slug): JsonResponse
     {
         return $this->products($request, $this->listing->forCategory($this->pages->category($slug)));
@@ -64,12 +75,20 @@ class CatalogController extends Controller
 
     public function brandProducts(ProductListRequest $request, string $slug): JsonResponse
     {
-        return $this->products($request, $this->listing->forBrand($this->pages->brand($slug)));
+        return $this->products($request, $this->listing->forBrand($this->pages->brand($slug), $request->validated('category')));
     }
 
     public function brandFacets(ProductListRequest $request, string $slug): FacetsResource
     {
-        return $this->facets($request, $this->listing->forBrand($this->pages->brand($slug)));
+        $brand = $this->pages->brand($slug);
+        $filters = $request->filters();
+        $trader = StoreViewer::isApprovedTrader($request);
+        $scope = $this->listing->forBrand($brand, $request->validated('category'));
+
+        return FacetsResource::make([
+            ...$this->listing->facets($scope, $filters, $trader),
+            'categories' => $this->listing->categoryFacet($brand, $filters, $trader),
+        ]);
     }
 
     public function product(string $slug): ProductDetailResource

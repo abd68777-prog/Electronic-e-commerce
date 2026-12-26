@@ -34,6 +34,8 @@ Route::middleware('store.optional')->controller(CatalogController::class)->group
     Route::get('brands/{slug}', 'brand')->name('store.brands.show');
     Route::get('brands/{slug}/products', 'brandProducts')->name('store.brands.products');
     Route::get('brands/{slug}/facets', 'brandFacets')->name('store.brands.facets');
+    Route::get('products', 'allProducts')->name('store.products.index');
+    Route::get('products/facets', 'allFacets')->name('store.products.facets');
     Route::get('products/{slug}', 'product')->name('store.products.show');
 });
 

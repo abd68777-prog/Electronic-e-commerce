@@ -73,7 +73,7 @@ class CheckoutService
      * (409 PRICE_CHANGED, after saving the new prices so the next quote passes) and the coupon
      * (422 COUPON_INVALID, checked only, not reserved).
      *
-     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, payment_method: PaymentMethod, quote_hash: string}
+     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, exchange_rate: ?string, totals_syp: array{subtotal_syp: ?string, discount_total_syp: ?string, delivery_fee_syp: ?string, total_syp: ?string}, payment_method: PaymentMethod, quote_hash: string}
      */
     public function quote(User $user, int $governorateId, PaymentMethod $method, ?string $couponCode): array
     {
@@ -219,7 +219,7 @@ class CheckoutService
      * quote_hash of a checked cart.
      *
      * @param  array<string, mixed>  $cart
-     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, payment_method: PaymentMethod, quote_hash: string}
+     * @return array{cart: array<string, mixed>, coupon: ?CouponResult, discount_total: string, delivery_fee: ?string, delivery_days_min: ?int, delivery_days_max: ?int, total: string, exchange_rate: ?string, totals_syp: array{subtotal_syp: ?string, discount_total_syp: ?string, delivery_fee_syp: ?string, total_syp: ?string}, payment_method: PaymentMethod, quote_hash: string}
      */
     private function price(User $user, array $cart, PaymentMethod $method, ?string $couponCode, int $governorateId): array
     {
@@ -233,7 +233,10 @@ class CheckoutService
         }
 
         // The coupon never touches the delivery fee; without a fee yet the total leaves it out.
-        $total = bcadd(bcsub($cart['subtotal'], $discount, 2), $governorate->delivery_fee ?? '0', 2);
+        $goods = bcsub($cart['subtotal'], $discount, 2);
+        $total = bcadd($goods, $governorate->delivery_fee ?? '0', 2);
+        $rate = $this->rates->rate();
+        $totals = $this->rates->totalsAt($cart['subtotal'], $goods, $governorate->delivery_fee, $rate);
 
         return [
             'cart' => $cart,
@@ -243,6 +246,8 @@ class CheckoutService
             'delivery_days_min' => $governorate->delivery_days_min,
             'delivery_days_max' => $governorate->delivery_days_max,
             'total' => $total,
+            'exchange_rate' => $rate,
+            'totals_syp' => $totals,
             'payment_method' => $method,
             'quote_hash' => QuoteHasher::hash(
                 array_map(fn (array $line) => [
@@ -256,6 +261,7 @@ class CheckoutService
                 $total,
                 $method->value,
                 $governorate->delivery_fee,
+                $totals['total_syp'],
             ),
         ];
     }
@@ -346,7 +352,7 @@ class CheckoutService
             'discount_total' => $quote['discount_total'],
             'delivery_fee' => $quote['delivery_fee'],
             'total' => $quote['total'],
-            'exchange_rate' => $this->rates->rate(),
+            'exchange_rate' => $quote['exchange_rate'],
             'coupon_id' => $quote['coupon']?->coupon->id,
             'coupon_code' => $quote['coupon']?->coupon->code,
             'coupon_type' => $quote['coupon']?->coupon->type,

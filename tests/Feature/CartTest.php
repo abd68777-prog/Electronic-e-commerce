@@ -4,6 +4,7 @@ use App\Enums\TraderStatus;
 use App\Enums\VariantStatus;
 use App\Models\Cart;
 use App\Models\CartItem;
+use App\Models\ExchangeRate;
 use App\Models\OptionType;
 use App\Models\OptionValue;
 use App\Models\Product;
@@ -148,7 +149,11 @@ describe('account cart', function () {
         addToCart(Variant::find($cart->items()->first()->variant_id))->assertOk();
     });
 
-    it('shows a changed price once, then ok', function () {
+    it('shows a changed price once, then ok', function (?string $rate, ?string $previousSyp) {
+        if ($rate !== null) {
+            ExchangeRate::query()->create(['rate' => $rate, 'checked_at' => now()]);
+        }
+
         $variant = cartVariant();
         addToCart($variant)->assertJsonPath('data.lines.0.status', 'ok');
 
@@ -158,13 +163,15 @@ describe('account cart', function () {
             ->assertJsonPath('data.lines.0.status', 'price_changed')
             ->assertJsonPath('data.lines.0.unit_price', '950.00')
             ->assertJsonPath('data.lines.0.previous_unit_price', '900.00')
+            ->assertJsonPath('data.lines.0.previous_unit_price_syp', $previousSyp)
             ->assertJsonPath('data.subtotal', '950.00')
             ->assertJsonPath('data.has_blocking_lines', false);
 
         $this->getJson('/api/v1/cart')
             ->assertJsonPath('data.lines.0.status', 'ok')
-            ->assertJsonPath('data.lines.0.previous_unit_price', null);
-    });
+            ->assertJsonPath('data.lines.0.previous_unit_price', null)
+            ->assertJsonPath('data.lines.0.previous_unit_price_syp', null);
+    })->with([[null, null], ['155.00', '139500']]);
 
     it('marks an archived variant removed, and clears it with DELETE /cart/unavailable', function () {
         $kept = cartVariant();

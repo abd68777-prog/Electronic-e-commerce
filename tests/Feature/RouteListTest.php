@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Route;
 | PATCH /admin/products/category and DELETE /admin/products (REQ11). REQ13 adds
 | GET /admin/coupons/code-available, and ignoring and merging the districts customers typed,
 | and correcting, cancelling and copying a staff invitation, and the audit log export. REQ14 adds
-| POST /admin/audit-logs/access-denied.
+| POST /admin/audit-logs/access-denied. The store also lists GET /products and GET /products/facets.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -178,6 +178,8 @@ const APPROVED_ROUTES = [
     'POST /orders/{number}/receipts',
     'GET /orders/{number}/receipts/{id}',
     'GET /pages/{key}',
+    'GET /products',
+    'GET /products/facets',
     'GET /products/{slug}',
     'GET /search',
     'GET /search/facets',
@@ -208,6 +210,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(167)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(167);
+        ->and($registered)->toHaveCount(169)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(169);
 });

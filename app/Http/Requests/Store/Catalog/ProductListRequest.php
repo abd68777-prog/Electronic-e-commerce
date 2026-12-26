@@ -18,6 +18,7 @@ class ProductListRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'category' => [Rule::excludeIf(! $this->routeIs('store.brands.*')), 'sometimes', 'string', 'max:255'],
             'brand' => ['sometimes', 'array'],
             'brand.*' => ['integer'],
             'price_min' => ['sometimes', 'nullable', 'numeric', 'min:0'],

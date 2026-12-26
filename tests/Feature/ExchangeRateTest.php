@@ -293,7 +293,7 @@ describe('store prices', function () {
     });
 });
 
-it('keeps the rate of the moment the order is placed', function () {
+it('requires confirmation of a changed pound total and keeps the confirmed rate', function () {
     useRate('155.00');
     app(SettingsService::class)->set(SettingsService::PAYMENT_METHODS, ['cod' => true, 'shamcash' => false]);
     $governorate = Governorate::factory()->create();
@@ -313,7 +313,7 @@ it('keeps the rate of the moment the order is placed', function () {
         ->assertJsonPath('data.total_syp', '1280')
         ->assertJsonPath('data.exchange_rate', '155.00');
 
-    $number = $this->postJson('/api/v1/orders', [
+    $payload = [
         'idempotency_key' => (string) Str::uuid(),
         'payment_method' => 'cod',
         'customer_name' => 'سامر',
@@ -324,15 +324,29 @@ it('keeps the rate of the moment the order is placed', function () {
         'lat' => 33.5138,
         'lng' => 36.2765,
         'quote_hash' => $quote->json('data.quote_hash'),
-    ])->assertCreated()->assertJsonPath('data.total_syp', '1280')->json('data.number');
+    ];
+
+    useRate('160.00');
+    $changed = $this->postJson('/api/v1/orders', $payload)
+        ->assertConflict()
+        ->assertJsonPath('code', 'PRICE_CHANGED')
+        ->assertJsonPath('details.quote.total_syp', '1320');
+    expect(Order::count())->toBe(0);
+
+    // A second POST in this test otherwise reuses the controller holding the previous request's rate.
+    request()->route()->flushController();
+    useRate('159.99');
+    $payload['quote_hash'] = $changed->json('details.quote.quote_hash');
+    $number = $this->postJson('/api/v1/orders', $payload)
+        ->assertCreated()->assertJsonPath('data.total_syp', '1320')->json('data.number');
 
     useRate('170.00');
 
-    expect(Order::query()->sole()->exchange_rate)->toBe('155.00');
+    expect(Order::query()->sole()->exchange_rate)->toBe('159.99');
     $this->getJson("/api/v1/orders/{$number}")
         ->assertOk()
-        ->assertJsonPath('data.exchange_rate', '155.00')
-        ->assertJsonPath('data.items.0.unit_price_syp', '430')
-        ->assertJsonPath('data.total_syp', '1280');
-    $this->getJson('/api/v1/orders')->assertJsonPath('data.0.total_syp', '1280');
+        ->assertJsonPath('data.exchange_rate', '159.99')
+        ->assertJsonPath('data.items.0.unit_price_syp', '440')
+        ->assertJsonPath('data.total_syp', '1320');
+    $this->getJson('/api/v1/orders')->assertJsonPath('data.0.total_syp', '1320');
 });

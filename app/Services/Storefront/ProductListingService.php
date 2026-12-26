@@ -41,9 +41,37 @@ class ProductListingService
     /**
      * @return Builder<Product>
      */
-    public function forBrand(Brand $brand): Builder
+    public function forBrand(Brand $brand, ?string $category = null): Builder
     {
-        return Product::query()->visibleInStore()->where('products.brand_id', $brand->id);
+        $scope = $category === null
+            ? Product::query()->visibleInStore()
+            : $this->forCategory(Category::query()->where(ctype_digit($category) ? 'id' : 'slug', $category)->firstOrFail());
+
+        return $scope->where('products.brand_id', $brand->id);
+    }
+
+    /**
+     * Count direct products and roll each child's count up to its main category.
+     *
+     * @return Collection<int, Category>
+     */
+    public function categoryFacet(Brand $brand, ProductFilters $filters, bool $approvedTrader): Collection
+    {
+        $groups = $this->filtered($this->forBrand($brand), $filters, $approvedTrader)
+            ->join('categories', 'categories.id', '=', 'products.category_id')
+            ->groupBy('products.category_id', 'categories.parent_id')
+            ->selectRaw('products.category_id, categories.parent_id, COUNT(*) as products_count')
+            ->toBase()->get();
+
+        $counts = [];
+        foreach ($groups as $group) {
+            foreach (array_filter([$group->category_id, $group->parent_id]) as $id) {
+                $counts[$id] = ($counts[$id] ?? 0) + $group->products_count;
+            }
+        }
+
+        return Category::query()->whereKey(array_keys($counts))->orderBy('sort')->orderBy('id')->get()
+            ->each(fn (Category $category) => $category->setAttribute('products_count', $counts[$category->id]));
     }
 
     /**

@@ -32,7 +32,11 @@ class OrderController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $query = $request->user()->orders()->withSum('items', 'qty')->latest('submitted_at')->latest('id');
+        $query = $request->user()->orders()
+            ->withSum('items', 'qty')
+            ->withCount('items')
+            ->with(['items' => fn ($items) => $items->select('id', 'order_id', 'image_path')->orderBy('id')->limit(3)])
+            ->latest('submitted_at')->latest('id');
 
         return $this->paginated($query, OrderSummaryResource::class);
     }

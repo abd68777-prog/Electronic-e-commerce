@@ -9,6 +9,7 @@ use App\Models\OrderItem;
 use App\Models\PaymentReceipt;
 use App\Models\User;
 use App\Services\Orders\OrderStateMachine;
+use App\Support\ImageUrls;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 
@@ -36,9 +37,28 @@ it('lists my orders only, newest first, with their piece count', function () {
         ->assertJsonPath('meta.total', 2)
         ->assertJsonPath('data.0.number', $new->number)
         ->assertJsonPath('data.0.item_count', 5)
+        ->assertJsonPath('data.0.line_count', 2)
         ->assertJsonPath('data.0.status', 'PENDING_CONFIRMATION')
         ->assertJsonPath('data.1.number', $old->number)
-        ->assertJsonPath('data.1.item_count', 0);
+        ->assertJsonPath('data.1.item_count', 0)
+        ->assertJsonPath('data.1.thumbnails', []);
+});
+
+it('only shows pictures from the first three lines of each order', function () {
+    foreach ([myOrder(), myOrder()] as $order) {
+        foreach (['first', null, 'third', 'fourth'] as $image) {
+            OrderItem::factory()->for($order)->create(['image_path' => $image]);
+        }
+    }
+
+    $response = $this->getJson('/api/v1/orders')->assertOk();
+    foreach ([0, 1] as $index) {
+        $response->assertJsonPath("data.$index.line_count", 4)
+            ->assertJsonPath("data.$index.thumbnails", [
+                ImageUrls::fromBase('first'),
+                ImageUrls::fromBase('third'),
+            ]);
+    }
 });
 
 it('shows my order with a timeline that names no one', function () {

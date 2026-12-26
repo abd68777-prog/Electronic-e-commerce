@@ -2,7 +2,6 @@
 
 namespace App\Http\Resources\Store;
 
-use App\Services\ExchangeRateService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -20,7 +19,6 @@ class QuoteResource extends JsonResource
         $cart = CartResource::make($this->resource['cart'])->resolve($request);
         $coupon = $this->resource['coupon'];
         $fee = $this->resource['delivery_fee'];
-        $rates = app(ExchangeRateService::class);
 
         return [
             'lines' => $cart['lines'],
@@ -37,8 +35,8 @@ class QuoteResource extends JsonResource
             'delivery_days_min' => $this->resource['delivery_days_min'],
             'delivery_days_max' => $this->resource['delivery_days_max'],
             'total' => $this->resource['total'],
-            ...$rates->totalsAt($cart['subtotal'], bcsub($this->resource['total'], $fee ?? '0', 2), $fee, $rates->rate()),
-            'exchange_rate' => $rates->rate(),
+            ...$this->resource['totals_syp'],
+            'exchange_rate' => $this->resource['exchange_rate'],
             'payment_method' => $this->resource['payment_method']->value,
             'quote_hash' => $this->resource['quote_hash'],
         ];

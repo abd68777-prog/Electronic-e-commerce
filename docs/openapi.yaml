@@ -460,7 +460,7 @@ x-implementation-notes:
       - (2) العدّ يشترط سعر مفرق للتركيبة (بلا سعر مفرق لا سعر جملة من النسبة). فرع له نسبته لا يُجمع مع الأب لأن نسبة الأب لا تمسّه.
       - (4) الفراغ خاصية على النوع (unit_spaced) لا على الوحدة، وأضيف unit_en لأن المتجر الإنجليزي يعرض "43 inch". نص العرض محفوظ في option_values.label_ar/label_en ويُملأ عند كل حفظ، فيقرؤه المتجر والفلاتر وبنود الطلب ونص البحث. الـ migration يقترح الوحدة التي تنتهي بها أغلب قيم النوع (اثنتان على الأقل)، ويحوّل القيمة إلى رقم فقط إن طابق نصُّ العرض اسمَها الحالي حرفياً باللغتين. بنود الطلبات القديمة نسخة ثابتة لا تتغيّر.
       - (7، 8 - قرار المالك، يغيّر م 5.3) fixed يُخصم من المنتجات المؤهلة فقط ولا يتجاوز مجموعها وبلا تقريب (المالك كتب المبلغ بنفسه)، والنسبة تُقرّب كالسابق ثم تُقص عند max_discount. min_subtotal على المجموع المؤهل كالسابق. الطلب يحفظ نسخة (coupon_type وcoupon_amount وcoupon_max_discount). كوبون all - شرط "بلا compare_at_price" لبنود المفرق فقط لأن سعر الجملة لا يتأثر به.
-      - (16، 17 - قرار المالك) الأجور في إجمالي الطلب، ولا تُحسب في المبيعات ومتوسط الطلب وconfirmed_total وwholesale_total (Order::goodsTotal وGOODS_SQL). الكوبون لا يمسها. الليرة - البضاعة والأجور تُقرّب كلٌّ وحدها ثم تُجمع، وكل total_syp (الـ quote والطلب والقوائم والبريد) من ExchangeRateService::totalsAt، فالأرقام تتطابق دائماً. quote_hash يشمل delivery_fee حين تُحدّد فقط، فهاش محافظة بلا أجور كما كان.
+      - (16، 17 - قرار المالك) الأجور في إجمالي الطلب، ولا تُحسب في المبيعات ومتوسط الطلب وconfirmed_total وwholesale_total (Order::goodsTotal وGOODS_SQL). الكوبون لا يمسها. الليرة - البضاعة والأجور تُقرّب كلٌّ وحدها ثم تُجمع، وكل total_syp (الـ quote والطلب والقوائم والبريد) من ExchangeRateService::totalsAt، فالأرقام تتطابق دائماً. quote_hash يشمل delivery_fee حين تُحدّد فقط.
       - (18) المقارنة في App\Support\DistrictName (فوق SearchNormalizer). الدمج في district_aliases والإخفاء في ignored_districts. الربط يغيّر district_id وdistrict_other فقط. حيّان رسميان بنفس الاسم بعد التنظيف لا يُربط بهما تلقائياً. نقل الحي لمحافظة أخرى يحذف أسماءه البديلة.
       - (10) الأمر banners:revalidate كل دقيقة يقارن بآخر تشغيل (محفوظ في الكاش)، فتوقف المجدول لا يضيّع بداية أو نهاية. لا يرسل شيئاً إن لم يتغيّر بانر.
       - (11) الظهور التلقائي مرة واحدة بعلامة pages.auto_shown_at. الـ migration أظهر الصفحات ذات المحتوى، وcontact إن كان للمتجر رقم. contact يُحفظ بلا نص (كان content_ar إلزامياً). "فارغة" تعني بلا نص ولا صورة بعد حذف وسوم HTML.
@@ -577,7 +577,7 @@ x-implementation-notes:
       - جدول exchange_rates - سطر لكل تغيّر في السعر، وchecked_at لكل قراءة بلا تغيير. exchange-rate:fetch كل 30 دقيقة (onOneServer). السعر المستعمل مخزّن في الكاش (exchange_rate.current) ويُحسب مرة لكل طلب (scoped).
       - الحماية - فشل القراءة يُبقي السعر الأخير ويُسجَّل في السجل. سعر خارج 1 إلى 100000 يُرفض. تغيّر أكثر من 25% عن آخر سعر لا يُطبّق تلقائياً، ويصل للمالك تنبيه exchange_rate.rejected (مرة كل 6 ساعات)، ويطبّقه زر التحديث في اللوحة. بلا قراءة ناجحة 24 ساعة يصل تنبيه exchange_rate.stale (مرة كل 24 ساعة). التنبيهات لمن عنده settings.manage فقط.
       - المالك يختار auto (SP Today مع هامش 0 إلى 20%) أو manual (سعر ثابت). الحفظ والتحديث اليدوي في التدقيق (type=settings).
-      - (قرار المالك) الطلب يحفظ exchange_rate لحظة إرساله، وكل *_syp فيه (البنود والمجاميع والبريد) من هذا السعر فلا يتغيّر لاحقاً. السعر ليس جزءاً من quote_hash، فتغيّره بين الـ quote والإرسال لا يرجع PRICE_CHANGED - يأخذ الطلب السعر الجديد (نادر، والدولار هو الأساس). الطلبات القديمة exchange_rate=null و*_syp=null.
+      - (قرار المالك) الطلب يحفظ exchange_rate لحظة إرساله، وكل *_syp فيه (البنود والمجاميع والبريد) من هذا السعر فلا يتغيّر لاحقاً. يشمل quote_hash المبلغ النهائي total_syp بعد التقريب. إذا تغيّر المبلغ قبل الإرسال يرجع POST /orders الخطأ 409 PRICE_CHANGED مع details.quote للتأكيد قبل إنشاء الطلب. الطلبات القديمة exchange_rate=null و*_syp=null.
       - discount_total_syp = subtotal_syp - total_syp حتى يتطابق المجموع. سطور السلة تُقرَّب كلٌّ وحده.
       - الفلترة والترتيب والـ facets ولوحة المبيعات والكوبونات بالدولار كما كانت. شاشات اللوحة للمنتجات بالدولار فقط.
       - تغيّر السعر المستعمل (قراءة جديدة أو إعداد المالك) يرسل الوسم exchange-rate للمتجر (x-revalidate).
@@ -911,7 +911,7 @@ x-implementation-notes:
       - staff.invite من StaffService (حُذف إشعار StaffInvitation المؤقت من T25)، وpassword.reset من User::sendPasswordResetNotification بالرابط نفسه من T07 (EmailLinks بدل ResetPassword::createUrlUsing).
       - روابط المتجر تبدأ بلغة المستلم مثل رابط الاستعادة من T07 (بقرار المالك)، ومتغير البيئة STORE_URL الموجود بدل STOREFRONT_URL.
       - المحظور يتلقى بريد الطلبات فقط. البيانات بلا أسعار جملة لا تخصه وبلا أسماء موظفين (الأسعار من أسطر طلبه).
-      - MAIL_RENDER_URL وMAIL_RENDER_SECRET إلزاميان للإرسال، وبدونهما يُسجّل البريد failed.
+      - MAIL_RENDER_URL يشير إلى مسار /api/email-render في المتجر وADMIN_URL إلى /admin فيه. MAIL_RENDER_URL وMAIL_RENDER_SECRET المشترك مع المتجر إلزاميان للإرسال، وبدونهما يُسجّل البريد failed.
 
   T26:
     title: 'التنبيهات الإدارية واللوحة الرئيسية'
@@ -1206,6 +1206,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
         - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/CategoryFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
@@ -1226,6 +1227,7 @@ paths:
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
         - {$ref: '#/components/parameters/Slug'}
+        - {$ref: '#/components/parameters/CategoryFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
@@ -1233,6 +1235,42 @@ paths:
       responses:
         '200': {$ref: '#/components/responses/Facets'}
         '404': {$ref: '#/components/responses/NotFound'}
+
+  /products:
+    get:
+      tags: [Catalog]
+      summary: كل المنتجات الظاهرة بالفلترة والترتيب
+      operationId: listAllProducts
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+        - {$ref: '#/components/parameters/ProductSort'}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/StorePerPage'}
+      responses:
+        '200': {$ref: '#/components/responses/ProductCardList'}
+
+  /products/facets:
+    get:
+      tags: [Catalog]
+      summary: الفلاتر المتاحة لكل المنتجات
+      description: الماركات ونطاق السعر تُحسب قبل تطبيق فلترها نفسه، وقيم الخيارات من التركيبات النشطة (ت 4.10).
+      operationId: getAllProductFacets
+      security: [{}, {storeToken: []}]
+      parameters:
+        - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/BrandFilter'}
+        - {$ref: '#/components/parameters/PriceMin'}
+        - {$ref: '#/components/parameters/PriceMax'}
+        - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OptionFilter'}
+      responses:
+        '200': {$ref: '#/components/responses/Facets'}
 
   /products/{slug}:
     get:
@@ -4959,6 +4997,11 @@ components:
       in: query
       required: true
       schema: {type: string, minLength: 2, maxLength: 100}
+    CategoryFilter:
+      name: category
+      in: query
+      description: معرّف التصنيف أو slug، ويشمل الرئيسي فروعه. القيمة الرقمية تُفسّر كمعرّف.
+      schema: {type: string, maxLength: 255}
     BrandFilter:
       name: brand[]
       in: query
@@ -5599,6 +5642,17 @@ components:
       type: object
       required: [brands, price, options]
       properties:
+        categories:
+          description: في فلاتر الماركة فقط. تحسب المنتجات مع الفلاتر الأخرى دون فلتر التصنيف نفسه، ويشمل عدد الرئيسي منتجات فروعه.
+          type: array
+          items:
+            type: object
+            required: [id, slug, name, count]
+            properties:
+              id: {type: integer}
+              slug: {type: string}
+              name: {type: string}
+              count: {type: integer}
         brands:
           type: array
           items:
@@ -5882,6 +5936,7 @@ components:
         price_type: {$ref: '#/components/schemas/PriceType'}
         line_total: {allOf: [{$ref: '#/components/schemas/Money'}], nullable: true}
         line_total_syp: {$ref: '#/components/schemas/Syp'}
+        previous_unit_price_syp: {$ref: '#/components/schemas/Syp'}
         previous_unit_price:
           allOf: [{$ref: '#/components/schemas/Money'}]
           nullable: true
@@ -5983,7 +6038,7 @@ components:
     # ───────────── الطلبات (المتجر) ─────────────
     OrderSummary:
       type: object
-      required: [number, submitted_at, total, status, payment_method, item_count]
+      required: [number, submitted_at, total, status, payment_method, item_count, line_count, thumbnails]
       properties:
         number: {type: string, example: SL-10001}
         submitted_at: {type: string, format: date-time}
@@ -5992,6 +6047,12 @@ components:
         status: {$ref: '#/components/schemas/OrderStatus'}
         payment_method: {$ref: '#/components/schemas/PaymentMethod'}
         item_count: {type: integer}
+        line_count: {type: integer, description: عدد الأسطر بغض النظر عن كمية كل سطر}
+        thumbnails:
+          description: صور أول ثلاثة أسطر بالترتيب، دون تعويض الصورة المفقودة من أسطر لاحقة.
+          type: array
+          maxItems: 3
+          items: {$ref: '#/components/schemas/Image'}
     OrderItem:
       type: object
       description: نسخة ثابتة لحظة الإرسال

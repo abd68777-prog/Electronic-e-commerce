@@ -62,9 +62,33 @@ function catalogResponses(): string
         '/api/v1/home',
         '/api/v1/categories/phones/products',
         '/api/v1/categories/phones/facets',
+        '/api/v1/products',
+        '/api/v1/products/facets',
         '/api/v1/products/galaxy',
     ]));
 }
+
+it('lists visible products across categories and filters brand pages by parent slug or child id', function () {
+    $brand = Brand::factory()->create(['slug' => 'sample']);
+    $child = Category::factory()->create(['parent_id' => $this->category->id, 'slug' => 'android']);
+    $other = Category::factory()->create(['slug' => 'other']);
+    $phone = storeProduct(['brand_id' => $brand->id, 'category_id' => $child->id], [[['retail_price' => '50.00']]]);
+    storeProduct(['brand_id' => $brand->id, 'category_id' => $other->id], [[['retail_price' => '80.00']]]);
+    storeProduct(['brand_id' => $brand->id, 'is_visible' => false]);
+
+    $this->getJson('/api/v1/products?sort=price_asc&per_page=1')
+        ->assertOk()->assertJsonPath('meta.total', 2)->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.slug', $phone->slug);
+    $this->getJson('/api/v1/products/facets')->assertOk()->assertJsonPath('data.brands.0.count', 2);
+
+    foreach (['phones', $child->id] as $category) {
+        $this->getJson("/api/v1/brands/sample/products?category={$category}")
+            ->assertOk()->assertJsonPath('data.*.slug', [$phone->slug]);
+        $facets = $this->getJson("/api/v1/brands/sample/facets?category={$category}")
+            ->assertOk()->assertJsonPath('data.price.max', '50.00')->json('data.categories');
+        expect(Arr::pluck($facets, 'count', 'slug'))->toEqual(['phones' => 1, 'android' => 1, 'other' => 1]);
+    }
+});
 
 describe('wholesale prices', function () {
     beforeEach(function () {

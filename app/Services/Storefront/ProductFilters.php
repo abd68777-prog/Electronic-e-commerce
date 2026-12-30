@@ -4,7 +4,7 @@ namespace App\Services\Storefront;
 
 /**
  * The list filters of a store product listing (see the BrandFilter, PriceMin, PriceMax,
- * AvailableFilter, OptionFilter and ProductSort parameters of docs/openapi.yaml).
+ * AvailableFilter, OffersFilter, OptionFilter and ProductSort parameters of docs/openapi.yaml).
  */
 final class ProductFilters
 {
@@ -24,6 +24,7 @@ final class ProductFilters
         public readonly bool $availableOnly = false,
         public readonly array $options = [],
         public readonly string $sort = 'newest',
+        public readonly bool $offersOnly = false,
     ) {}
 
     /**
@@ -48,21 +49,32 @@ final class ProductFilters
             availableOnly: filter_var($input['available'] ?? false, FILTER_VALIDATE_BOOLEAN),
             options: $options,
             sort: $input['sort'] ?? 'newest',
+            offersOnly: filter_var($input['offers'] ?? false, FILTER_VALIDATE_BOOLEAN),
         );
     }
 
     public function withoutBrands(): self
     {
-        return new self([], $this->priceMin, $this->priceMax, $this->availableOnly, $this->options, $this->sort);
+        return $this->with(['brandIds' => []]);
     }
 
     public function withoutPrice(): self
     {
-        return new self($this->brandIds, null, null, $this->availableOnly, $this->options, $this->sort);
+        return $this->with(['priceMin' => null, 'priceMax' => null]);
     }
 
     public function withoutOptions(): self
     {
-        return new self($this->brandIds, $this->priceMin, $this->priceMax, $this->availableOnly, [], $this->sort);
+        return $this->with(['options' => []]);
+    }
+
+    /**
+     * The same filters with some of them replaced.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function with(array $changes): self
+    {
+        return new self(...[...get_object_vars($this), ...$changes]);
     }
 }

@@ -398,7 +398,7 @@ class ProductService
             $this->revalidate->add("brand:{$previous['brand_id']}");
         }
 
-        if ($product->wasChanged(['is_featured', 'featured_sort'])) {
+        if ($product->wasChanged(['is_featured', 'featured_sort', 'is_offer'])) {
             $this->revalidate->add('home');
         }
     }

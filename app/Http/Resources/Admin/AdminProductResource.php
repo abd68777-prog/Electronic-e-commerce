@@ -38,6 +38,7 @@ class AdminProductResource extends JsonResource
             'warranty_en' => $this->warranty_en,
             'is_featured' => $this->is_featured,
             'featured_sort' => $this->featured_sort,
+            'is_offer' => $this->is_offer,
             $this->mergeWhen($canSeeWholesale, fn () => [
                 'wholesale_excluded' => $this->wholesale_excluded,
                 'wholesale_min_qty' => $this->wholesale_min_qty,

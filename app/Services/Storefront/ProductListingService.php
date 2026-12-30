@@ -162,6 +162,10 @@ class ProductListingService
             $query->where('products.is_available', true);
         }
 
+        if ($filters->offersOnly) {
+            $query->where('products.is_offer', true);
+        }
+
         if ($filters->options !== []) {
             $query->whereExists(function (QueryBuilder $variants) use ($filters): void {
                 $variants->selectRaw('1')

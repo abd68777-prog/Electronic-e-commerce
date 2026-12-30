@@ -126,7 +126,8 @@ x-revalidate:
           product:{id} - صفحة المنتج: أسعاره وتركيباته وصوره وإظهاره، وأسماء الماركة والتصنيف وقيم الخيارات الظاهرة فيه.
           category:{id} - صفحة التصنيف وقائمته، مع category:{parent_id} للتصنيف الأب. يُرسل لكل منتج فيه تغيّر.
           brand:{id} - صفحة الماركة وقائمتها.
-          home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره.
+          home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره،
+            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه (REQ20).
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
           settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع.
           exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
@@ -1077,7 +1078,7 @@ paths:
     get:
       tags: [Catalog]
       summary: محتوى الصفحة الرئيسية
-      description: البانرات، والتصنيفات الرئيسية، والماركات، والمميزة، وآخر 12 منتجاً (م 2.7). القسم الفارغ يُرجع مصفوفة فارغة.
+      description: البانرات، والتصنيفات الرئيسية، والماركات، والمميزة، وآخر 12 منتجاً (م 2.7)، والعروض وقسم لكل تصنيف (REQ20). القسم الفارغ يُرجع مصفوفة فارغة.
       operationId: getHome
       security: [{}, {storeToken: []}]
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
@@ -1248,6 +1249,7 @@ paths:
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OffersFilter'}
         - {$ref: '#/components/parameters/OptionFilter'}
         - {$ref: '#/components/parameters/ProductSort'}
         - {$ref: '#/components/parameters/Page'}
@@ -1268,6 +1270,7 @@ paths:
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OffersFilter'}
         - {$ref: '#/components/parameters/OptionFilter'}
       responses:
         '200': {$ref: '#/components/responses/Facets'}
@@ -5041,6 +5044,11 @@ components:
       in: query
       description: '`1` للمتوفر فقط'
       schema: {type: boolean}
+    OffersFilter:
+      name: offers
+      in: query
+      description: '`1` لمنتجات العروض (is_offer) فقط (REQ20). في /products وفلاتره فقط، ويجتمع مع باقي الفلاتر والترتيب'
+      schema: {type: boolean}
     OptionFilter:
       name: opt
       in: query
@@ -5550,13 +5558,29 @@ components:
         url: {type: string, nullable: true, description: للرابط الحر}
     Home:
       type: object
-      required: [banners, categories, brands, featured, latest]
+      required: [banners, categories, brands, featured, latest, offers, category_sections]
       properties:
         banners: {type: array, items: {$ref: '#/components/schemas/Banner'}}
         categories: {type: array, items: {$ref: '#/components/schemas/CategorySummary'}}
         brands: {type: array, items: {$ref: '#/components/schemas/BrandSummary'}}
         featured: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
         latest: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/ProductCard'}}
+        offers:
+          type: array
+          maxItems: 12
+          description: منتجات العروض الظاهرة والمتوفرة (is_offer)، الأحدث إضافة أولاً (REQ20). كلها في /products?offers=1
+          items: {$ref: '#/components/schemas/ProductCard'}
+        category_sections:
+          type: array
+          description: |
+            قسم لكل تصنيف في categories وبترتيبها (REQ20). المنتجات من التصنيف وفروعه الظاهرة، المتوفر منها فقط،
+            الأحدث نشراً أولاً. التصنيف بلا منتج كهذا لا يظهر.
+          items:
+            type: object
+            required: [category, products]
+            properties:
+              category: {$ref: '#/components/schemas/CategorySummary'}
+              products: {type: array, minItems: 1, maxItems: 6, items: {$ref: '#/components/schemas/ProductCard'}}
     ProductCard:
       type: object
       description: |
@@ -6393,6 +6417,7 @@ components:
             فقط، ويسقط للموظف كباقي حقول الجملة (REQ11).
         is_visible: {type: boolean}
         is_available: {type: boolean}
+        is_offer: {type: boolean, description: 'في قسم العروض (REQ20)'}
         stock_qty:
           type: integer
           nullable: true
@@ -6430,6 +6455,7 @@ components:
         warranty_en: {type: string, maxLength: 120, nullable: true}
         is_featured: {type: boolean}
         featured_sort: {type: integer}
+        is_offer: {type: boolean, default: false, description: 'يضيف المنتج لقسم العروض (REQ20)، ويبقى في كل القوائم الأخرى. مستقل عن compare_at_price'}
         wholesale_excluded: {type: boolean}
         wholesale_min_qty: {type: integer, minimum: 1, nullable: true}
         seo_title_ar: {type: string, nullable: true}

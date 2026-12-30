@@ -35,6 +35,7 @@ class Product extends Model
         'warranty_en',
         'is_featured',
         'featured_sort',
+        'is_offer',
         'is_visible',
         'wholesale_excluded',
         'wholesale_min_qty',
@@ -60,6 +61,7 @@ class Product extends Model
         return [
             'is_featured' => 'boolean',
             'featured_sort' => 'integer',
+            'is_offer' => 'boolean',
             'is_visible' => 'boolean',
             'wholesale_excluded' => 'boolean',
             'wholesale_min_qty' => 'integer',

@@ -1591,7 +1591,7 @@ paths:
         وهو صالح 5 دقائق. يُفحص التوقيع على الرابط كاملاً، فأي تعديل عليه أو انتهاء مدته يعطي 403.
       operationId: getPrivateFile
       parameters:
-        - {name: type, in: path, required: true, schema: {type: string, enum: [receipt, trader-doc]}}
+        - {name: type, in: path, required: true, schema: {type: string, enum: [receipt, trader-doc, product-request]}}
         - {name: id, in: path, required: true, schema: {type: integer}}
         - {name: expires, in: query, required: true, schema: {type: integer}}
         - {name: signature, in: query, required: true, schema: {type: string}}
@@ -1916,6 +1916,44 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /product-requests:
+    post:
+      tags: [Account]
+      summary: طلب منتج غير موجود في المتجر (REQ20)
+      description: |
+        صورة أو وصف على الأقل، وإلا 422 على `description`. الصورة خاصة كالوصولات، ويُعاد ترميزها فلا تبقى فيها بيانات الموقع.
+        5 طلبات ناجحة كل 24 ساعة لكل حساب، ثم 429 `TOO_MANY_REQUESTS` مع `details.retry_after`.
+      operationId: createProductRequest
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: {type: string, format: binary, description: 'JPG أو PNG أو WebP حتى 5 ميغابايت و25 ميغابكسل، وأطول ضلع 7000 بكسل'}
+                description: {type: string, maxLength: 500, description: نص بلا HTML}
+                phone: {type: string, description: 'إلزامي إن لم يكن للحساب رقم، ويُحفظ على الحساب. رقم يستعمله حساب آخر 422 (كطلب التاجر)'}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
   # ───────────────────────────── السلة ─────────────────────────────
   /cart/preview:
@@ -3787,6 +3825,94 @@ paths:
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
   # ───────────────────────────── التجار ─────────────────────────────
+  /admin/product-requests:
+    get:
+      tags: [Admin Customers]
+      summary: طلبات الزبائن لمنتجات غير موجودة، الأحدث أولاً (REQ20)
+      operationId: adminListProductRequests
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/ProductRequestStatus'}
+        - name: q
+          in: query
+          description: اسم الزبون أو هاتفه أو الوصف
+          schema: {type: string, maxLength: 120}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminProductRequest'}}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [status_counts]
+                        properties:
+                          status_counts:
+                            type: object
+                            description: العدد بكل حالة لنفس البحث q، بلا status
+                            required: [new, available, declined]
+                            properties:
+                              new: {type: integer}
+                              available: {type: integer}
+                              declined: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/product-requests/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Customers]
+      summary: تغيير حالة طلب منتج (أي تغيير مسموح)
+      operationId: adminUpdateProductRequest
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {$ref: '#/components/schemas/ProductRequestStatus'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminProductRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Customers]
+      summary: حذف طلب منتج مع صورته
+      operationId: adminDeleteProductRequest
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
   /admin/traders:
     get:
       tags: [Admin Traders]
@@ -6380,7 +6506,7 @@ components:
       properties:
         pending:
           type: object
-          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, confirmed, preparing, receipts_rejected, out_for_delivery, products_pending_pricing]
+          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, confirmed, preparing, receipts_rejected, out_for_delivery, products_pending_pricing, product_requests]
           properties:
             receipts_to_review: {type: integer}
             cod_to_confirm: {type: integer}
@@ -6390,6 +6516,7 @@ components:
             receipts_rejected: {type: integer, description: 'وصل مرفوض، بانتظار وصل جديد من الزبون (AUDIT1)'}
             out_for_delivery: {type: integer, description: 'بالطريق، بانتظار تعليمه مُسلَّماً (AUDIT1)'}
             products_pending_pricing: {type: integer}
+            product_requests: {type: integer, description: 'طلبات منتجات جديدة (new) لم يُردّ عليها (REQ20)'}
             traders_pending: {type: integer, nullable: true}
         sales:
           type: object
@@ -6452,14 +6579,14 @@ components:
         id: {type: integer}
         type:
           type: string
-          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected, email.failed]
+          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected, email.failed, product_request.created]
           description: |
             email.failed (AUDIT1) لمن عنده settings.manage فقط - بريد فشل بعد كل المحاولات (عادة واجهة
             MAIL_RENDER_URL أو حساب SMTP معطّل)، مرة كل ساعة على الأكثر مهما فشل من رسائل.
             exchange_rate.* (FX1) لمن عنده settings.manage فقط - stale حين لم يُقرأ SP Today يوماً كاملاً
             (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 10% أو خرج عن الحدين (data.rate وdata.previous_rate).
             الواجهة تفتح شاشة سعر الصرف.
-        subject_type: {type: string, enum: [order, trader, exchange_rate, email_log]}
+        subject_type: {type: string, enum: [order, trader, exchange_rate, email_log, product_request]}
         subject_id: {type: integer}
         data:
           type: object
@@ -6469,11 +6596,12 @@ components:
               order.cancelled_by_customer معه refund_due أيضاً (AUDIT1).
             - trader.applied وtrader.reapplied - shop_name وcustomer_name (قد يكون null).
             - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate وreason (out_of_bounds أو jump، REQ13).
+            - product_request.created - customer_name (REQ20).
             - email.failed - type (حدث البريد مثل order.placed) وto_email وerror (مختصر).
             لا مفاتيح غيرها اليوم؛ مفتاح يُضاف لاحقاً يُذكر هنا أولاً.
           properties:
             number: {type: string, example: SL-10001, description: order.*}
-            customer_name: {type: string, nullable: true, description: 'order.* (اسم المستلم في الطلب) وtrader.* (اسم صاحب الحساب)'}
+            customer_name: {type: string, nullable: true, description: 'order.* (اسم المستلم في الطلب) وtrader.* وproduct_request.created (اسم صاحب الحساب)'}
             total: {allOf: [{$ref: '#/components/schemas/Money'}], description: order.* - إجمالي الطلب بالدولار}
             shop_name: {type: string, description: trader.*}
             rate: {type: string, nullable: true, example: '155.25', description: 'exchange_rate.* - ليرة جديدة لكل دولار'}
@@ -6880,6 +7008,27 @@ components:
             blocked_reason: {type: string, nullable: true, description: لمن يملك customers.block فقط}
             blocked_by: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true}
             blocked_at: {type: string, format: date-time, nullable: true}
+    ProductRequestStatus:
+      type: string
+      enum: [new, available, declined]
+      description: new جديد، available وفّرناه، declined لا نستطيع توفيره
+    AdminProductRequest:
+      type: object
+      required: [id, description, image_url, customer, status, created_at]
+      properties:
+        id: {type: integer}
+        description: {type: string, nullable: true}
+        image_url: {type: string, format: uri, nullable: true, description: رابط موقّع لـ 5 دقائق، وnull بلا صورة}
+        customer:
+          type: object
+          description: بيانات الحساب الآن
+          required: [id, name, phone]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+            phone: {type: string, nullable: true}
+        status: {$ref: '#/components/schemas/ProductRequestStatus'}
+        created_at: {type: string, format: date-time}
     AdminTraderListItem:
       type: object
       required: [id, name, email, shop_name, governorate_name, status, source, decided_by, orders_count, wholesale_total]

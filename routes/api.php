@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Store\CatalogController;
 use App\Http\Controllers\Api\V1\Store\CheckoutController;
 use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\OrderController;
+use App\Http\Controllers\Api\V1\Store\ProductRequestController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
@@ -115,7 +116,10 @@ Route::middleware('store.auth')->controller(OrderController::class)->prefix('ord
     Route::get('{number}/receipts/{id}', 'receiptUrl')->whereNumber('id')->name('receipts.show');
 });
 
-// Private files (receipts, trader documents) behind a five-minute signed link.
+// A product the store does not have (REQ20): 5 a day per account, counted by ProductRequestService.
+Route::post('product-requests', [ProductRequestController::class, 'store'])->middleware('store.auth')->name('store.product-requests.store');
+
+// Private files (receipts, trader documents, pictures of product requests) behind a five-minute signed link.
 Route::get('files/{type}/{id}', [FileController::class, 'show'])
     ->middleware('signed')
     ->where('type', implode('|', PrivateFileService::TYPES))

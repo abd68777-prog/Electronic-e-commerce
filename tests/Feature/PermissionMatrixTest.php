@@ -11,6 +11,7 @@ use App\Models\OptionValue;
 use App\Models\Order;
 use App\Models\PaymentReceipt;
 use App\Models\ProductImage;
+use App\Models\ProductRequest;
 use App\Models\Testimonial;
 use App\Models\User;
 use App\Models\Variant;
@@ -146,6 +147,9 @@ function adminRouteMatrix(): array
         'PUT admin/testimonials/sort' => ['PUT', 'admin/testimonials/sort', ['content.manage']],
         'PATCH admin/testimonials/{testimonial}' => ['PATCH', 'admin/testimonials/{testimonial}', ['content.manage']],
         'DELETE admin/testimonials/{testimonial}' => ['DELETE', 'admin/testimonials/{testimonial}', ['content.manage']],
+        'GET admin/product-requests' => ['GET', 'admin/product-requests', ['orders.manage']],
+        'PATCH admin/product-requests/{productRequest}' => ['PATCH', 'admin/product-requests/{productRequest}', ['orders.manage']],
+        'DELETE admin/product-requests/{productRequest}' => ['DELETE', 'admin/product-requests/{productRequest}', ['orders.manage']],
         'GET admin/traders' => ['GET', 'admin/traders', ['traders.manage']],
         'GET admin/traders/{id}' => ['GET', 'admin/traders/{id}', ['traders.manage']],
         'POST admin/traders/{id}/approve' => ['POST', 'admin/traders/{id}/approve', ['traders.manage']],
@@ -183,6 +187,7 @@ dataset('protected store routes', [
     'PUT me/email' => ['PUT', 'me/email'],
     'GET me/trader' => ['GET', 'me/trader'],
     'POST me/trader-application' => ['POST', 'me/trader-application'],
+    'POST product-requests' => ['POST', 'product-requests'],
     'GET orders' => ['GET', 'orders'],
     'POST orders' => ['POST', 'orders'],
     'GET orders/{number}' => ['GET', 'orders/{number}'],
@@ -233,6 +238,7 @@ function matrixUrl(string $uri): string
         'governorate' => fn () => Governorate::factory()->create()->id,
         'order' => fn () => Order::factory()->create()->id,
         'product' => fn () => Variant::factory()->create()->product_id,
+        'productRequest' => fn () => ProductRequest::factory()->create()->id,
         'testimonial' => fn () => Testimonial::factory()->create()->id,
         'variant' => fn () => Variant::factory()->create()->id,
         'key' => 'about',

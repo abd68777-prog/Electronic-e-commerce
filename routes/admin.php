@@ -18,6 +18,7 @@ use App\Http\Controllers\Api\V1\Admin\OrderController;
 use App\Http\Controllers\Api\V1\Admin\PageController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\ProductRequestController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
 use App\Http\Controllers\Api\V1\Admin\TestimonialController;
@@ -168,6 +169,14 @@ Route::middleware('admin.auth')->controller(CustomerController::class)->prefix('
             Route::put('{id}/email', 'changeEmail')->name('email');
         });
         Route::post('{id}/convert-to-trader', 'convertToTrader')->middleware('can:'.Abilities::TRADERS_MANAGE)->name('convert-to-trader');
+    });
+
+// Products customers asked for (REQ20).
+Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(ProductRequestController::class)
+    ->prefix('product-requests')->name('product-requests.')->whereNumber('productRequest')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::patch('{productRequest}', 'update')->name('update');
+        Route::delete('{productRequest}', 'destroy')->name('destroy');
     });
 
 // Traders. {id} is the user's id.

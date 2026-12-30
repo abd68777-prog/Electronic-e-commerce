@@ -5,9 +5,11 @@ namespace App\Services;
 use App\Auth\Abilities;
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\ProductRequestStatus;
 use App\Enums\TraderStatus;
 use App\Models\Order;
 use App\Models\Product;
+use App\Models\ProductRequest;
 use App\Models\TraderProfile;
 use App\Models\User;
 use App\Services\Orders\AdminOrderService;
@@ -85,6 +87,7 @@ class DashboardService
             'out_for_delivery' => $count(OrderStatus::OutForDelivery),
             // As the products list filter pending_pricing: an active variant without a retail price.
             'products_pending_pricing' => Product::query()->whereHas('activeVariants', fn ($variant) => $variant->whereNull('retail_price'))->count(),
+            'product_requests' => ProductRequest::query()->where('status', ProductRequestStatus::New)->count(),
             'traders_pending' => $user->can(Abilities::TRADERS_MANAGE)
                 ? TraderProfile::query()->where('status', TraderStatus::Pending)->count()
                 : null,

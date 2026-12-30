@@ -14,8 +14,9 @@ Artisan::command('inspire', function () {
 Schedule::command('backup:run')->dailyAt('03:00')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 Schedule::command('backup:clean')->dailyAt('03:30')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 
-// The USD rate in Syrian pounds from SP Today (FX1).
-Schedule::command('exchange-rate:fetch')->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
+// The USD rate in Syrian pounds from SP Today (FX1). Its free plan answers 100 requests a month: three
+// a day are 93 at most, and the rest is for the owner's "read now".
+Schedule::command('exchange-rate:fetch')->cron('0 10,14,18 * * *')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 
 // Banners that started or ended: the store's home page is refreshed.
 Schedule::command('banners:revalidate')->everyMinute()->withoutOverlapping()->onOneServer();

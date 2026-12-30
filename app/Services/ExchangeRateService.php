@@ -27,7 +27,7 @@ use Throwable;
  * The USD rate in new Syrian pounds (FX1). Prices stay in USD; every pound amount is converted
  * from its USD amount at the current rate and rounded up to config smartlife.exchange_rate.syp_step.
  *
- * The rate is the SP Today USD sell rate in Damascus (read every 30 minutes, plus an optional
+ * The rate is the SP Today USD sell rate in Damascus (read three times a day, plus an optional
  * margin), or a manual rate the owner sets. A change revalidates the storefront tag
  * exchange-rate. Scoped: the current rate is read once per request or job.
  */

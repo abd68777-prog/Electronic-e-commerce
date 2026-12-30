@@ -5,7 +5,7 @@ use App\Models\AdminNotificationRead;
 use App\Models\User;
 use Illuminate\Console\Scheduling\Schedule;
 
-it('schedules the backups, the pruning and the token cleanup in Damascus time', function () {
+it('schedules the backups, the exchange rate, the pruning and the token cleanup in Damascus time', function () {
     $events = collect(app(Schedule::class)->events())->mapWithKeys(fn ($event) => [
         trim(str($event->command)->after('artisan')->replace(["'", '"'], '')) => [$event->expression, $event->timezone],
     ]);
@@ -13,6 +13,7 @@ it('schedules the backups, the pruning and the token cleanup in Damascus time', 
     expect($events->all())->toMatchArray([
         'backup:run' => ['0 3 * * *', 'Asia/Damascus'],
         'backup:clean' => ['30 3 * * *', 'Asia/Damascus'],
+        'exchange-rate:fetch' => ['0 10,14,18 * * *', 'Asia/Damascus'],
         'model:prune' => ['0 4 * * *', 'Asia/Damascus'],
         'queue:prune-failed --hours=168' => ['0 0 * * 0', 'Asia/Damascus'],
         'sanctum:prune-expired --hours=24' => ['0 0 * * *', 'Asia/Damascus'],

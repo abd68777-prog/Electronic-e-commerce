@@ -62,7 +62,7 @@ return [
 
     /*
     | Prices are in USD and also shown in new Syrian pounds (FX1). The USD sell rate in Damascus is
-    | read from SP Today every 30 minutes; pound amounts are rounded up to syp_step.
+    | read from SP Today three times a day; pound amounts are rounded up to syp_step.
     */
     'exchange_rate' => [
         'url' => env('SPTODAY_API_URL', 'https://api-v2.sp-today.com/api/v1/currencies'),

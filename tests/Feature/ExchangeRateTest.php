@@ -112,6 +112,20 @@ it('keeps the rate in use when SP Today cannot be read', function (Closure $setu
     'an unlikely rate' => [fn () => fakeSpToday(0)],
 ]);
 
+it('does not spend an SP Today request while the store uses a manual rate', function () {
+    fakeSpToday(160);
+    app(ExchangeRateService::class)->update(['mode' => 'manual', 'manual_rate' => '142.75']);
+
+    $this->artisan('exchange-rate:fetch')->assertSuccessful();
+
+    Http::assertNothingSent();
+    expect(app(ExchangeRateService::class)->rate())->toBe('142.75');
+
+    app(ExchangeRateService::class)->update(['mode' => 'auto']);
+    $this->artisan('exchange-rate:fetch')->assertSuccessful();
+    expect(app(ExchangeRateService::class)->rate())->toBe('160.00');
+});
+
 it('refuses a jump above 10%, notifies the owner only, and applies it only when the owner confirms', function () {
     useRate('155.00');
     fakeSpToday(171);

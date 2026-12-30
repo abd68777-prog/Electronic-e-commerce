@@ -11,7 +11,8 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Reads the USD rate from SP Today (scheduled every 30 minutes). A failure keeps the rate in use
+ * Reads the USD rate from SP Today (scheduled three times a day). With a manual rate it reads
+ * nothing, to spare the monthly requests of the plan. A failure keeps the rate in use
  * and is logged; after stale_hours without a good reading the owner is notified.
  */
 #[Signature('exchange-rate:fetch')]
@@ -21,7 +22,9 @@ class FetchExchangeRate extends Command
     public function handle(ExchangeRateService $rates): int
     {
         if ($rates->settings()['mode'] === 'manual') {
-            $this->info('The store uses a manual rate.');
+            $this->info('The store uses a manual rate: SP Today is not read.');
+
+            return self::SUCCESS;
         }
 
         try {

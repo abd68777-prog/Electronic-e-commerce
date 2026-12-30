@@ -27,6 +27,7 @@ class HomeResource extends JsonResource
                 'category' => CategorySummaryResource::make($section['category'])->resolve($request),
                 'products' => ProductCardResource::collection($section['products'])->resolve($request),
             ], $this->resource['category_sections']),
+            'testimonials' => TestimonialResource::collection($this->resource['testimonials'])->resolve($request),
         ];
     }
 }

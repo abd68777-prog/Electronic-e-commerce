@@ -8,6 +8,8 @@ use App\Models\Banner;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Testimonial;
+use App\Services\TestimonialService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -33,7 +35,7 @@ class CatalogPageService
     /** With fewer best sellers than this the home page shows none. */
     public const MIN_BEST_SELLERS = 4;
 
-    public function __construct(private readonly ProductListingService $listing, private readonly BestSellers $bestSellers) {}
+    public function __construct(private readonly ProductListingService $listing, private readonly BestSellers $bestSellers, private readonly TestimonialService $testimonials) {}
 
     /**
      * @return array{
@@ -44,7 +46,8 @@ class CatalogPageService
      *     latest: Collection<int, Product>,
      *     offers: Collection<int, Product>,
      *     best_sellers: Collection<int, Product>,
-     *     category_sections: list<array{category: Category, products: Collection<int, Product>}>
+     *     category_sections: list<array{category: Category, products: Collection<int, Product>}>,
+     *     testimonials: Collection<int, Testimonial>
      * }
      */
     public function home(): array
@@ -62,6 +65,7 @@ class CatalogPageService
             'brands' => Brand::query()->where('is_visible', true)->orderBy('sort')->orderBy('id')->get(),
             ...$lists,
             'category_sections' => $this->categorySections($categories),
+            'testimonials' => $this->testimonials->forHome(),
         ];
     }
 

@@ -13,8 +13,9 @@ final class ImageUrls
     /**
      * A general upload (category image, brand logo…) is a single WebP (see /admin/uploads). On the
      * local disk the three sizes are the same URL; Cloudinary scales it to 320, 800 and 1600 at most.
+     * width and height are the stored file's when its name carries them (UploadService), else null.
      *
-     * @return array{sm: string, md: string, lg: string, width: null, height: null}|null
+     * @return array{sm: string, md: string, lg: string, width: int|null, height: int|null}|null
      */
     public static function fromUpload(?string $path): ?array
     {
@@ -24,13 +25,14 @@ final class ImageUrls
 
         $store = app(MediaStore::class);
         $sizes = ProductImageFiles::SIZES;
+        $hasSize = preg_match('/-(\d+)x(\d+)\.webp$/', $path, $size) === 1;
 
         return [
             'sm' => $store->url($path, $sizes['sm']),
             'md' => $store->url($path, $sizes['md']),
             'lg' => $store->url($path, $sizes['lg']),
-            'width' => null,
-            'height' => null,
+            'width' => $hasSize ? (int) $size[1] : null,
+            'height' => $hasSize ? (int) $size[2] : null,
         ];
     }
 

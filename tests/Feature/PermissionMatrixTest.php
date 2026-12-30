@@ -11,6 +11,7 @@ use App\Models\OptionValue;
 use App\Models\Order;
 use App\Models\PaymentReceipt;
 use App\Models\ProductImage;
+use App\Models\Testimonial;
 use App\Models\User;
 use App\Models\Variant;
 use Illuminate\Routing\Route as RoutingRoute;
@@ -140,6 +141,11 @@ function adminRouteMatrix(): array
         'POST admin/staff/{id}/disable' => ['POST', 'admin/staff/{id}/disable', ['staff.manage']],
         'POST admin/staff/{id}/enable' => ['POST', 'admin/staff/{id}/enable', ['staff.manage']],
         'POST admin/staff/{id}/resend-invite' => ['POST', 'admin/staff/{id}/resend-invite', ['staff.manage']],
+        'GET admin/testimonials' => ['GET', 'admin/testimonials', ['content.manage']],
+        'POST admin/testimonials' => ['POST', 'admin/testimonials', ['content.manage']],
+        'PUT admin/testimonials/sort' => ['PUT', 'admin/testimonials/sort', ['content.manage']],
+        'PATCH admin/testimonials/{testimonial}' => ['PATCH', 'admin/testimonials/{testimonial}', ['content.manage']],
+        'DELETE admin/testimonials/{testimonial}' => ['DELETE', 'admin/testimonials/{testimonial}', ['content.manage']],
         'GET admin/traders' => ['GET', 'admin/traders', ['traders.manage']],
         'GET admin/traders/{id}' => ['GET', 'admin/traders/{id}', ['traders.manage']],
         'POST admin/traders/{id}/approve' => ['POST', 'admin/traders/{id}/approve', ['traders.manage']],
@@ -227,6 +233,7 @@ function matrixUrl(string $uri): string
         'governorate' => fn () => Governorate::factory()->create()->id,
         'order' => fn () => Order::factory()->create()->id,
         'product' => fn () => Variant::factory()->create()->product_id,
+        'testimonial' => fn () => Testimonial::factory()->create()->id,
         'variant' => fn () => Variant::factory()->create()->id,
         'key' => 'about',
         'id' => fn () => match (true) {

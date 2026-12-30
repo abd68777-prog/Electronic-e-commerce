@@ -17,14 +17,14 @@ enum AuditKind: string
     private const ACTIONS = [
         'create' => [
             'product.created', 'product.duplicated', 'product.images_uploaded', 'category.created', 'brand.created',
-            'option_type.created', 'option_value.created', 'coupon.created', 'banner.created', 'district.created',
+            'option_type.created', 'option_value.created', 'coupon.created', 'banner.created', 'testimonial.created', 'district.created',
             'staff.invited', 'order.note_added',
         ],
         'update' => [
             'product.updated', 'product.options_updated', 'product_image.updated', 'product_image.sorted', 'variant.updated',
             'price.updated', 'price.category_updated', 'category.updated', 'category.sorted', 'brand.updated', 'brand.sorted',
             'option_type.updated', 'option_type.sorted', 'option_value.updated', 'option_value.sorted', 'coupon.updated',
-            'banner.updated', 'banner.sorted', 'page.updated', 'governorate.updated', 'district.updated', 'district.sorted',
+            'banner.updated', 'banner.sorted', 'testimonial.updated', 'testimonial.sorted', 'page.updated', 'governorate.updated', 'district.updated', 'district.sorted',
             'district.merged', 'district.text_restored', 'customer.email_changed', 'staff.updated', 'staff.email_changed',
             'staff.invite_resent', 'staff.invite_link_copied', 'account.password_changed', 'account.password_reset_by_server',
             'settings.store_updated', 'settings.payments_updated', 'settings.shamcash_updated',
@@ -38,7 +38,7 @@ enum AuditKind: string
         ],
         'remove' => [
             'product.deleted', 'product_image.deleted', 'category.deleted', 'brand.deleted', 'option_type.deleted',
-            'option_value.deleted', 'coupon.deleted', 'banner.deleted', 'district.deleted', 'district.text_ignored',
+            'option_value.deleted', 'coupon.deleted', 'banner.deleted', 'testimonial.deleted', 'district.deleted', 'district.text_ignored',
             'order.cancel', 'order.reject_receipt', 'trader.rejected', 'trader.suspended', 'customer.blocked',
             'staff.disabled', 'staff.invite_cancelled',
         ],

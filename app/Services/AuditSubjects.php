@@ -13,6 +13,7 @@ use App\Models\Order;
 use App\Models\Page;
 use App\Models\Product;
 use App\Models\ProductImage;
+use App\Models\Testimonial;
 use App\Models\User;
 use App\Models\Variant;
 use Illuminate\Database\Eloquent\Model;
@@ -40,6 +41,7 @@ class AuditSubjects
         'coupon' => Coupon::class,
         'page' => Page::class,
         'banner' => Banner::class,
+        'testimonial' => Testimonial::class,
         'governorate' => Governorate::class,
         'district' => District::class,
         'user' => User::class,
@@ -57,7 +59,7 @@ class AuditSubjects
     /** The rows that remove an item for good: every *.deleted, and a cancelled invitation (the staff account goes). */
     private const DELETION_ACTIONS = [
         'product.deleted', 'product_image.deleted', 'category.deleted', 'brand.deleted', 'option_type.deleted',
-        'option_value.deleted', 'coupon.deleted', 'banner.deleted', 'district.deleted', 'staff.invite_cancelled',
+        'option_value.deleted', 'coupon.deleted', 'banner.deleted', 'testimonial.deleted', 'district.deleted', 'staff.invite_cancelled',
     ];
 
     /** The relations a name needs. */
@@ -146,6 +148,7 @@ class AuditSubjects
             $model instanceof Page => $model->title_ar,
             $model instanceof OptionValue => $model->label_ar,
             $model instanceof Banner => $model->alt_ar,
+            $model instanceof Testimonial => $model->name ?? Str::limit((string) $model->text, 60),
             $model instanceof ProductImage => $model->product?->name_ar,
             $model instanceof Variant => implode(' - ', array_filter([$model->product?->name_ar, $model->values->pluck('label_ar')->implode(' / ')])),
             default => $model->getAttribute('name_ar'),

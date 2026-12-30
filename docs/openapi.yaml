@@ -127,7 +127,7 @@ x-revalidate:
           category:{id} - صفحة التصنيف وقائمته، مع category:{parent_id} للتصنيف الأب. يُرسل لكل منتج فيه تغيّر.
           brand:{id} - صفحة الماركة وقائمتها.
           home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره،
-            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه (REQ20).
+            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه، وآراء الزبائن (REQ20).
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
           settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع، وشريط الإعلانات عند حفظه وبدايته ونهايته (REQ20).
           exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
@@ -4374,7 +4374,7 @@ paths:
                 file: {type: string, format: binary}
                 purpose:
                   type: string
-                  enum: [editor, category, brand, banner, page, store_logo, shamcash_qr]
+                  enum: [editor, category, brand, banner, page, store_logo, shamcash_qr, testimonial]
       responses:
         '201':
           description: تم
@@ -4465,6 +4465,91 @@ paths:
       tags: [Admin Content]
       summary: حذف بانر
       operationId: adminDeleteBanner
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/testimonials:
+    get:
+      tags: [Admin Content]
+      summary: آراء الزبائن، كلها بالترتيب المحفوظ (REQ20)
+      operationId: adminListTestimonials
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminTestimonial'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Content]
+      summary: إضافة رأي (يصير الأول)
+      operationId: adminCreateTestimonial
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminTestimonialInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminTestimonial'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/testimonials/sort:
+    put:
+      tags: [Admin Content]
+      summary: ترتيب آراء الزبائن
+      operationId: adminSortTestimonials
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/testimonials/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Content]
+      summary: تعديل رأي أو إيقافه
+      operationId: adminUpdateTestimonial
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminTestimonialInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminTestimonial'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Content]
+      summary: حذف رأي مع صورته
+      operationId: adminDeleteTestimonial
       x-ability: content.manage
       security: [{adminToken: []}]
       responses:
@@ -5334,6 +5419,15 @@ components:
             required: [data]
             properties:
               data: {$ref: '#/components/schemas/AdminBanner'}
+    AdminTestimonial:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminTestimonial'}
     AdminPage:
       description: OK
       content:
@@ -5608,7 +5702,7 @@ components:
         url: {type: string, nullable: true, description: للرابط الحر}
     Home:
       type: object
-      required: [banners, categories, brands, featured, latest, offers, category_sections, best_sellers]
+      required: [banners, categories, brands, featured, latest, offers, category_sections, best_sellers, testimonials]
       properties:
         banners: {type: array, items: {$ref: '#/components/schemas/Banner'}}
         categories: {type: array, items: {$ref: '#/components/schemas/CategorySummary'}}
@@ -5638,6 +5732,19 @@ components:
             الأكثر مبيعاً في آخر 90 يوماً من المنتجات الظاهرة والمتوفرة (REQ20). فارغة ما دام المؤهل أقل من 4 منتجات.
             لا وسم عند تغيّر الطلبات، والترتيب محفوظ على الخادم حتى ساعة. القائمة كلها في /products?best_sellers=1
           items: {$ref: '#/components/schemas/ProductCard'}
+        testimonials:
+          type: array
+          maxItems: 20
+          description: آراء الزبائن الفعّالة بالترتيب المحفوظ (REQ20). في كل رأي نص أو صورة على الأقل.
+          items: {$ref: '#/components/schemas/Testimonial'}
+    Testimonial:
+      type: object
+      required: [id, name, text, image]
+      properties:
+        id: {type: integer}
+        name: {type: string, nullable: true}
+        text: {type: string, nullable: true, description: نص عادي قد يكون فيه أسطر}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: 'بلا قص، وفيها width وheight (قد تكون طويلة)'}
     ProductCard:
       type: object
       description: |
@@ -6966,6 +7073,24 @@ components:
                 mobile_ar: {$ref: '#/components/schemas/Image'}
                 desktop_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
                 mobile_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    AdminTestimonialInput:
+      type: object
+      description: |
+        رأي زبون (REQ20)، نسخة واحدة للغتين كما كتبه. يلزمه نص أو صورة، وبلا الاثنين (بعد تطبيق PATCH أيضاً) 422 على text.
+      properties:
+        name: {type: string, maxLength: 60, nullable: true}
+        text: {type: string, maxLength: 600, nullable: true, description: نص بلا HTML، والأسطر محفوظة}
+        image_path: {type: string, nullable: true, description: من /admin/uploads بـ purpose=testimonial}
+        is_active: {type: boolean, default: true}
+    AdminTestimonial:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTestimonialInput'}
+        - type: object
+          required: [id, sort, is_active, image]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: فيها width وheight}
     AdminPageInput:
       type: object
       description: content_ar إلزامي إلا في contact (محتواها بيانات التواصل في إعدادات المتجر).

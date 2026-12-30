@@ -20,6 +20,7 @@ use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
+use App\Http\Controllers\Api\V1\Admin\TestimonialController;
 use App\Http\Controllers\Api\V1\Admin\TraderController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
@@ -198,7 +199,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::LOCATIONS_MANAGE])->controlle
     });
 });
 
-// Content: banners and the static pages.
+// Content: banners, customer reviews and the static pages.
 Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(function () {
     Route::controller(BannerController::class)->prefix('banners')->name('banners.')->group(function () {
         Route::get('/', 'index')->name('index');
@@ -206,6 +207,14 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(funct
         Route::put('sort', 'sort')->name('sort');
         Route::patch('{banner}', 'update')->whereNumber('banner')->name('update');
         Route::delete('{banner}', 'destroy')->whereNumber('banner')->name('destroy');
+    });
+
+    Route::controller(TestimonialController::class)->prefix('testimonials')->name('testimonials.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::patch('{testimonial}', 'update')->whereNumber('testimonial')->name('update');
+        Route::delete('{testimonial}', 'destroy')->whereNumber('testimonial')->name('destroy');
     });
 
     Route::controller(PageController::class)->prefix('pages')->name('pages.')->group(function () {

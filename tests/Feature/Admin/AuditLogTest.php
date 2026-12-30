@@ -297,10 +297,10 @@ describe('names, kinds and the export (REQ13)', function () {
     it('gives a kind to every action the panel logs', function () {
         $actions = collect(File::allFiles(app_path()))
             ->flatMap(fn ($file) => preg_match_all("/(?:audit->log\\w*\\(AuditType::\\w+, [^']*|this->save\\(SettingsService::\\w+, |\\? |: |=> )'([a-z_]+\\.[a-z_]+)'/", $file->getContents(), $found) ? $found[1] : [])
-            ->filter(fn (string $action) => preg_match('/^(order\\.(advance|cancel|confirm|reject_receipt|revert|fraud_removed|note_added)|(product|product_image|variant|price|category|brand|option_type|option_value|coupon|banner|page|governorate|district|customer|staff|account|settings)\\.[a-z_]+)$/', $action) === 1)
+            ->filter(fn (string $action) => preg_match('/^(order\\.(advance|cancel|confirm|reject_receipt|revert|fraud_removed|note_added)|(product|product_image|variant|price|category|brand|option_type|option_value|coupon|banner|testimonial|page|governorate|district|customer|staff|account|settings)\\.[a-z_]+)$/', $action) === 1)
             ->reject(fn (string $name) => in_array($name, ['product.images', 'category.parent', 'staff.current_password_wrong', 'staff.cannot_disable_owner'], true))
             ->merge(['trader.approved', 'trader.reactivated', 'trader.converted', 'trader.rejected', 'trader.suspended'])
-            ->merge(array_map(fn (string $subject) => "{$subject}.sorted", ['brand', 'category', 'option_type', 'option_value', 'product_image', 'banner', 'district']))
+            ->merge(array_map(fn (string $subject) => "{$subject}.sorted", ['brand', 'category', 'option_type', 'option_value', 'product_image', 'banner', 'testimonial', 'district']))
             ->unique();
 
         expect($actions->count())->toBeGreaterThan(60)

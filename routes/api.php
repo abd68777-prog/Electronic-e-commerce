@@ -39,10 +39,11 @@ Route::middleware('store.optional')->controller(CatalogController::class)->group
     Route::get('products/{slug}', 'product')->name('store.products.show');
 });
 
-// Search: 60 requests a minute per IP for results and facets, 120 for suggestions.
+// Search: 60 requests a minute per IP for results and facets (the storefront server has its own
+// allowance, REQ20), 120 for suggestions.
 Route::middleware('store.optional')->controller(SearchController::class)->prefix('search')->name('store.search.')->group(function () {
-    Route::get('/', 'index')->middleware('throttle:store-search')->name('index');
-    Route::get('facets', 'facets')->middleware('throttle:store-search')->name('facets');
+    Route::get('/', 'index')->middleware('throttle:storefront-search')->name('index');
+    Route::get('facets', 'facets')->middleware('throttle:storefront-search')->name('facets');
     Route::get('suggest', 'suggest')->middleware('throttle:store-suggest')->name('suggest');
 });
 

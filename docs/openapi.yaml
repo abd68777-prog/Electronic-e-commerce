@@ -1313,11 +1313,15 @@ paths:
     get:
       tags: [Search]
       summary: نتائج البحث بالاسم العربي والإنجليزي ورقم الموديل
-      description: الترتيب الافتراضي داخل النتائج المتوفر أولاً ثم درجة التطابق ثم الأحدث، ما لم يُرسل `sort` (ت 4.9).
+      description: |
+        الترتيب الافتراضي داخل النتائج المتوفر أولاً ثم درجة التطابق ثم الأحدث، ما لم يُرسل `sort` (ت 4.9).
+        الحد (REQ20) - 60 طلباً بالدقيقة لكل IP، ولخادم المتجر بمفتاحه (ترويسة X-Storefront-Key) 600 بالدقيقة مجتمعة.
+        /search و/search/facets كلٌّ له عدّاده.
       operationId: search
       security: [{}, {storeToken: []}]
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/StorefrontKey'}
         - {$ref: '#/components/parameters/SearchQuery'}
         - {$ref: '#/components/parameters/BrandFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
@@ -1342,6 +1346,7 @@ paths:
       security: [{}, {storeToken: []}]
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/StorefrontKey'}
         - {$ref: '#/components/parameters/SearchQuery'}
         - {$ref: '#/components/parameters/BrandFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
@@ -1350,6 +1355,8 @@ paths:
         - {$ref: '#/components/parameters/OptionFilter'}
       responses:
         '200': {$ref: '#/components/responses/Facets'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
   /search/suggest:
     get:
@@ -4997,6 +5004,15 @@ components:
       in: query
       required: true
       schema: {type: string, minLength: 2, maxLength: 100}
+    StorefrontKey:
+      name: X-Storefront-Key
+      in: header
+      required: false
+      description: |
+        يعرّف خادم المتجر نفسه (REQ20) - القيمة سرّ مشترك يُحفظ في STOREFRONT_KEY على خادم الـ API وخادم المتجر، ولا
+        يصل للمتصفح أبداً. المفتاح الصحيح يعطي /search و/search/facets حداً مستقلاً (600 بالدقيقة لكل مسار) لا يُحسب على
+        IP. المفتاح الخاطئ أو الغائب ليس خطأ - يبقى حد الزائر العادي. باقي المسارات تتجاهل الترويسة.
+      schema: {type: string}
     CategoryFilter:
       name: category
       in: query

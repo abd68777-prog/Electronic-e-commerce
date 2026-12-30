@@ -6,11 +6,13 @@ use App\Exceptions\ApiException;
 use App\Exceptions\ExchangeRateRejected;
 use App\Exceptions\ExchangeRateUnavailable;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Admin\Settings\AnnouncementSettingsRequest;
 use App\Http\Requests\Admin\Settings\ExchangeRateRefreshRequest;
 use App\Http\Requests\Admin\Settings\ExchangeRateSettingsRequest;
 use App\Http\Requests\Admin\Settings\PaymentSettingsRequest;
 use App\Http\Requests\Admin\Settings\ShamcashSettingsRequest;
 use App\Http\Requests\Admin\Settings\StoreSettingsRequest;
+use App\Http\Resources\Admin\AnnouncementSettingsResource;
 use App\Http\Resources\Admin\ExchangeRateSettingsResource;
 use App\Http\Resources\Admin\PaymentSettingsResource;
 use App\Http\Resources\Admin\ShamcashSettingsResource;
@@ -19,7 +21,7 @@ use App\Services\ExchangeRateService;
 use App\Services\SettingsAdminService;
 
 /**
- * Store info, payment methods, the ShamCash account and the exchange rate (settings.manage).
+ * Store info, payment methods, the ShamCash account, the announcement bar and the exchange rate (settings.manage).
  */
 class SettingsController extends Controller
 {
@@ -56,6 +58,16 @@ class SettingsController extends Controller
     public function updateShamcash(ShamcashSettingsRequest $request): ShamcashSettingsResource
     {
         return ShamcashSettingsResource::make($this->settings->updateShamcash($request->validated()));
+    }
+
+    public function announcement(): AnnouncementSettingsResource
+    {
+        return AnnouncementSettingsResource::make($this->settings->announcement());
+    }
+
+    public function updateAnnouncement(AnnouncementSettingsRequest $request): AnnouncementSettingsResource
+    {
+        return AnnouncementSettingsResource::make($this->settings->updateAnnouncement($request->validated()));
     }
 
     public function exchangeRate(): ExchangeRateSettingsResource

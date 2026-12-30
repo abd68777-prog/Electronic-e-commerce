@@ -45,6 +45,7 @@ class PublicSettingsResource extends JsonResource
                 'title' => $this->localized($page->title_ar, $page->title_en),
             ], $this->resource['pages']),
             'payment_methods' => array_map(fn (PaymentMethod $method) => $method->value, $this->resource['payment_methods']),
+            'announcement' => $this->resource['announcement'],
             'currency' => [
                 'exchange_rate' => $rate['rate'],
                 'updated_at' => $rate['updated_at'],

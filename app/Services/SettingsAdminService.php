@@ -8,13 +8,14 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 /**
- * The store's settings in the panel: store info, payment methods and the ShamCash account, kept
- * by SettingsService. Each PUT replaces the whole group (fields not sent become empty). At least
+ * The store's settings in the panel: store info, payment methods, the ShamCash account and the
+ * announcement bar, kept by SettingsService. Each PUT replaces the whole group (fields not sent become
+ * empty, or their default for the announcement bar). At least
  * one payment method stays on, and ShamCash can be turned on only once its account is saved.
  */
 class SettingsAdminService
 {
-    public function __construct(private readonly ContentAdminService $content, private readonly SettingsService $settings, private readonly AuditLogger $audit) {}
+    public function __construct(private readonly ContentAdminService $content, private readonly SettingsService $settings, private readonly AuditLogger $audit, private readonly AnnouncementService $announcement) {}
 
     /**
      * @return array<string, mixed>
@@ -105,6 +106,25 @@ class SettingsAdminService
         ]);
 
         return $this->shamcash();
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function announcement(): array
+    {
+        return $this->announcement->current();
+    }
+
+    /**
+     * @param  array<string, mixed>  $data  Validated AnnouncementSettings
+     * @return array<string, mixed>
+     */
+    public function updateAnnouncement(array $data): array
+    {
+        $this->save(SettingsService::ANNOUNCEMENT, 'settings.announcement_updated', $this->announcement->normalize($data));
+
+        return $this->announcement();
     }
 
     /**

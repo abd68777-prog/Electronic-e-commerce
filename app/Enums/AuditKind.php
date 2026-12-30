@@ -28,6 +28,7 @@ enum AuditKind: string
             'district.merged', 'district.text_restored', 'customer.email_changed', 'staff.updated', 'staff.email_changed',
             'staff.invite_resent', 'staff.invite_link_copied', 'account.password_changed', 'account.password_reset_by_server',
             'settings.store_updated', 'settings.payments_updated', 'settings.shamcash_updated',
+            'settings.announcement_updated',
             'settings.exchange_rate_updated', 'settings.exchange_rate_refreshed',
         ],
         'status' => [

@@ -17,7 +17,7 @@ Schedule::command('backup:clean')->dailyAt('03:30')->timezone('Asia/Damascus')->
 // The USD rate in Syrian pounds from SP Today (FX1).
 Schedule::command('exchange-rate:fetch')->everyThirtyMinutes()->withoutOverlapping()->onOneServer();
 
-// Banners that started or ended: the store's home page is refreshed.
+// Banners and the announcement bar that started or ended: the store's pages are refreshed.
 Schedule::command('banners:revalidate')->everyMinute()->withoutOverlapping()->onOneServer();
 
 // Panel notifications older than 90 days (AdminNotification::prunable).

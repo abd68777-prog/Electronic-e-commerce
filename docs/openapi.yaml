@@ -129,7 +129,7 @@ x-revalidate:
           home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره،
             أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه (REQ20).
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
-          settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع.
+          settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع، وشريط الإعلانات عند حفظه وبدايته ونهايته (REQ20).
           exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
           والبحث) و/settings/public. السلة والـ checkout والطلبات لا تُخزَّن فلا تحتاجه.
         example: [product:12, category:3, category:1, brand:5, home]
@@ -4584,6 +4584,38 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
+  /admin/settings/announcement:
+    get:
+      tags: [Admin Settings]
+      summary: شريط الإعلانات أعلى المتجر (REQ20)
+      description: قبل أول حفظ تُرجع القيم الافتراضية مع is_active=false.
+      operationId: adminGetAnnouncementSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AnnouncementSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: حفظ شريط الإعلانات
+      description: |
+        يستبدل المجموعة كلها، والحقل غير المُرسل يأخذ قيمته الافتراضية. مفاتيح 422 للرسائل تسمّي مكانها -
+        `messages.0.text_ar` و`messages.2.link`.
+      operationId: adminUpdateAnnouncementSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnouncementSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/AnnouncementSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
   /admin/settings/shamcash:
     get:
       tags: [Admin Settings]
@@ -5329,6 +5361,15 @@ components:
             required: [data]
             properties:
               data: {$ref: '#/components/schemas/PaymentSettings'}
+    AnnouncementSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AnnouncementSettings'}
     ShamcashSettings:
       description: OK
       content:
@@ -5762,8 +5803,14 @@ components:
         seo: {$ref: '#/components/schemas/Seo'}
     PublicSettings:
       type: object
-      required: [store, pages, payment_methods, currency]
+      required: [store, pages, payment_methods, currency, announcement]
       properties:
+        announcement:
+          allOf: [{$ref: '#/components/schemas/PublicAnnouncement'}]
+          nullable: true
+          description: |
+            null حين يكون الشريط متوقفاً أو خارج تاريخيه أو بلا رسالة بلغة الطلب (REQ20). يتحدّث مع الوسم settings، وكذلك
+            خلال دقيقة من البداية والنهاية.
         pages:
           type: array
           description: صفحات الفوتر - الظاهرة ذات المحتوى فقط، بالترتيب (REQ13). تتحدّث مع الوسم settings.
@@ -6975,6 +7022,66 @@ components:
       properties:
         cod: {type: boolean}
         shamcash: {type: boolean}
+    AnnouncementSettings:
+      type: object
+      description: |
+        شريط الإعلانات (REQ20). النصوص بلا HTML (وسم HTML يُرجع 422).
+      properties:
+        is_active: {type: boolean, default: false}
+        messages:
+          type: array
+          maxItems: 10
+          description: تُعرض بترتيب المصفوفة. الافتراضي رسالة واحدة عن توصيل 5 منتجات.
+          items:
+            type: object
+            required: [text_ar]
+            properties:
+              text_ar: {type: string, minLength: 1, maxLength: 200}
+              text_en: {type: string, maxLength: 200, nullable: true, description: بلا إنجليزي لا تظهر الرسالة في المتجر الإنجليزي}
+              link:
+                type: string
+                maxLength: 500
+                nullable: true
+                description: مسار داخل المتجر يبدأ بـ / واحدة، أو عنوان http أو https. بلا مسافات ولا أسطر ولا \
+                example: /c/mobiles
+        badge_visible: {type: boolean, default: true}
+        badge_ar: {type: string, maxLength: 30, nullable: true, default: عروض حصرية, description: إلزامي مع badge_visible=true}
+        badge_en: {type: string, maxLength: 30, nullable: true, default: Exclusive offers}
+        background_color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$', default: '#0167A0'}
+        text_color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$', default: '#FFFFFF'}
+        speed: {type: integer, minimum: 10, maximum: 100, default: 24, description: بكسل بالثانية}
+        gap: {type: integer, minimum: 20, maximum: 300, default: 70, description: بكسل بين الرسائل}
+        direction: {type: string, enum: [to_right, to_left], default: to_right, description: كما يُرى في المتجر العربي، والإنجليزي معكوس}
+        pause_on_hover: {type: boolean, default: true}
+        closable: {type: boolean, default: true}
+        starts_at: {type: string, format: date-time, nullable: true, description: 'كالبانرات - ISO مع المنطقة، وبلا منطقة بتوقيت دمشق'}
+        ends_at: {type: string, format: date-time, nullable: true, description: 'ليس بعد starts_at ← 422 على ends_at'}
+    PublicAnnouncement:
+      type: object
+      description: شريط الإعلانات بلغة الطلب (REQ20).
+      required: [version, messages, badge, background_color, text_color, speed, gap, direction, pause_on_hover, closable]
+      properties:
+        version:
+          type: string
+          example: 5f2c9a81d3e0
+          description: نفسه في اللغتين، ويتغيّر فقط حين تتغيّر الرسائل (نص أو رابط أو ترتيب أو إضافة أو حذف). من أغلق الشريط لا يراه حتى يتغيّر.
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [text, link]
+            properties:
+              text: {type: string}
+              link: {type: string, nullable: true}
+        badge: {type: string, nullable: true, description: null حين تكون مخفية أو بلا نص بهذه اللغة}
+        background_color: {type: string, example: '#0167A0'}
+        text_color: {type: string, example: '#FFFFFF'}
+        speed: {type: integer}
+        gap: {type: integer}
+        direction: {type: string, enum: [to_right, to_left]}
+        pause_on_hover: {type: boolean}
+        closable: {type: boolean}
     ShamcashSettings:
       type: object
       required: [account_number, account_name]

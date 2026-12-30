@@ -215,7 +215,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(funct
     });
 });
 
-// Settings: store info, payment methods, the ShamCash account and the exchange rate.
+// Settings: store info, payment methods, the ShamCash account, the announcement bar and the exchange rate.
 Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller(SettingsController::class)
     ->prefix('settings')->name('settings.')->group(function () {
         Route::get('store', 'store')->name('store');
@@ -224,6 +224,8 @@ Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller
         Route::put('payments', 'updatePayments')->name('payments.update');
         Route::get('shamcash', 'shamcash')->name('shamcash');
         Route::put('shamcash', 'updateShamcash')->name('shamcash.update');
+        Route::get('announcement', 'announcement')->name('announcement');
+        Route::put('announcement', 'updateAnnouncement')->name('announcement.update');
         Route::get('exchange-rate', 'exchangeRate')->name('exchange-rate');
         Route::put('exchange-rate', 'updateExchangeRate')->name('exchange-rate.update');
         Route::post('exchange-rate/refresh', 'refreshExchangeRate')->name('exchange-rate.refresh');

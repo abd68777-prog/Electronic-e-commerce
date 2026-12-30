@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 | GET /admin/coupons/code-available, and ignoring and merging the districts customers typed,
 | and correcting, cancelling and copying a staff invitation, and the audit log export. REQ14 adds
 | POST /admin/audit-logs/access-denied. The store also lists GET /products and GET /products/facets.
+| REQ20 adds the announcement bar settings.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -110,6 +111,8 @@ const APPROVED_ROUTES = [
     'PUT /admin/products/{product}/options',
     'PUT /admin/products/{product}/variants',
     'PATCH /admin/products/{product}/visibility',
+    'GET /admin/settings/announcement',
+    'PUT /admin/settings/announcement',
     'GET /admin/settings/exchange-rate',
     'PUT /admin/settings/exchange-rate',
     'POST /admin/settings/exchange-rate/refresh',
@@ -210,6 +213,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(169)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(169);
+        ->and($registered)->toHaveCount(171)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(171);
 });

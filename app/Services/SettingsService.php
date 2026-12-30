@@ -24,6 +24,9 @@ class SettingsService
 
     public const SHAMCASH = 'payments.shamcash';
 
+    /** The announcement bar (AnnouncementService). */
+    public const ANNOUNCEMENT = 'content.announcement';
+
     /** {mode: auto|manual, manual_rate, margin_pct} (ExchangeRateService). */
     public const EXCHANGE_RATE = 'currency.exchange_rate';
 

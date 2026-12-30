@@ -121,6 +121,8 @@ function adminRouteMatrix(): array
         'PUT admin/products/{product}/options' => ['PUT', 'admin/products/{product}/options', ['products.manage']],
         'PUT admin/products/{product}/variants' => ['PUT', 'admin/products/{product}/variants', ['products.manage']],
         'PATCH admin/products/{product}/visibility' => ['PATCH', 'admin/products/{product}/visibility', ['products.manage']],
+        'GET admin/settings/announcement' => ['GET', 'admin/settings/announcement', ['settings.manage']],
+        'PUT admin/settings/announcement' => ['PUT', 'admin/settings/announcement', ['settings.manage']],
         'GET admin/settings/exchange-rate' => ['GET', 'admin/settings/exchange-rate', ['settings.manage']],
         'PUT admin/settings/exchange-rate' => ['PUT', 'admin/settings/exchange-rate', ['settings.manage']],
         'POST admin/settings/exchange-rate/refresh' => ['POST', 'admin/settings/exchange-rate/refresh', ['settings.manage']],

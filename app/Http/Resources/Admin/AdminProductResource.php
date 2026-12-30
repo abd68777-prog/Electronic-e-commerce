@@ -31,6 +31,7 @@ class AdminProductResource extends JsonResource
             'name_en' => $this->name_en,
             'slug' => $this->slug,
             'model_number' => $this->model_number,
+            'video_url' => $this->video_url,
             'description_ar' => $this->description_ar,
             'description_en' => $this->description_en,
             'warranty_ar' => $this->warranty_ar,

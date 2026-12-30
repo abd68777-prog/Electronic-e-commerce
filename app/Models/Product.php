@@ -28,6 +28,7 @@ class Product extends Model
         'name_en',
         'slug',
         'model_number',
+        'video_url',
         'description_ar',
         'description_en',
         'warranty_ar',

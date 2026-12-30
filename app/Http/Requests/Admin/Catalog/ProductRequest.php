@@ -39,6 +39,7 @@ class ProductRequest extends FormRequest
             'name_en' => ['sometimes', 'nullable', 'string', 'max:200'],
             'slug' => ['sometimes', 'nullable', 'string', 'max:220', 'alpha_dash:ascii', Rule::unique('products', 'slug')->ignore($product?->id)],
             'model_number' => ['sometimes', 'nullable', 'string', 'max:80'],
+            'video_url' => ['sometimes', 'nullable', 'string', 'max:255', 'url:https'],
             'description_ar' => ['sometimes', 'nullable', 'string', 'max:65000'],
             'description_en' => ['sometimes', 'nullable', 'string', 'max:65000'],
             'warranty_ar' => ['sometimes', 'nullable', 'string', 'max:120'],

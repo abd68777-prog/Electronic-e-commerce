@@ -5635,6 +5635,7 @@ components:
         slug: {type: string}
         name: {type: string}
         model_number: {type: string, nullable: true}
+        video_url: {type: string, format: uri, nullable: true, description: 'رابط زر "شاهد الفيديو"، واحد للغتين (REQ20)'}
         brand: {allOf: [{$ref: '#/components/schemas/BrandSummary'}], nullable: true}
         category:
           allOf:
@@ -6422,6 +6423,7 @@ components:
         name_en: {type: string, maxLength: 200, nullable: true}
         slug: {type: string, maxLength: 220, description: يُقترح من الاسم الإنجليزي إن تُرك فارغاً}
         model_number: {type: string, maxLength: 80, nullable: true}
+        video_url: {type: string, format: uri, maxLength: 255, nullable: true, pattern: '^https://', description: 'رابط فيديو عن المنتج، أي موقع بـ https (REQ20). الفارغ null، وليس شرطاً للنشر'}
         description_ar: {type: string, nullable: true}
         description_en: {type: string, nullable: true}
         warranty_ar: {type: string, maxLength: 120, nullable: true}

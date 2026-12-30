@@ -4,7 +4,7 @@ namespace App\Services\Storefront;
 
 /**
  * The list filters of a store product listing (see the BrandFilter, PriceMin, PriceMax,
- * AvailableFilter, OffersFilter, OptionFilter and ProductSort parameters of docs/openapi.yaml).
+ * AvailableFilter, OffersFilter, BestSellersFilter, OptionFilter and ProductSort parameters of docs/openapi.yaml).
  */
 final class ProductFilters
 {
@@ -12,6 +12,9 @@ final class ProductFilters
 
     /** Search results add the relevance sort, their default. */
     public const SEARCH_SORTS = ['relevance', ...self::SORTS];
+
+    /** The default order of best_sellers=1. Not a sort the store can send. */
+    public const BEST_SELLERS_SORT = 'best_sellers';
 
     /**
      * @param  list<int>  $brandIds
@@ -25,6 +28,7 @@ final class ProductFilters
         public readonly array $options = [],
         public readonly string $sort = 'newest',
         public readonly bool $offersOnly = false,
+        public readonly bool $bestSellersOnly = false,
     ) {}
 
     /**
@@ -33,6 +37,7 @@ final class ProductFilters
     public static function fromInput(array $input): self
     {
         $options = [];
+        $bestSellersOnly = filter_var($input['best_sellers'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         foreach ((array) ($input['opt'] ?? []) as $typeId => $valueIds) {
             $valueIds = array_values(array_unique(array_map('intval', (array) $valueIds)));
@@ -48,8 +53,9 @@ final class ProductFilters
             priceMax: isset($input['price_max']) ? (string) $input['price_max'] : null,
             availableOnly: filter_var($input['available'] ?? false, FILTER_VALIDATE_BOOLEAN),
             options: $options,
-            sort: $input['sort'] ?? 'newest',
+            sort: $input['sort'] ?? ($bestSellersOnly ? self::BEST_SELLERS_SORT : 'newest'),
             offersOnly: filter_var($input['offers'] ?? false, FILTER_VALIDATE_BOOLEAN),
+            bestSellersOnly: $bestSellersOnly,
         );
     }
 

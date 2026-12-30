@@ -30,7 +30,10 @@ class CatalogPageService
     /** Products in each category section of the home page. */
     public const SECTION_PRODUCTS = 6;
 
-    public function __construct(private readonly ProductListingService $listing) {}
+    /** With fewer best sellers than this the home page shows none. */
+    public const MIN_BEST_SELLERS = 4;
+
+    public function __construct(private readonly ProductListingService $listing, private readonly BestSellers $bestSellers) {}
 
     /**
      * @return array{
@@ -40,18 +43,24 @@ class CatalogPageService
      *     featured: Collection<int, Product>,
      *     latest: Collection<int, Product>,
      *     offers: Collection<int, Product>,
+     *     best_sellers: Collection<int, Product>,
      *     category_sections: list<array{category: Category, products: Collection<int, Product>}>
      * }
      */
     public function home(): array
     {
         $categories = $this->mainCategoriesWithStock()->orderBy('sort')->orderBy('id')->get();
+        $lists = array_map(fn (Builder $products) => $this->listing->withCardRelations($products)->get(), $this->homeLists());
+
+        if ($lists['best_sellers']->count() < self::MIN_BEST_SELLERS) {
+            $lists['best_sellers'] = new Collection;
+        }
 
         return [
             'banners' => $this->banners(),
             'categories' => $categories,
             'brands' => Brand::query()->where('is_visible', true)->orderBy('sort')->orderBy('id')->get(),
-            ...array_map(fn (Builder $products) => $this->listing->withCardRelations($products)->get(), $this->homeLists()),
+            ...$lists,
             'category_sections' => $this->categorySections($categories),
         ];
     }
@@ -63,9 +72,13 @@ class CatalogPageService
      */
     public function homeProductIds(): array
     {
-        $listed = array_map(fn (Builder $products) => $products->pluck('products.id')->all(), array_values($this->homeLists()));
+        $listed = array_map(fn (Builder $products) => $products->pluck('products.id')->all(), $this->homeLists());
 
-        return array_values(array_unique(array_map('intval', array_merge($this->sectionProductIds()->flatten()->all(), ...$listed))));
+        if (count($listed['best_sellers']) < self::MIN_BEST_SELLERS) {
+            $listed['best_sellers'] = [];
+        }
+
+        return array_values(array_unique(array_map('intval', array_merge($this->sectionProductIds()->flatten()->all(), ...array_values($listed)))));
     }
 
     /**
@@ -81,6 +94,10 @@ class CatalogPageService
             'featured' => $available()->where('products.is_featured', true)->orderBy('products.featured_sort')->orderByDesc('products.id'),
             'latest' => $available()->orderByDesc('products.published_at')->orderByDesc('products.id'),
             'offers' => $available()->where('products.is_offer', true)->orderByDesc('products.id'),
+            'best_sellers' => $available()->tap(function (Builder $products): void {
+                $this->bestSellers->filter($products);
+                $this->bestSellers->order($products);
+            }),
         ];
     }
 

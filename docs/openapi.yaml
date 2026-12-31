@@ -126,9 +126,10 @@ x-revalidate:
           product:{id} - صفحة المنتج: أسعاره وتركيباته وصوره وإظهاره، وأسماء الماركة والتصنيف وقيم الخيارات الظاهرة فيه.
           category:{id} - صفحة التصنيف وقائمته، مع category:{parent_id} للتصنيف الأب. يُرسل لكل منتج فيه تغيّر.
           brand:{id} - صفحة الماركة وقائمتها.
-          home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره.
+          home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره،
+            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه، وآراء الزبائن (REQ20).
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
-          settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع.
+          settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع، وشريط الإعلانات عند حفظه وبدايته ونهايته (REQ20).
           exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
           والبحث) و/settings/public. السلة والـ checkout والطلبات لا تُخزَّن فلا تحتاجه.
         example: [product:12, category:3, category:1, brand:5, home]
@@ -137,6 +138,39 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ20:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 20)'
+    date: '2026-12-30'
+    applies_to: المتجر واللوحة
+    todo:
+      - '(1) المتجر - أرسلوا الترويسة X-Storefront-Key من خادم Next.js فقط (لا من المتصفح أبداً) في /search و/search/facets. القيمة هي STOREFRONT_KEY نفسها على خادم الـ API.'
+      - '(2) اللوحة - GET وPUT /admin/settings/announcement (settings.manage). أرسلوا المجموعة كاملة، فالحقل الغائب يأخذ قيمته الافتراضية. المتجر - announcement في settings/public، وnull تعني لا شريط. إخفاء الزبون للشريط يُحفظ بـ version.'
+      - '(3) اللوحة - is_offer في نموذج المنتج وفي قائمة المنتجات. المتجر - home.offers وhome.category_sections، وصفحة العروض GET /products?offers=1 مع facets بنفس المعامل.'
+      - '(4) اللوحة - /admin/testimonials (content.manage)، والصورة من /admin/uploads بـ purpose=testimonial. المتجر - home.testimonials، وname وtext وimage قد تكون null، وimage فيها width وheight.'
+      - '(5) المتجر - POST /product-requests (multipart، برمز الزبون) - image أو description، وphone إن لم يكن للحساب رقم. صغّروا الصورة قبل الإرسال إن تجاوزت 25 ميغابكسل أو 7000 بكسل لأطول ضلع، وإلا 422 على image.'
+      - '(5) اللوحة - /admin/product-requests (orders.manage) قائمة وتغيير حالة وحذف، وأعداد التبويبات من meta.status_counts، وشارة القائمة من pending.product_requests في الرئيسية، وتنبيه جديد product_request.created.'
+      - '(6) اللوحة - video_url في نموذج المنتج. المتجر - video_url في تفاصيل المنتج، وnull تعني لا زر.'
+      - '(7) المتجر - home.best_sellers، وصفحة الأكثر مبيعاً GET /products?best_sellers=1 مع facets بنفس المعامل.'
+    behavior:
+      - '(1) مفتاح خاطئ أو غائب ليس خطأ - يبقى الحد 60 بالدقيقة لكل IP. مع المفتاح 600 بالدقيقة لكل مسار، مجتمعة لكل الزوار. suggest وcart/preview كما كانا.'
+      - '(2) version يتغيّر بتغيّر الرسائل فقط (نصها ورابطها وترتيبها)، لا بالألوان والسرعة والشارة. الوسم settings يُرسل عند الحفظ وخلال دقيقة من البداية والنهاية.'
+      - '(3، 7) offers وbest_sellers يعملان على /products و/products/facets فقط، لا على صفحات التصنيف والماركة والبحث.'
+      - '(4) image_path لرأي حُذف أو استُبدلت صورته يصير غير موجود، فلا تعيدوا استعماله. الصورة الأطول من 16000 بكسل مرفوضة 422.'
+      - '(5) الحد 5 طلبات ناجحة في آخر 24 ساعة لكل حساب، ثم 429 مع details.retry_after بالثواني. الطلب المرفوض 422 لا يُحسب.'
+      - '(5) image_url رابط موقّع لـ 5 دقائق؛ أعيدوا جلب القائمة إن انتهى.'
+      - '(7) best_sellers فارغة إن قلّت المنتجات المؤهلة عن 4. الترتيب محفوظ في الكاش ساعة، ولا يُرسل وسم عند تغيّر الطلبات. الكمية المباعة لا تُرسل أبداً.'
+  REQ19:
+    title: 'طلبات الواجهة (المجاميع بالليرة وتغيّر السعر والفلاتر)'
+    date: '2026-12-26'
+    applies_to: المتجر
+    todo:
+      - 'المتجر - السلة والـ quote - previous_unit_price_syp مع previous_unit_price، لعرض "تغيّر السعر" بالليرة.'
+      - 'المتجر - قائمة طلباتي - line_count (عدد الأسطر) وthumbnails (صور أول ثلاثة أسطر) - "+n" من line_count.'
+      - 'المتجر - صفحة الماركة - فلتر category (معرّف أو slug، والرئيسي يشمل فروعه)، وقيمه من facets.categories (في فلاتر الماركة فقط).'
+      - 'المتجر - صفحة كل المنتجات - GET /products وGET /products/facets بنفس فلاتر صفحة التصنيف.'
+    behavior:
+      - 'quote_hash يشمل total_syp - تغيّر سعر الصرف بين الـ quote وإرسال الطلب يرجع 409 PRICE_CHANGED مع details.quote إن غيّر المبلغ بالليرة. اعرضوا المبلغ الجديد واطلبوا التأكيد.'
+      - 'سطر بلا صورة لا يُعوَّض بصورة سطر لاحق، فقد تكون thumbnails أقل من ثلاث.'
   REQ16:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 18)'
     date: '2026-12-19'
@@ -426,6 +460,29 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ20:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 20)'
+    date: '2026-12-30'
+    notes:
+      - '(طلب المالك، ليست مهمة في Notion) الطلبات السبعة كلها. جداول testimonials وproduct_requests، وعمودا products.video_url وproducts.is_offer، فالنشر يحتاج migrate.'
+      - '(1) STOREFRONT_KEY في .env (فارغ - لا أحد يملك المفتاح). محدّد جديد storefront-search، وstore-search بقي لمعاينة السلة. المفتاح لا يُكتب في العقد.'
+      - '(2) مجموعة إعدادات announcement في SettingsService. البداية والنهاية يفحصهما banners:revalidate كل دقيقة مع البانرات.'
+      - '(3) is_offer في AdminProductListItem لا في AdminProduct كما في الطلب، إذ لا مخطط بهذا الاسم في العقد. أقسام التصنيفات كلها باستعلام واحد (ROW_NUMBER).'
+      - '(4) قياس الصورة محفوظ في اسم الملف ({uuid}-{w}x{h}.webp) بدل عمودين. حد الارتفاع 16000 بكسل أضفناه لأن WebP لا يتجاوز 16383.'
+      - '(5) حد 25 ميغابكسل و7000 بكسل لأطول ضلع أضفناه فوق الطلب، لأن ملفاً صغيراً قد يحمل صورة لا تتسع لها ذاكرة الإنتاج (256M). الصورة تُحفظ WebP بعرض 1600 على القرص الخاص.'
+      - '(5) ImageProcessor صار يصغّر الصورة قبل تدويرها (EXIF) لا بعده - صورة 25 ميغابكسل من هاتف كانت تحتاج نحو 350M وصارت 140M. يشمل ذلك رفع صور اللوحة، والنتيجة نفسها.'
+      - '(5) الحد يُعدّ من الجدول مع قفل سطر الحساب، فحذف الموظف لطلب يُعيد للزبون محاولة. التدقيق بالنوع customer.'
+      - '(5) وصولات الدفع وصور السجل التجاري ما زالت تُحفظ كما رُفعت، دون نزع بياناتها. لم يُطلب تغييرها.'
+      - '(7) الترتيب في BestSellers بكاش ساعة. المتوفر أولاً كباقي القوائم، ثم الأكثر مبيعاً، ثم الأحدث.'
+      - 'عدد المسارات صار 180 (RouteListTest).'
+  REQ19:
+    title: 'طلبات الواجهة (المجاميع بالليرة وتغيّر السعر والفلاتر)'
+    date: '2026-12-26'
+    notes:
+      - '(كُتبت هذه الملاحظات في REQ20، من الكود) سعر الصرف والمجاميع بالليرة تُحسب مرة واحدة في CheckoutService::price، والطلب يحفظ السعر نفسه الذي رآه الزبون في الـ quote.'
+      - 'total_syp دخل في QuoteHasher، فيستبدل قرار FX1 أن السعر ليس جزءاً من quote_hash.'
+      - 'facets.categories تُحسب مع باقي الفلاتر ودون فلتر التصنيف نفسه، وعدد الرئيسي يشمل منتجات فروعه.'
+      - 'المسار /products/facets مسجّل قبل /products/{slug}، فلا يُفتح منتج يكون slug له facets.'
   REQ16:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 18)'
     date: '2026-12-19'
@@ -1078,7 +1135,7 @@ paths:
     get:
       tags: [Catalog]
       summary: محتوى الصفحة الرئيسية
-      description: البانرات، والتصنيفات الرئيسية، والماركات، والمميزة، وآخر 12 منتجاً (م 2.7). القسم الفارغ يُرجع مصفوفة فارغة.
+      description: البانرات، والتصنيفات الرئيسية، والماركات، والمميزة، وآخر 12 منتجاً (م 2.7)، والعروض وقسم لكل تصنيف (REQ20). القسم الفارغ يُرجع مصفوفة فارغة.
       operationId: getHome
       security: [{}, {storeToken: []}]
       parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
@@ -1249,6 +1306,8 @@ paths:
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OffersFilter'}
+        - {$ref: '#/components/parameters/BestSellersFilter'}
         - {$ref: '#/components/parameters/OptionFilter'}
         - {$ref: '#/components/parameters/ProductSort'}
         - {$ref: '#/components/parameters/Page'}
@@ -1269,6 +1328,8 @@ paths:
         - {$ref: '#/components/parameters/PriceMin'}
         - {$ref: '#/components/parameters/PriceMax'}
         - {$ref: '#/components/parameters/AvailableFilter'}
+        - {$ref: '#/components/parameters/OffersFilter'}
+        - {$ref: '#/components/parameters/BestSellersFilter'}
         - {$ref: '#/components/parameters/OptionFilter'}
       responses:
         '200': {$ref: '#/components/responses/Facets'}
@@ -1314,11 +1375,15 @@ paths:
     get:
       tags: [Search]
       summary: نتائج البحث بالاسم العربي والإنجليزي ورقم الموديل
-      description: الترتيب الافتراضي داخل النتائج المتوفر أولاً ثم درجة التطابق ثم الأحدث، ما لم يُرسل `sort` (ت 4.9).
+      description: |
+        الترتيب الافتراضي داخل النتائج المتوفر أولاً ثم درجة التطابق ثم الأحدث، ما لم يُرسل `sort` (ت 4.9).
+        الحد (REQ20) - 60 طلباً بالدقيقة لكل IP، ولخادم المتجر بمفتاحه (ترويسة X-Storefront-Key) 600 بالدقيقة مجتمعة.
+        /search و/search/facets كلٌّ له عدّاده.
       operationId: search
       security: [{}, {storeToken: []}]
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/StorefrontKey'}
         - {$ref: '#/components/parameters/SearchQuery'}
         - {$ref: '#/components/parameters/BrandFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
@@ -1343,6 +1408,7 @@ paths:
       security: [{}, {storeToken: []}]
       parameters:
         - {$ref: '#/components/parameters/AcceptLanguage'}
+        - {$ref: '#/components/parameters/StorefrontKey'}
         - {$ref: '#/components/parameters/SearchQuery'}
         - {$ref: '#/components/parameters/BrandFilter'}
         - {$ref: '#/components/parameters/PriceMin'}
@@ -1351,6 +1417,8 @@ paths:
         - {$ref: '#/components/parameters/OptionFilter'}
       responses:
         '200': {$ref: '#/components/responses/Facets'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
   /search/suggest:
     get:
@@ -1580,7 +1648,7 @@ paths:
         وهو صالح 5 دقائق. يُفحص التوقيع على الرابط كاملاً، فأي تعديل عليه أو انتهاء مدته يعطي 403.
       operationId: getPrivateFile
       parameters:
-        - {name: type, in: path, required: true, schema: {type: string, enum: [receipt, trader-doc]}}
+        - {name: type, in: path, required: true, schema: {type: string, enum: [receipt, trader-doc, product-request]}}
         - {name: id, in: path, required: true, schema: {type: integer}}
         - {name: expires, in: query, required: true, schema: {type: integer}}
         - {name: signature, in: query, required: true, schema: {type: string}}
@@ -1905,6 +1973,44 @@ paths:
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /product-requests:
+    post:
+      tags: [Account]
+      summary: طلب منتج غير موجود في المتجر (REQ20)
+      description: |
+        صورة أو وصف على الأقل، وإلا 422 على `description`. الصورة خاصة كالوصولات، ويُعاد ترميزها فلا تبقى فيها بيانات الموقع.
+        5 طلبات ناجحة كل 24 ساعة لكل حساب، ثم 429 `TOO_MANY_REQUESTS` مع `details.retry_after`.
+      operationId: createProductRequest
+      security: [{storeToken: []}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                image: {type: string, format: binary, description: 'JPG أو PNG أو WebP حتى 5 ميغابايت و25 ميغابكسل، وأطول ضلع 7000 بكسل'}
+                description: {type: string, maxLength: 500, description: نص بلا HTML}
+                phone: {type: string, description: 'إلزامي إن لم يكن للحساب رقم، ويُحفظ على الحساب. رقم يستعمله حساب آخر 422 (كطلب التاجر)'}
+      responses:
+        '201':
+          description: تم
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: object
+                    required: [id]
+                    properties:
+                      id: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+        '429': {$ref: '#/components/responses/Throttled'}
 
   # ───────────────────────────── السلة ─────────────────────────────
   /cart/preview:
@@ -3776,6 +3882,94 @@ paths:
         '422': {$ref: '#/components/responses/ValidationFailed'}
 
   # ───────────────────────────── التجار ─────────────────────────────
+  /admin/product-requests:
+    get:
+      tags: [Admin Customers]
+      summary: طلبات الزبائن لمنتجات غير موجودة، الأحدث أولاً (REQ20)
+      operationId: adminListProductRequests
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: '#/components/schemas/ProductRequestStatus'}
+        - name: q
+          in: query
+          description: اسم الزبون أو هاتفه أو الوصف
+          schema: {type: string, maxLength: 120}
+        - {$ref: '#/components/parameters/Page'}
+        - {$ref: '#/components/parameters/AdminPerPage'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data, meta]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminProductRequest'}}
+                  meta:
+                    allOf:
+                      - {$ref: '#/components/schemas/PaginationMeta'}
+                      - type: object
+                        required: [status_counts]
+                        properties:
+                          status_counts:
+                            type: object
+                            description: العدد بكل حالة لنفس البحث q، بلا status
+                            required: [new, available, declined]
+                            properties:
+                              new: {type: integer}
+                              available: {type: integer}
+                              declined: {type: integer}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/product-requests/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Customers]
+      summary: تغيير حالة طلب منتج (أي تغيير مسموح)
+      operationId: adminUpdateProductRequest
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {$ref: '#/components/schemas/ProductRequestStatus'}
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/AdminProductRequest'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Customers]
+      summary: حذف طلب منتج مع صورته
+      operationId: adminDeleteProductRequest
+      x-ability: orders.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
   /admin/traders:
     get:
       tags: [Admin Traders]
@@ -4363,7 +4557,7 @@ paths:
                 file: {type: string, format: binary}
                 purpose:
                   type: string
-                  enum: [editor, category, brand, banner, page, store_logo, shamcash_qr]
+                  enum: [editor, category, brand, banner, page, store_logo, shamcash_qr, testimonial]
       responses:
         '201':
           description: تم
@@ -4454,6 +4648,91 @@ paths:
       tags: [Admin Content]
       summary: حذف بانر
       operationId: adminDeleteBanner
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+
+  /admin/testimonials:
+    get:
+      tags: [Admin Content]
+      summary: آراء الزبائن، كلها بالترتيب المحفوظ (REQ20)
+      operationId: adminListTestimonials
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {type: array, items: {$ref: '#/components/schemas/AdminTestimonial'}}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [Admin Content]
+      summary: إضافة رأي (يصير الأول)
+      operationId: adminCreateTestimonial
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminTestimonialInput'}
+      responses:
+        '201': {$ref: '#/components/responses/AdminTestimonial'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/testimonials/sort:
+    put:
+      tags: [Admin Content]
+      summary: ترتيب آراء الزبائن
+      operationId: adminSortTestimonials
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SortRequest'}
+      responses:
+        '204': {description: تم}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/testimonials/{id}:
+    parameters: [{$ref: '#/components/parameters/Id'}]
+    patch:
+      tags: [Admin Content]
+      summary: تعديل رأي أو إيقافه
+      operationId: adminUpdateTestimonial
+      x-ability: content.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AdminTestimonialInput'}
+      responses:
+        '200': {$ref: '#/components/responses/AdminTestimonial'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+    delete:
+      tags: [Admin Content]
+      summary: حذف رأي مع صورته
+      operationId: adminDeleteTestimonial
       x-ability: content.manage
       security: [{adminToken: []}]
       responses:
@@ -4569,6 +4848,38 @@ paths:
             schema: {$ref: '#/components/schemas/PaymentSettings'}
       responses:
         '200': {$ref: '#/components/responses/PaymentSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '422': {$ref: '#/components/responses/ValidationFailed'}
+
+  /admin/settings/announcement:
+    get:
+      tags: [Admin Settings]
+      summary: شريط الإعلانات أعلى المتجر (REQ20)
+      description: قبل أول حفظ تُرجع القيم الافتراضية مع is_active=false.
+      operationId: adminGetAnnouncementSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      responses:
+        '200': {$ref: '#/components/responses/AnnouncementSettings'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    put:
+      tags: [Admin Settings]
+      summary: حفظ شريط الإعلانات
+      description: |
+        يستبدل المجموعة كلها، والحقل غير المُرسل يأخذ قيمته الافتراضية. مفاتيح 422 للرسائل تسمّي مكانها -
+        `messages.0.text_ar` و`messages.2.link`.
+      operationId: adminUpdateAnnouncementSettings
+      x-ability: settings.manage
+      security: [{adminToken: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AnnouncementSettings'}
+      responses:
+        '200': {$ref: '#/components/responses/AnnouncementSettings'}
         '401': {$ref: '#/components/responses/Unauthenticated'}
         '403': {$ref: '#/components/responses/Forbidden'}
         '422': {$ref: '#/components/responses/ValidationFailed'}
@@ -4998,6 +5309,15 @@ components:
       in: query
       required: true
       schema: {type: string, minLength: 2, maxLength: 100}
+    StorefrontKey:
+      name: X-Storefront-Key
+      in: header
+      required: false
+      description: |
+        يعرّف خادم المتجر نفسه (REQ20) - القيمة سرّ مشترك يُحفظ في STOREFRONT_KEY على خادم الـ API وخادم المتجر، ولا
+        يصل للمتصفح أبداً. المفتاح الصحيح يعطي /search و/search/facets حداً مستقلاً (600 بالدقيقة لكل مسار) لا يُحسب على
+        IP. المفتاح الخاطئ أو الغائب ليس خطأ - يبقى حد الزائر العادي. باقي المسارات تتجاهل الترويسة.
+      schema: {type: string}
     CategoryFilter:
       name: category
       in: query
@@ -5026,6 +5346,18 @@ components:
       in: query
       description: '`1` للمتوفر فقط'
       schema: {type: boolean}
+    OffersFilter:
+      name: offers
+      in: query
+      description: '`1` لمنتجات العروض (is_offer) فقط (REQ20). في /products وفلاتره فقط، ويجتمع مع باقي الفلاتر والترتيب'
+      schema: {type: boolean}
+    BestSellersFilter:
+      name: best_sellers
+      in: query
+      description: |
+        `1` للمنتجات المباعة في آخر 90 يوماً فقط (REQ20) - من الطلبات المؤكدة فما بعدها، بتاريخ الإرسال. في /products
+        وفلاتره فقط. بلا `sort` الترتيب بالأكثر مبيعاً، والمتوفر أولاً كباقي القوائم. الكمية المباعة لا تُرسل.
+      schema: {type: boolean}
     OptionFilter:
       name: opt
       in: query
@@ -5042,7 +5374,7 @@ components:
     ProductSort:
       name: sort
       in: query
-      description: '`newest` = تاريخ أول نشر `published_at` تنازلياً (قرار T18R)، لا تاريخ الإنشاء.'
+      description: '`newest` = تاريخ أول نشر `published_at` تنازلياً (قرار T18R)، لا تاريخ الإنشاء. مع best_sellers=1 وبلا sort يكون الترتيب بالأكثر مبيعاً (REQ20).'
       schema: {type: string, enum: [newest, price_asc, price_desc], default: newest}
 
   responses:
@@ -5270,6 +5602,15 @@ components:
             required: [data]
             properties:
               data: {$ref: '#/components/schemas/AdminBanner'}
+    AdminTestimonial:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AdminTestimonial'}
     AdminPage:
       description: OK
       content:
@@ -5297,6 +5638,15 @@ components:
             required: [data]
             properties:
               data: {$ref: '#/components/schemas/PaymentSettings'}
+    AnnouncementSettings:
+      description: OK
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: {$ref: '#/components/schemas/AnnouncementSettings'}
     ShamcashSettings:
       description: OK
       content:
@@ -5535,13 +5885,49 @@ components:
         url: {type: string, nullable: true, description: للرابط الحر}
     Home:
       type: object
-      required: [banners, categories, brands, featured, latest]
+      required: [banners, categories, brands, featured, latest, offers, category_sections, best_sellers, testimonials]
       properties:
         banners: {type: array, items: {$ref: '#/components/schemas/Banner'}}
         categories: {type: array, items: {$ref: '#/components/schemas/CategorySummary'}}
         brands: {type: array, items: {$ref: '#/components/schemas/BrandSummary'}}
         featured: {type: array, items: {$ref: '#/components/schemas/ProductCard'}}
         latest: {type: array, maxItems: 12, items: {$ref: '#/components/schemas/ProductCard'}}
+        offers:
+          type: array
+          maxItems: 12
+          description: منتجات العروض الظاهرة والمتوفرة (is_offer)، الأحدث إضافة أولاً (REQ20). كلها في /products?offers=1
+          items: {$ref: '#/components/schemas/ProductCard'}
+        category_sections:
+          type: array
+          description: |
+            قسم لكل تصنيف في categories وبترتيبها (REQ20). المنتجات من التصنيف وفروعه الظاهرة، المتوفر منها فقط،
+            الأحدث نشراً أولاً. التصنيف بلا منتج كهذا لا يظهر.
+          items:
+            type: object
+            required: [category, products]
+            properties:
+              category: {$ref: '#/components/schemas/CategorySummary'}
+              products: {type: array, minItems: 1, maxItems: 6, items: {$ref: '#/components/schemas/ProductCard'}}
+        best_sellers:
+          type: array
+          maxItems: 12
+          description: |
+            الأكثر مبيعاً في آخر 90 يوماً من المنتجات الظاهرة والمتوفرة (REQ20). فارغة ما دام المؤهل أقل من 4 منتجات.
+            لا وسم عند تغيّر الطلبات، والترتيب محفوظ على الخادم حتى ساعة. القائمة كلها في /products?best_sellers=1
+          items: {$ref: '#/components/schemas/ProductCard'}
+        testimonials:
+          type: array
+          maxItems: 20
+          description: آراء الزبائن الفعّالة بالترتيب المحفوظ (REQ20). في كل رأي نص أو صورة على الأقل.
+          items: {$ref: '#/components/schemas/Testimonial'}
+    Testimonial:
+      type: object
+      required: [id, name, text, image]
+      properties:
+        id: {type: integer}
+        name: {type: string, nullable: true}
+        text: {type: string, nullable: true, description: نص عادي قد يكون فيه أسطر}
+        image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: 'بلا قص، وفيها width وheight (قد تكون طويلة)'}
     ProductCard:
       type: object
       description: |
@@ -5620,6 +6006,7 @@ components:
         slug: {type: string}
         name: {type: string}
         model_number: {type: string, nullable: true}
+        video_url: {type: string, format: uri, nullable: true, description: 'رابط زر "شاهد الفيديو"، واحد للغتين (REQ20)'}
         brand: {allOf: [{$ref: '#/components/schemas/BrandSummary'}], nullable: true}
         category:
           allOf:
@@ -5706,8 +6093,14 @@ components:
         seo: {$ref: '#/components/schemas/Seo'}
     PublicSettings:
       type: object
-      required: [store, pages, payment_methods, currency]
+      required: [store, pages, payment_methods, currency, announcement]
       properties:
+        announcement:
+          allOf: [{$ref: '#/components/schemas/PublicAnnouncement'}]
+          nullable: true
+          description: |
+            null حين يكون الشريط متوقفاً أو خارج تاريخيه أو بلا رسالة بلغة الطلب (REQ20). يتحدّث مع الوسم settings، وكذلك
+            خلال دقيقة من البداية والنهاية.
         pages:
           type: array
           description: صفحات الفوتر - الظاهرة ذات المحتوى فقط، بالترتيب (REQ13). تتحدّث مع الوسم settings.
@@ -6170,7 +6563,7 @@ components:
       properties:
         pending:
           type: object
-          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, confirmed, preparing, receipts_rejected, out_for_delivery, products_pending_pricing]
+          required: [receipts_to_review, cod_to_confirm, confirmed_not_shipped, confirmed, preparing, receipts_rejected, out_for_delivery, products_pending_pricing, product_requests]
           properties:
             receipts_to_review: {type: integer}
             cod_to_confirm: {type: integer}
@@ -6180,6 +6573,7 @@ components:
             receipts_rejected: {type: integer, description: 'وصل مرفوض، بانتظار وصل جديد من الزبون (AUDIT1)'}
             out_for_delivery: {type: integer, description: 'بالطريق، بانتظار تعليمه مُسلَّماً (AUDIT1)'}
             products_pending_pricing: {type: integer}
+            product_requests: {type: integer, description: 'طلبات منتجات جديدة (new) لم يُردّ عليها (REQ20)'}
             traders_pending: {type: integer, nullable: true}
         sales:
           type: object
@@ -6242,14 +6636,14 @@ components:
         id: {type: integer}
         type:
           type: string
-          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected, email.failed]
+          enum: [order.created, order.receipt_uploaded, order.cancelled_by_customer, trader.applied, trader.reapplied, exchange_rate.stale, exchange_rate.rejected, email.failed, product_request.created]
           description: |
             email.failed (AUDIT1) لمن عنده settings.manage فقط - بريد فشل بعد كل المحاولات (عادة واجهة
             MAIL_RENDER_URL أو حساب SMTP معطّل)، مرة كل ساعة على الأكثر مهما فشل من رسائل.
             exchange_rate.* (FX1) لمن عنده settings.manage فقط - stale حين لم يُقرأ SP Today يوماً كاملاً
             (data.rate)، وrejected حين رُفض سعر جديد لأنه تغيّر أكثر من 10% أو خرج عن الحدين (data.rate وdata.previous_rate).
             الواجهة تفتح شاشة سعر الصرف.
-        subject_type: {type: string, enum: [order, trader, exchange_rate, email_log]}
+        subject_type: {type: string, enum: [order, trader, exchange_rate, email_log, product_request]}
         subject_id: {type: integer}
         data:
           type: object
@@ -6259,11 +6653,12 @@ components:
               order.cancelled_by_customer معه refund_due أيضاً (AUDIT1).
             - trader.applied وtrader.reapplied - shop_name وcustomer_name (قد يكون null).
             - exchange_rate.stale - rate (قد يكون null). exchange_rate.rejected - rate وprevious_rate وreason (out_of_bounds أو jump، REQ13).
+            - product_request.created - customer_name (REQ20).
             - email.failed - type (حدث البريد مثل order.placed) وto_email وerror (مختصر).
             لا مفاتيح غيرها اليوم؛ مفتاح يُضاف لاحقاً يُذكر هنا أولاً.
           properties:
             number: {type: string, example: SL-10001, description: order.*}
-            customer_name: {type: string, nullable: true, description: 'order.* (اسم المستلم في الطلب) وtrader.* (اسم صاحب الحساب)'}
+            customer_name: {type: string, nullable: true, description: 'order.* (اسم المستلم في الطلب) وtrader.* وproduct_request.created (اسم صاحب الحساب)'}
             total: {allOf: [{$ref: '#/components/schemas/Money'}], description: order.* - إجمالي الطلب بالدولار}
             shop_name: {type: string, description: trader.*}
             rate: {type: string, nullable: true, example: '155.25', description: 'exchange_rate.* - ليرة جديدة لكل دولار'}
@@ -6377,6 +6772,7 @@ components:
             فقط، ويسقط للموظف كباقي حقول الجملة (REQ11).
         is_visible: {type: boolean}
         is_available: {type: boolean}
+        is_offer: {type: boolean, description: 'في قسم العروض (REQ20)'}
         stock_qty:
           type: integer
           nullable: true
@@ -6407,12 +6803,14 @@ components:
         name_en: {type: string, maxLength: 200, nullable: true}
         slug: {type: string, maxLength: 220, description: يُقترح من الاسم الإنجليزي إن تُرك فارغاً}
         model_number: {type: string, maxLength: 80, nullable: true}
+        video_url: {type: string, format: uri, maxLength: 255, nullable: true, pattern: '^https://', description: 'رابط فيديو عن المنتج، أي موقع بـ https (REQ20). الفارغ null، وليس شرطاً للنشر'}
         description_ar: {type: string, nullable: true}
         description_en: {type: string, nullable: true}
         warranty_ar: {type: string, maxLength: 120, nullable: true}
         warranty_en: {type: string, maxLength: 120, nullable: true}
         is_featured: {type: boolean}
         featured_sort: {type: integer}
+        is_offer: {type: boolean, default: false, description: 'يضيف المنتج لقسم العروض (REQ20)، ويبقى في كل القوائم الأخرى. مستقل عن compare_at_price'}
         wholesale_excluded: {type: boolean}
         wholesale_min_qty: {type: integer, minimum: 1, nullable: true}
         seo_title_ar: {type: string, nullable: true}
@@ -6667,6 +7065,27 @@ components:
             blocked_reason: {type: string, nullable: true, description: لمن يملك customers.block فقط}
             blocked_by: {allOf: [{$ref: '#/components/schemas/ActorRef'}], nullable: true}
             blocked_at: {type: string, format: date-time, nullable: true}
+    ProductRequestStatus:
+      type: string
+      enum: [new, available, declined]
+      description: new جديد، available وفّرناه، declined لا نستطيع توفيره
+    AdminProductRequest:
+      type: object
+      required: [id, description, image_url, customer, status, created_at]
+      properties:
+        id: {type: integer}
+        description: {type: string, nullable: true}
+        image_url: {type: string, format: uri, nullable: true, description: رابط موقّع لـ 5 دقائق، وnull بلا صورة}
+        customer:
+          type: object
+          description: بيانات الحساب الآن
+          required: [id, name, phone]
+          properties:
+            id: {type: integer}
+            name: {type: string}
+            phone: {type: string, nullable: true}
+        status: {$ref: '#/components/schemas/ProductRequestStatus'}
+        created_at: {type: string, format: date-time}
     AdminTraderListItem:
       type: object
       required: [id, name, email, shop_name, governorate_name, status, source, decided_by, orders_count, wholesale_total]
@@ -6860,6 +7279,24 @@ components:
                 mobile_ar: {$ref: '#/components/schemas/Image'}
                 desktop_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
                 mobile_en: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+    AdminTestimonialInput:
+      type: object
+      description: |
+        رأي زبون (REQ20)، نسخة واحدة للغتين كما كتبه. يلزمه نص أو صورة، وبلا الاثنين (بعد تطبيق PATCH أيضاً) 422 على text.
+      properties:
+        name: {type: string, maxLength: 60, nullable: true}
+        text: {type: string, maxLength: 600, nullable: true, description: نص بلا HTML، والأسطر محفوظة}
+        image_path: {type: string, nullable: true, description: من /admin/uploads بـ purpose=testimonial}
+        is_active: {type: boolean, default: true}
+    AdminTestimonial:
+      allOf:
+        - {$ref: '#/components/schemas/AdminTestimonialInput'}
+        - type: object
+          required: [id, sort, is_active, image]
+          properties:
+            id: {type: integer}
+            sort: {type: integer}
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: فيها width وheight}
     AdminPageInput:
       type: object
       description: content_ar إلزامي إلا في contact (محتواها بيانات التواصل في إعدادات المتجر).
@@ -6916,6 +7353,66 @@ components:
       properties:
         cod: {type: boolean}
         shamcash: {type: boolean}
+    AnnouncementSettings:
+      type: object
+      description: |
+        شريط الإعلانات (REQ20). النصوص بلا HTML (وسم HTML يُرجع 422).
+      properties:
+        is_active: {type: boolean, default: false}
+        messages:
+          type: array
+          maxItems: 10
+          description: تُعرض بترتيب المصفوفة. الافتراضي رسالة واحدة عن توصيل 5 منتجات.
+          items:
+            type: object
+            required: [text_ar]
+            properties:
+              text_ar: {type: string, minLength: 1, maxLength: 200}
+              text_en: {type: string, maxLength: 200, nullable: true, description: بلا إنجليزي لا تظهر الرسالة في المتجر الإنجليزي}
+              link:
+                type: string
+                maxLength: 500
+                nullable: true
+                description: مسار داخل المتجر يبدأ بـ / واحدة، أو عنوان http أو https. بلا مسافات ولا أسطر ولا \
+                example: /c/mobiles
+        badge_visible: {type: boolean, default: true}
+        badge_ar: {type: string, maxLength: 30, nullable: true, default: عروض حصرية, description: إلزامي مع badge_visible=true}
+        badge_en: {type: string, maxLength: 30, nullable: true, default: Exclusive offers}
+        background_color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$', default: '#0167A0'}
+        text_color: {type: string, pattern: '^#[0-9A-Fa-f]{6}$', default: '#FFFFFF'}
+        speed: {type: integer, minimum: 10, maximum: 100, default: 24, description: بكسل بالثانية}
+        gap: {type: integer, minimum: 20, maximum: 300, default: 70, description: بكسل بين الرسائل}
+        direction: {type: string, enum: [to_right, to_left], default: to_right, description: كما يُرى في المتجر العربي، والإنجليزي معكوس}
+        pause_on_hover: {type: boolean, default: true}
+        closable: {type: boolean, default: true}
+        starts_at: {type: string, format: date-time, nullable: true, description: 'كالبانرات - ISO مع المنطقة، وبلا منطقة بتوقيت دمشق'}
+        ends_at: {type: string, format: date-time, nullable: true, description: 'ليس بعد starts_at ← 422 على ends_at'}
+    PublicAnnouncement:
+      type: object
+      description: شريط الإعلانات بلغة الطلب (REQ20).
+      required: [version, messages, badge, background_color, text_color, speed, gap, direction, pause_on_hover, closable]
+      properties:
+        version:
+          type: string
+          example: 5f2c9a81d3e0
+          description: نفسه في اللغتين، ويتغيّر فقط حين تتغيّر الرسائل (نص أو رابط أو ترتيب أو إضافة أو حذف). من أغلق الشريط لا يراه حتى يتغيّر.
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [text, link]
+            properties:
+              text: {type: string}
+              link: {type: string, nullable: true}
+        badge: {type: string, nullable: true, description: null حين تكون مخفية أو بلا نص بهذه اللغة}
+        background_color: {type: string, example: '#0167A0'}
+        text_color: {type: string, example: '#FFFFFF'}
+        speed: {type: integer}
+        gap: {type: integer}
+        direction: {type: string, enum: [to_right, to_left]}
+        pause_on_hover: {type: boolean}
+        closable: {type: boolean}
     ShamcashSettings:
       type: object
       required: [account_number, account_name]

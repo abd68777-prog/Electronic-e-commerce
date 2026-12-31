@@ -18,7 +18,7 @@ Schedule::command('backup:clean')->dailyAt('03:30')->timezone('Asia/Damascus')->
 // a day are 93 at most, and the rest is for the owner's "read now".
 Schedule::command('exchange-rate:fetch')->cron('0 10,14,18 * * *')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();
 
-// Banners that started or ended: the store's home page is refreshed.
+// Banners and the announcement bar that started or ended: the store's pages are refreshed.
 Schedule::command('banners:revalidate')->everyMinute()->withoutOverlapping()->onOneServer();
 
 // Panel notifications older than 90 days (AdminNotification::prunable).

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Route;
 | GET /admin/coupons/code-available, and ignoring and merging the districts customers typed,
 | and correcting, cancelling and copying a staff invitation, and the audit log export. REQ14 adds
 | POST /admin/audit-logs/access-denied. The store also lists GET /products and GET /products/facets.
+| REQ20 adds the announcement bar settings, the testimonials and the product requests.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -94,6 +95,9 @@ const APPROVED_ROUTES = [
     'GET /admin/pages',
     'GET /admin/pages/{key}',
     'PUT /admin/pages/{key}',
+    'GET /admin/product-requests',
+    'PATCH /admin/product-requests/{productRequest}',
+    'DELETE /admin/product-requests/{productRequest}',
     'GET /admin/products',
     'POST /admin/products',
     'PATCH /admin/products/visibility',
@@ -110,6 +114,8 @@ const APPROVED_ROUTES = [
     'PUT /admin/products/{product}/options',
     'PUT /admin/products/{product}/variants',
     'PATCH /admin/products/{product}/visibility',
+    'GET /admin/settings/announcement',
+    'PUT /admin/settings/announcement',
     'GET /admin/settings/exchange-rate',
     'PUT /admin/settings/exchange-rate',
     'POST /admin/settings/exchange-rate/refresh',
@@ -127,6 +133,11 @@ const APPROVED_ROUTES = [
     'POST /admin/staff/{id}/disable',
     'POST /admin/staff/{id}/enable',
     'POST /admin/staff/{id}/resend-invite',
+    'GET /admin/testimonials',
+    'POST /admin/testimonials',
+    'PUT /admin/testimonials/sort',
+    'PATCH /admin/testimonials/{testimonial}',
+    'DELETE /admin/testimonials/{testimonial}',
     'GET /admin/traders',
     'GET /admin/traders/{id}',
     'POST /admin/traders/{id}/approve',
@@ -178,6 +189,7 @@ const APPROVED_ROUTES = [
     'POST /orders/{number}/receipts',
     'GET /orders/{number}/receipts/{id}',
     'GET /pages/{key}',
+    'POST /product-requests',
     'GET /products',
     'GET /products/facets',
     'GET /products/{slug}',
@@ -210,6 +222,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(169)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(169);
+        ->and($registered)->toHaveCount(180)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(180);
 });

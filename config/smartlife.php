@@ -61,6 +61,15 @@ return [
     ],
 
     /*
+    | The storefront server's own requests (REQ20): it sends the key as X-Storefront-Key and gets its
+    | own allowance on /search and /search/facets, per endpoint. Empty key: only the per-IP limit.
+    */
+    'storefront' => [
+        'key' => env('STOREFRONT_KEY'),
+        'search_per_minute' => 600,
+    ],
+
+    /*
     | Prices are in USD and also shown in new Syrian pounds (FX1). The USD sell rate in Damascus is
     | read from SP Today three times a day; pound amounts are rounded up to syp_step.
     */

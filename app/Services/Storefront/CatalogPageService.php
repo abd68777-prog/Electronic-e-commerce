@@ -8,9 +8,13 @@ use App\Models\Banner;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Product;
+use App\Models\Testimonial;
+use App\Services\TestimonialService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Collection as SupportCollection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The public catalog pages: home, category tree, category and brand pages, and the product page.
@@ -25,7 +29,13 @@ class CatalogPageService
 
     public const SIMILAR_PRODUCTS = 8;
 
-    public function __construct(private readonly ProductListingService $listing) {}
+    /** Products in each category section of the home page. */
+    public const SECTION_PRODUCTS = 6;
+
+    /** With fewer best sellers than this the home page shows none. */
+    public const MIN_BEST_SELLERS = 4;
+
+    public function __construct(private readonly ProductListingService $listing, private readonly BestSellers $bestSellers, private readonly TestimonialService $testimonials) {}
 
     /**
      * @return array{
@@ -33,42 +43,114 @@ class CatalogPageService
      *     categories: Collection<int, Category>,
      *     brands: Collection<int, Brand>,
      *     featured: Collection<int, Product>,
-     *     latest: Collection<int, Product>
+     *     latest: Collection<int, Product>,
+     *     offers: Collection<int, Product>,
+     *     best_sellers: Collection<int, Product>,
+     *     category_sections: list<array{category: Category, products: Collection<int, Product>}>,
+     *     testimonials: Collection<int, Testimonial>
      * }
      */
     public function home(): array
     {
+        $categories = $this->mainCategoriesWithStock()->orderBy('sort')->orderBy('id')->get();
+        $lists = array_map(fn (Builder $products) => $this->listing->withCardRelations($products)->get(), $this->homeLists());
+
+        if ($lists['best_sellers']->count() < self::MIN_BEST_SELLERS) {
+            $lists['best_sellers'] = new Collection;
+        }
+
         return [
             'banners' => $this->banners(),
-            'categories' => $this->mainCategoriesWithStock()->orderBy('sort')->orderBy('id')->get(),
+            'categories' => $categories,
             'brands' => Brand::query()->where('is_visible', true)->orderBy('sort')->orderBy('id')->get(),
-            'featured' => $this->availableProducts()
-                ->where('products.is_featured', true)
-                ->orderBy('products.featured_sort')
-                ->orderByDesc('products.id')
-                ->limit(self::HOME_PRODUCTS)
-                ->get(),
-            'latest' => $this->availableProducts()
-                ->orderByDesc('products.published_at')
-                ->orderByDesc('products.id')
-                ->limit(self::HOME_PRODUCTS)
-                ->get(),
+            ...$lists,
+            'category_sections' => $this->categorySections($categories),
+            'testimonials' => $this->testimonials->forHome(),
         ];
     }
 
     /**
-     * The ids of the products the home page shows (featured and latest), for revalidation.
+     * The ids of the products the home page shows, for revalidation.
      *
      * @return list<int>
      */
     public function homeProductIds(): array
     {
-        $available = fn () => Product::query()->visibleInStore()->where('products.is_available', true)->limit(self::HOME_PRODUCTS);
+        $listed = array_map(fn (Builder $products) => $products->pluck('products.id')->all(), $this->homeLists());
 
-        return array_values(array_unique(array_map('intval', [
-            ...$available()->where('products.is_featured', true)->orderBy('products.featured_sort')->orderByDesc('products.id')->pluck('products.id')->all(),
-            ...$available()->orderByDesc('products.published_at')->orderByDesc('products.id')->pluck('products.id')->all(),
-        ])));
+        if (count($listed['best_sellers']) < self::MIN_BEST_SELLERS) {
+            $listed['best_sellers'] = [];
+        }
+
+        return array_values(array_unique(array_map('intval', array_merge($this->sectionProductIds()->flatten()->all(), ...array_values($listed)))));
+    }
+
+    /**
+     * The products of each home page list, without what their cards load.
+     *
+     * @return array<string, Builder<Product>>
+     */
+    private function homeLists(): array
+    {
+        $available = fn (): Builder => Product::query()->visibleInStore()->where('products.is_available', true)->limit(self::HOME_PRODUCTS);
+
+        return [
+            'featured' => $available()->where('products.is_featured', true)->orderBy('products.featured_sort')->orderByDesc('products.id'),
+            'latest' => $available()->orderByDesc('products.published_at')->orderByDesc('products.id'),
+            'offers' => $available()->where('products.is_offer', true)->orderByDesc('products.id'),
+            'best_sellers' => $available()->tap(function (Builder $products): void {
+                $this->bestSellers->filter($products);
+                $this->bestSellers->order($products);
+            }),
+        ];
+    }
+
+    /**
+     * One section per main category, in their order, with the newest products of the category and its
+     * visible children (REQ20). A category without one is left out.
+     *
+     * @param  Collection<int, Category>  $categories
+     * @return list<array{category: Category, products: Collection<int, Product>}>
+     */
+    private function categorySections(Collection $categories): array
+    {
+        $idsByCategory = $this->sectionProductIds();
+        $products = $this->listing->withCardRelations(Product::query()->whereKey($idsByCategory->flatten()->all()))->get()->keyBy('id');
+
+        return $categories
+            ->filter(fn (Category $category) => $idsByCategory->has($category->id))
+            ->map(fn (Category $category) => [
+                'category' => $category,
+                'products' => new Collection($idsByCategory[$category->id]->map(fn (int $id) => $products->get($id))->filter()->values()),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * The newest available products of every main category (its own and its children's), ranked in
+     * one query for all of them.
+     *
+     * @return SupportCollection<int, SupportCollection<int, int>> Product ids per main category id
+     */
+    private function sectionProductIds(): SupportCollection
+    {
+        $mainCategory = 'COALESCE(section_categories.parent_id, section_categories.id)';
+        $ranked = Product::query()
+            ->visibleInStore()
+            ->where('products.is_available', true)
+            ->join('categories as section_categories', 'section_categories.id', '=', 'products.category_id')
+            ->selectRaw("products.id, {$mainCategory} as main_category_id")
+            ->selectRaw("ROW_NUMBER() OVER (PARTITION BY {$mainCategory} ORDER BY products.published_at DESC, products.id DESC) as place");
+
+        return DB::query()
+            ->fromSub($ranked, 'ranked')
+            ->where('place', '<=', self::SECTION_PRODUCTS)
+            ->orderBy('main_category_id')
+            ->orderBy('place')
+            ->get(['id', 'main_category_id'])
+            ->groupBy('main_category_id')
+            ->map(fn (SupportCollection $rows) => $rows->map(fn (object $row) => (int) $row->id)->values());
     }
 
     /**

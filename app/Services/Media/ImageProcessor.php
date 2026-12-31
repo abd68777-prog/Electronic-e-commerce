@@ -8,7 +8,8 @@ use Intervention\Image\ImageManager;
 
 /**
  * Turns an uploaded jpeg, png or webp into WebP files: EXIF orientation applied, then every
- * metadata stripped, scaled down to a maximum width and never up.
+ * metadata stripped, scaled down to a maximum width and never up. It is scaled before it is turned:
+ * turning a full-size phone photo takes more memory than production allows.
  */
 class ImageProcessor
 {
@@ -23,7 +24,7 @@ class ImageProcessor
 
     public function __construct()
     {
-        $this->manager = new ImageManager(Driver::class, autoOrientation: true, strip: true);
+        $this->manager = new ImageManager(Driver::class, autoOrientation: false, strip: true);
     }
 
     /**
@@ -47,6 +48,11 @@ class ImageProcessor
         arsort($widths);
         $image = $this->manager->decodePath($absolutePath);
         $results = [];
+
+        // Orientations 5 to 8 lie on their side: their height becomes the width.
+        $isSideways = in_array((int) $image->exif('IFD0.Orientation'), [5, 6, 7, 8], true);
+        $largest = reset($widths);
+        $image = ($isSideways ? $image->scaleDown(height: $largest) : $image->scaleDown(width: $largest))->orient();
 
         foreach ($widths as $key => $width) {
             $image->scaleDown(width: $width);

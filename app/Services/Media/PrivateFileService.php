@@ -3,6 +3,7 @@
 namespace App\Services\Media;
 
 use App\Models\PaymentReceipt;
+use App\Models\ProductRequest;
 use App\Models\TraderProfile;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
@@ -12,7 +13,7 @@ use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
- * Private files (payment receipts, commercial register images) live on the unpublished `local`
+ * Private files (payment receipts, commercial register images, pictures of product requests) live on the unpublished `local`
  * disk and are served only through a signed link valid for five minutes. The tasks that own a
  * file (T20, T21, T22) decide who may get its link and hand out temporaryUrl().
  */
@@ -24,12 +25,18 @@ class PrivateFileService
 
     public const TYPE_TRADER_DOC = 'trader-doc';
 
-    public const TYPES = [self::TYPE_RECEIPT, self::TYPE_TRADER_DOC];
+    public const TYPE_PRODUCT_REQUEST = 'product-request';
+
+    public const TYPES = [self::TYPE_RECEIPT, self::TYPE_TRADER_DOC, self::TYPE_PRODUCT_REQUEST];
 
     /** Payment receipts: JPG, PNG or WebP up to 5 MB (as the contract says). */
     public const RECEIPT_TYPES = ['jpg', 'jpeg', 'png', 'webp'];
 
     public const RECEIPT_MAX_KB = 5 * 1024;
+
+    private const PRODUCT_REQUEST_WIDTH = 1600;
+
+    public function __construct(private readonly ImageProcessor $processor) {}
 
     /**
      * Stores a payment receipt on the private disk as receipts/{user_id}/{uuid}.{ext}.
@@ -39,6 +46,26 @@ class PrivateFileService
         $extension = $file->guessExtension() ?? $file->getClientOriginalExtension();
 
         return $file->storeAs("receipts/{$user->id}", Str::uuid().'.'.$extension, ['disk' => 'local']);
+    }
+
+    /**
+     * Stores the picture of a product request as product-requests/{user_id}/{uuid}.webp: re-encoded,
+     * so the place where it was taken does not stay in it (REQ20).
+     */
+    public function storeProductRequestImage(User $user, UploadedFile $file): string
+    {
+        $path = "product-requests/{$user->id}/".Str::uuid().'.webp';
+        $image = $this->processor->toWebp($file->getRealPath(), ['image' => self::PRODUCT_REQUEST_WIDTH])['image'];
+        Storage::disk('local')->put($path, $image['contents']);
+
+        return $path;
+    }
+
+    public function delete(?string $path): void
+    {
+        if ($path !== null) {
+            Storage::disk('local')->delete($path);
+        }
     }
 
     /**
@@ -62,6 +89,7 @@ class PrivateFileService
         $path = match ($type) {
             self::TYPE_RECEIPT => PaymentReceipt::query()->whereKey($id)->value('path'),
             self::TYPE_TRADER_DOC => TraderProfile::query()->whereKey($id)->value('cr_image_path'),
+            self::TYPE_PRODUCT_REQUEST => ProductRequest::query()->whereKey($id)->value('image_path'),
             default => null,
         };
 

@@ -2,10 +2,12 @@
 
 use App\Enums\OrderStatus;
 use App\Enums\OrderType;
+use App\Enums\ProductRequestStatus;
 use App\Enums\TraderStatus;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ProductRequest;
 use App\Models\User;
 use App\Models\Variant;
 
@@ -50,6 +52,8 @@ it('counts what waits for action', function () {
     Variant::factory()->for($unpriced)->create(['retail_price' => null, 'wholesale_price' => null]);
     Variant::factory()->for(Product::factory())->create();
     User::factory()->trader(TraderStatus::Pending)->create();
+    ProductRequest::factory()->create();
+    ProductRequest::factory()->create(['status' => ProductRequestStatus::Declined]);
 
     $this->getJson(route('admin.dashboard'))->assertJsonPath('data.pending', [
         'receipts_to_review' => 1,
@@ -60,6 +64,7 @@ it('counts what waits for action', function () {
         'receipts_rejected' => 1,
         'out_for_delivery' => 1,
         'products_pending_pricing' => 1,
+        'product_requests' => 1,
         'traders_pending' => 1,
     ]);
 });

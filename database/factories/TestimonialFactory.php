@@ -17,8 +17,10 @@ class TestimonialFactory extends Factory
     {
         return [
             'name' => fake()->firstName(),
+            'city' => null,
             'text' => fake()->sentence(),
             'image_path' => null,
+            'product_id' => null,
             'is_active' => true,
             'sort' => 0,
         ];

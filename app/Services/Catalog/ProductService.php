@@ -186,6 +186,11 @@ class ProductService
                 $product->slug = $data['slug'] ?? Slug::unique('products', [$product->name_en, $product->name_ar], 'product', $product->id);
             }
 
+            // Only a product with nothing available can be coming soon (recompute keeps it so).
+            if ($product->is_available) {
+                $product->coming_soon = false;
+            }
+
             $product->save();
             $this->audit->logChanges(AuditType::Product, 'product.updated', $product, null, self::DERIVED);
             $this->revalidateMoved($product);
@@ -398,7 +403,7 @@ class ProductService
             $this->revalidate->add("brand:{$previous['brand_id']}");
         }
 
-        if ($product->wasChanged(['is_featured', 'featured_sort', 'is_offer'])) {
+        if ($product->wasChanged(['is_featured', 'featured_sort', 'is_offer']) || ($product->wasChanged('coming_soon') && $product->is_visible)) {
             $this->revalidate->add('home');
         }
     }

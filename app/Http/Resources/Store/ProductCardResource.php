@@ -4,7 +4,6 @@ namespace App\Http\Resources\Store;
 
 use App\Http\Resources\Concerns\LocalizedName;
 use App\Models\Product;
-use App\Models\ProductImage;
 use App\Services\ExchangeRateService;
 use App\Services\PricingService;
 use App\Support\ImageUrls;
@@ -40,15 +39,8 @@ class ProductCardResource extends JsonResource
                 ['price', 'compare_at_price'],
             ),
             'is_available' => $this->is_available,
+            'coming_soon' => $this->isComingSoon(),
             'quick_add_variant_id' => isset($this->quick_add_variant_id) ? (int) $this->quick_add_variant_id : null,
         ];
-    }
-
-    /**
-     * The picture of the display variant's combination (ProductImage::pickFor).
-     */
-    private function displayImage(): ?ProductImage
-    {
-        return ProductImage::pickFor($this->images, $this->displayVariant?->values->modelKeys() ?? []);
     }
 }

@@ -10,6 +10,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * AdminCategoryInput: name_ar is required on create; every field is optional on edit.
+ * The icon is a key from the storefront's own list, so only its form is checked (REQ22).
  * The wholesale fields need prices.manage: sending either one without it is FORBIDDEN.
  */
 class CategoryRequest extends FormRequest
@@ -38,6 +39,7 @@ class CategoryRequest extends FormRequest
             'name_en' => ['sometimes', 'nullable', 'string', 'max:120'],
             'slug' => ['sometimes', 'nullable', 'string', 'max:140', 'alpha_dash:ascii', Rule::unique('categories', 'slug')->ignore($category?->id)],
             'image_path' => ['sometimes', 'nullable', 'string', 'max:255'],
+            'icon' => ['sometimes', 'nullable', 'string', 'max:40', 'regex:/\A[a-z0-9-]+\z/'],
             'is_visible' => ['sometimes', 'boolean'],
             'wholesale_discount_pct' => ['sometimes', 'nullable', 'numeric', 'decimal:0,2', 'between:0,90'],
             'wholesale_min_qty' => ['sometimes', 'nullable', 'integer', 'min:1'],

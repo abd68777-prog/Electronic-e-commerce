@@ -49,6 +49,7 @@ class AdminProductResource extends JsonResource
             'seo_desc_en' => $this->seo_desc_en,
             'is_visible' => $this->is_visible,
             'is_available' => $this->is_available,
+            'coming_soon' => $this->coming_soon,
             'is_publishable' => $this->is_publishable,
             'published_at' => $this->published_at?->toIso8601ZuluString(),
             'has_orders' => $this->orderItems()->exists(),

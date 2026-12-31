@@ -47,6 +47,7 @@ class ProductRequest extends FormRequest
             'is_featured' => ['sometimes', 'boolean'],
             'featured_sort' => ['sometimes', 'integer'],
             'is_offer' => ['sometimes', 'boolean'],
+            'coming_soon' => ['sometimes', 'boolean'],
             'wholesale_excluded' => ['sometimes', 'boolean'],
             'wholesale_min_qty' => ['sometimes', 'nullable', 'integer', 'min:1'],
             'seo_title_ar' => ['sometimes', 'nullable', 'string', 'max:255'],

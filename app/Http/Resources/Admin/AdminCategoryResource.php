@@ -30,6 +30,7 @@ class AdminCategoryResource extends JsonResource
             'is_visible' => $this->is_visible,
             'image_path' => $this->image_path,
             'image' => ImageUrls::fromUpload($this->image_path),
+            'icon' => $this->icon,
             $this->mergeWhen((bool) $request->user()?->can(Abilities::PRICES_MANAGE), fn () => [
                 'wholesale_discount_pct' => $this->wholesale_discount_pct,
                 'wholesale_min_qty' => $this->wholesale_min_qty,

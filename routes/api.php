@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\FileController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\Store\AccountController;
 use App\Http\Controllers\Api\V1\Store\AddressController;
 use App\Http\Controllers\Api\V1\Store\AuthController;
@@ -11,6 +12,7 @@ use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\OrderController;
 use App\Http\Controllers\Api\V1\Store\ProductRequestController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
+use App\Http\Middleware\EnsureMonitorKey;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
 
@@ -24,6 +26,13 @@ use Illuminate\Support\Facades\Route;
 
 // Temporary health check for T01; remove once real store routes exist.
 Route::get('__ping', fn () => response()->json(['data' => ['pong' => true]]))->name('ping');
+
+// The developers' monitoring (MON1). Neither route is throttled: the limits are counted in the
+// database, and /health has to answer while the database is down.
+Route::controller(HealthController::class)->prefix('health')->name('health.')->group(function () {
+    Route::get('/', 'show')->name('show');
+    Route::get('metrics', 'metrics')->middleware(EnsureMonitorKey::class)->name('metrics');
+});
 
 // Public catalog. A store token is optional: an approved trader sees wholesale prices.
 Route::middleware('store.optional')->controller(CatalogController::class)->group(function () {

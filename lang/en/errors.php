@@ -23,6 +23,7 @@ return [
     'STATE_CONFLICT' => 'This action is not allowed in the current state.',
     'IN_USE' => 'This item cannot be deleted because it is in use.',
     'CONFIRMATION_REQUIRED' => 'This change needs confirmation.',
+    'SERVICE_UNAVAILABLE' => 'One or more services are not working.',
     'SERVER_ERROR' => 'An unexpected error occurred.',
     'EXCHANGE_RATE_REJECTED' => 'The new rate is too far from what is expected, so it was not applied.',
     'EXCHANGE_RATE_UNAVAILABLE' => 'The exchange rate could not be read now. Please try again later.',

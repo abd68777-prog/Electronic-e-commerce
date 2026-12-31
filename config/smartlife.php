@@ -70,6 +70,19 @@ return [
     ],
 
     /*
+    | The developers' monitoring (MON1): GET /health and, with the key in X-Monitor-Key,
+    | GET /health/metrics (an empty key refuses everyone). APP_ENV is "production" on staging too, so
+    | the environment is named on its own. Without a heartbeat for stale_seconds, the scheduler or the
+    | queue worker counts as stopped.
+    */
+    'monitor' => [
+        'environment' => env('MONITOR_ENV'),
+        'key' => env('MONITOR_KEY'),
+        'release' => env('APP_RELEASE'),
+        'stale_seconds' => 300,
+    ],
+
+    /*
     | Prices are in USD and also shown in new Syrian pounds (FX1). The USD sell rate in Damascus is
     | read from SP Today three times a day; pound amounts are rounded up to syp_step.
     */

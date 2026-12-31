@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Route;
 | and correcting, cancelling and copying a staff invitation, and the audit log export. REQ14 adds
 | POST /admin/audit-logs/access-denied. The store also lists GET /products and GET /products/facets.
 | REQ20 adds the announcement bar settings, the testimonials and the product requests.
+| MON1 adds GET /health and GET /health/metrics for the developers' monitoring.
 | The signed private-file route of T12 is internal.
 */
 const APPROVED_ROUTES = [
@@ -168,6 +169,8 @@ const APPROVED_ROUTES = [
     'GET /categories/{slug}/products',
     'GET /checkout/payment-info',
     'POST /checkout/quote',
+    'GET /health',
+    'GET /health/metrics',
     'GET /home',
     'GET /locations/governorates',
     'GET /locations/governorates/{governorate}/districts',
@@ -222,6 +225,6 @@ it('registers exactly the approved routes under /api/v1', function () {
 
     expect(array_values(array_diff(APPROVED_ROUTES, $registered)))->toBe([], 'Missing routes')
         ->and(array_values(array_diff($registered, APPROVED_ROUTES)))->toBe([], 'Unexpected routes')
-        ->and($registered)->toHaveCount(180)
-        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(180);
+        ->and($registered)->toHaveCount(182)
+        ->and(array_unique(APPROVED_ROUTES))->toHaveCount(182);
 });

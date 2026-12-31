@@ -23,6 +23,7 @@ return [
     'STATE_CONFLICT' => 'لا يمكن تنفيذ هذا الإجراء في الحالة الحالية.',
     'IN_USE' => 'لا يمكن الحذف لأن العنصر مستعمل.',
     'CONFIRMATION_REQUIRED' => 'هذا التغيير يحتاج تأكيداً.',
+    'SERVICE_UNAVAILABLE' => 'خدمة أو أكثر لا تعمل.',
     'SERVER_ERROR' => 'حدث خطأ غير متوقع.',
     'EXCHANGE_RATE_REJECTED' => 'قراءة السعر الجديدة بعيدة عن المتوقع، فلم تُطبّق.',
     'EXCHANGE_RATE_UNAVAILABLE' => 'تعذّر جلب سعر الصرف الآن. حاول لاحقاً.',

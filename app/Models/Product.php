@@ -49,6 +49,7 @@ class Product extends Model
         'display_compare_at_price',
         'display_wholesale_price',
         'is_available',
+        'coming_soon',
         'is_publishable',
         'published_at',
     ];
@@ -69,6 +70,7 @@ class Product extends Model
             'display_compare_at_price' => 'decimal:2',
             'display_wholesale_price' => 'decimal:2',
             'is_available' => 'boolean',
+            'coming_soon' => 'boolean',
             'is_publishable' => 'boolean',
             'published_at' => 'datetime',
         ];
@@ -120,6 +122,23 @@ class Product extends Model
     public function images(): HasMany
     {
         return $this->hasMany(ProductImage::class)->orderBy('sort')->orderBy('id');
+    }
+
+    /**
+     * The product's face: the picture of the display variant's combination (ProductImage::pickFor).
+     * Needs displayVariant.values and the processed images loaded.
+     */
+    public function displayImage(): ?ProductImage
+    {
+        return ProductImage::pickFor($this->images, $this->displayVariant?->values->modelKeys() ?? []);
+    }
+
+    /**
+     * What the store says: only a product with nothing available can be "coming soon" (REQ22).
+     */
+    public function isComingSoon(): bool
+    {
+        return $this->coming_soon && ! $this->is_available;
     }
 
     /**

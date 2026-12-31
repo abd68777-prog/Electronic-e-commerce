@@ -23,6 +23,7 @@ class Category extends Model
         'name_en',
         'slug',
         'image_path',
+        'icon',
         'sort',
         'is_visible',
         'wholesale_discount_pct',

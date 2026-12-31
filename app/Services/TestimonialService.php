@@ -7,12 +7,17 @@ use App\Models\Testimonial;
 use App\Services\Catalog\SortService;
 use App\Services\Media\MediaStore;
 use App\Services\Storefront\RevalidateBuffer;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Customer reviews (REQ20): the owner adds them in the panel and the home page shows them. A picture
- * is an upload (purpose testimonial), deleted once no review uses it.
+ * is an upload (purpose testimonial), deleted once no review uses it. A review may name the product
+ * the customer bought (REQ22); a deleted product leaves the review without one.
  */
 class TestimonialService
 {
@@ -31,15 +36,27 @@ class TestimonialService
      */
     public function all(): Collection
     {
-        return Testimonial::query()->orderBy('sort')->orderBy('id')->get();
+        return Testimonial::query()->with($this->productCard())->orderBy('sort')->orderBy('id')->get();
     }
 
     /**
+     * The home page's reviews. A product the store does not show is left out of its review.
+     *
      * @return Collection<int, Testimonial>
      */
     public function forHome(): Collection
     {
-        return Testimonial::query()->where('is_active', true)->orderBy('sort')->orderBy('id')->limit(self::HOME_LIMIT)->get();
+        return $this->homeQuery()->with($this->productCard(shownOnly: true))->get();
+    }
+
+    /**
+     * The products named on the home page's reviews, for revalidation.
+     *
+     * @return list<int>
+     */
+    public function homeProductIds(): array
+    {
+        return $this->homeQuery()->pluck('product_id')->filter()->unique()->values()->all();
     }
 
     /**
@@ -55,7 +72,7 @@ class TestimonialService
             $this->audit->logCreated(AuditType::Content, 'testimonial.created', $testimonial);
             $this->revalidate->add('home');
 
-            return $testimonial->refresh();
+            return $testimonial->refresh()->load($this->productCard());
         });
     }
 
@@ -76,7 +93,7 @@ class TestimonialService
             $this->deleteUnusedImage($oldImage);
         }
 
-        return $testimonial->refresh();
+        return $testimonial->refresh()->load($this->productCard());
     }
 
     public function delete(Testimonial $testimonial): void
@@ -97,6 +114,26 @@ class TestimonialService
     {
         $this->sorter->apply(Testimonial::query(), $ids, AuditType::Content);
         $this->revalidate->add('home');
+    }
+
+    /**
+     * @return Builder<Testimonial>
+     */
+    private function homeQuery(): Builder
+    {
+        return Testimonial::query()->where('is_active', true)->orderBy('sort')->orderBy('id')->limit(self::HOME_LIMIT);
+    }
+
+    /**
+     * The product with what its name and picture need (Product::displayImage).
+     *
+     * @return array<string, Closure>
+     */
+    private function productCard(bool $shownOnly = false): array
+    {
+        return ['product' => fn (BelongsTo $product) => $product
+            ->when($shownOnly, fn (Builder $query) => $query->visibleInStore())
+            ->with(['images' => fn (HasMany $images) => $images->processed(), 'displayVariant.values'])];
     }
 
     private function deleteUnusedImage(?string $path): void

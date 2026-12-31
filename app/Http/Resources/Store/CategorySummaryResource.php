@@ -27,6 +27,7 @@ class CategorySummaryResource extends JsonResource
             'slug' => $this->slug,
             'name' => $this->localizedField(),
             'image' => ImageUrls::fromUpload($this->image_path),
+            'icon' => $this->icon,
         ];
     }
 }

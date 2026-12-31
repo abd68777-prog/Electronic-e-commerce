@@ -63,6 +63,7 @@ class ProductDetailResource extends JsonResource
                 'option_value_id' => count($image->valueIds()) === 1 ? $image->valueIds()[0] : null,
             ])->values()->all(),
             'is_available' => $this->is_available,
+            'coming_soon' => $this->isComingSoon(),
             'similar' => ProductCardResource::collection($this->similar)->resolve($request),
             'seo' => $this->seo(),
         ];

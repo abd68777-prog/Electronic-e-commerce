@@ -34,7 +34,7 @@ class RevalidateBuffer
 
     /**
      * A product's own page, its category (and the parent), its brand, and the home page when it
-     * was shown or hidden, or is visible and featured, on one of the home page's lists, or just became
+     * was shown or hidden, or is visible and featured, on one of the home page's lists or reviews, or just became
      * (un)available or (un)publishable. A hidden product is on no page but its own.
      */
     public function product(Product $product, bool $visibilityChanged = false): void

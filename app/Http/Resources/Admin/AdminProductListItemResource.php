@@ -39,6 +39,7 @@ class AdminProductListItemResource extends JsonResource
             ]),
             'is_visible' => $this->is_visible,
             'is_available' => $this->is_available,
+            'coming_soon' => $this->coming_soon,
             'is_offer' => $this->is_offer,
             'stock_qty' => $this->stock_qty === null ? null : (int) $this->stock_qty,
             'is_publishable' => $this->is_publishable,

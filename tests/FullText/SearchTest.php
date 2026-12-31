@@ -98,6 +98,13 @@ describe('matching', function () {
         expect(searchIds('سريه'))->toBe([]);
         $this->getJson('/api/v1/search/suggest?q=سريه')->assertOk()->assertJsonCount(0, 'data');
     });
+
+    it('says a sold out product is coming soon in results and suggestions (REQ22)', function () {
+        searchable(['name_ar' => 'سماعة', 'coming_soon' => true], ['is_available' => false]);
+
+        $this->getJson('/api/v1/search?q=سماعة')->assertOk()->assertJsonPath('data.0.coming_soon', true);
+        $this->getJson('/api/v1/search/suggest?q=سماعة')->assertOk()->assertJsonPath('data.0.coming_soon', true);
+    });
 });
 
 describe('requests', function () {

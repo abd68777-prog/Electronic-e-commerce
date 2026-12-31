@@ -129,7 +129,7 @@ x-revalidate:
           category:{id} - صفحة التصنيف وقائمته، مع category:{parent_id} للتصنيف الأب. يُرسل لكل منتج فيه تغيّر.
           brand:{id} - صفحة الماركة وقائمتها.
           home - الرئيسية: البانرات وقوائم التصنيفات والماركات، ومنتج مميز أو من آخر 12 أو أُظهر أو أُخفي أو تغيّر توفّره،
-            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو تصنيفه، وآراء الزبائن (REQ20).
+            أو في العروض أو أقسام التصنيفات أو تغيّر is_offer أو coming_soon أو تصنيفه، وآراء الزبائن (REQ20) والمنتج الظاهر على رأي منها (REQ22).
           page:{key} - صفحة ثابتة (about، contact، warranty، terms).
           settings - إعدادات المتجر العامة (/settings/public) وطرق الدفع، وشريط الإعلانات عند حفظه وبدايته ونهايته (REQ20).
           exchange-rate - سعر الصرف تغيّر (FX1): كل صفحة فيها أسعار (المنتجات والتصنيفات والماركات والرئيسية
@@ -140,6 +140,19 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  REQ22:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 21 و22)'
+    date: '2026-12-31'
+    applies_to: المتجر واللوحة
+    todo:
+      - '(1) اللوحة - icon في نموذج التصنيف. المتجر - icon في كل CategorySummary (home.categories وGET /categories وcategory_sections)، وnull تعني لا أيقونة. ارسموا بديلاً لمفتاح لا تعرفونه.'
+      - '(2) اللوحة - city وproduct_id في نموذج الرأي، وproduct {id, name, image} لعرض المنتج المختار. المتجر - city وproduct {slug, name, image} في home.testimonials، وكلاهما قد يكون null.'
+      - '(3) اللوحة - coming_soon في نموذج المنتج وفي قائمة المنتجات. أظهروا الخيار فقط لما is_available = false. المتجر - coming_soon في البطاقة وصفحة المنتج واقتراحات البحث، ولا تغيير في منع الطلب.'
+    behavior:
+      - '(1) شكل icon فقط يُفحص (حتى 40 محرفاً من a-z و0-9 و-)، لا وجوده في قائمتكم.'
+      - '(2) المدينة والمنتج وحدهما لا يكفيان، يلزم نص أو صورة. منتج لا يعرضه المتجر يرجع null في المتجر ويبقى في اللوحة. المنتج الخالص يبقى ظاهراً على الرأي.'
+      - '(3) coming_soon = true على منتج متوفر يُحفظ false دون خطأ، فعلّموا المنتج غير متوفر أولاً. ويرجع false وحده لما يتوفر.'
+      - '(3) منتج جديد بلا سعر يُعدّ غير متوفر، فيقبل coming_soon، لكن تسعيره يجعله متوفراً فتزول العلامة إلا إن أُرسل is_available = false مع السعر.'
   MON1:
     title: 'صحة الـ API ومقاييس الخادم'
     date: '2026-12-31'
@@ -474,6 +487,16 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  REQ22:
+    title: 'طلبات الواجهة (BACKEND_REQUESTS 21 و22)'
+    date: '2026-12-31'
+    notes:
+      - '(طلب المالك، ليست مهمة في Notion) الملف 22 يضم الملف 21 كاملاً ومعه الطلب الثالث. أعمدة categories.icon وtestimonials.city وtestimonials.product_id وproducts.coming_soon، فالنشر يحتاج migrate.'
+      - '(1) icon يظهر أيضاً في صفحة التصنيف وتصنيف صفحة المنتج، لأنها تستعمل CategorySummary نفسه.'
+      - '(2) name في AdminTestimonial.product حقل واحد حسب Accept-Language كما في الطلب، لا name_ar وname_en كباقي موارد اللوحة.'
+      - '(2) homeProductIds صارت تشمل منتجات الآراء الظاهرة، فيُرسل home مع كل recompute لمنتج منها (السعر أيضاً).'
+      - '(3) القاعدة - coming_soon لا يبقى true مع is_available = true. يطبّقها recompute وحفظ المنتج معاً، حتى لا يعيدها نموذج قديم فُتح قبل رجوع المخزون. الإزالة التلقائية لا تُسجّل في التدقيق كباقي الحقول المحسوبة.'
+      - '(3) نسخ المنتج ينسخ coming_soon كما ينسخ is_offer.'
   MON2:
     title: 'تنبيهات Telegram للمطوّرين'
     date: '2026-12-31'
@@ -6112,6 +6135,7 @@ components:
         slug: {type: string}
         name: {type: string}
         image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
+        icon: {type: string, nullable: true, maxLength: 40, pattern: '^[a-z0-9-]+$', example: power-bank, description: 'مفتاح الأيقونة التي يرسمها المتجر، وnull تعني لا أيقونة (REQ22)'}
     BrandSummary:
       type: object
       required: [id, slug, name]
@@ -6205,18 +6229,30 @@ components:
           items: {$ref: '#/components/schemas/Testimonial'}
     Testimonial:
       type: object
-      required: [id, name, text, image]
+      required: [id, name, city, text, image, product]
       properties:
         id: {type: integer}
         name: {type: string, nullable: true}
+        city: {type: string, nullable: true, description: 'مدينة الزبون، نسخة واحدة للغتين (REQ22)'}
         text: {type: string, nullable: true, description: نص عادي قد يكون فيه أسطر}
         image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: 'بلا قص، وفيها width وheight (قد تكون طويلة)'}
+        product:
+          type: object
+          nullable: true
+          description: |
+            المنتج الذي اشتراه الزبون (REQ22)، بلا سعر. null إن لم يُحدّد أو حُذف، وما دام المتجر لا يعرضه (مخفي أو غير
+            قابل للنشر أو تصنيفه مخفي). المنتج الخالص يبقى ظاهراً. الصورة هي صورة بطاقة المنتج نفسها.
+          required: [slug, name, image]
+          properties:
+            slug: {type: string}
+            name: {type: string, description: حسب Accept-Language}
+            image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
     ProductCard:
       type: object
       description: |
         بطاقة المنتج بسعر الخيار الأول (م 2.5). `compare_at_price` و`discount_pct` لا يُرسلان للتاجر المقبول،
         ويُرسلان للمفرق فقط إن كان السعر المشطوب أعلى من السعر.
-      required: [id, slug, name, price, price_type, is_available]
+      required: [id, slug, name, price, price_type, is_available, coming_soon]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -6230,6 +6266,7 @@ components:
         compare_at_price_syp: {$ref: '#/components/schemas/Syp'}
         discount_pct: {type: integer, description: 'نسبة الخصم مقرّبة لعدد صحيح، مثل 10'}
         is_available: {type: boolean}
+        coming_soon: {type: boolean, description: 'اكتبوا "قريباً" بدل "غير متوفر حالياً" (REQ22). true فقط و is_available = false، والمنتج لا يُطلب'}
         quick_add_variant_id:
           type: integer
           nullable: true
@@ -6283,7 +6320,7 @@ components:
             option_value_id: {type: integer, nullable: true, deprecated: true, description: 'القيمة حين للصورة قيمة واحدة بالضبط، وإلا null (REQ15)'}
     ProductDetail:
       type: object
-      required: [id, slug, name, category, option_types, variants, display_variant_id, images, is_available, similar, seo]
+      required: [id, slug, name, category, option_types, variants, display_variant_id, images, is_available, coming_soon, similar, seo]
       properties:
         id: {type: integer}
         slug: {type: string}
@@ -6307,6 +6344,7 @@ components:
         display_variant_id: {type: integer, description: التركيبة التي تُفتح عليها الصفحة}
         images: {type: array, maxItems: 15, items: {$ref: '#/components/schemas/ProductImage'}}
         is_available: {type: boolean}
+        coming_soon: {type: boolean, description: 'اكتبوا "قريباً" بدل "غير متوفر حالياً" (REQ22). true فقط و is_available = false، والمنتج لا يُطلب'}
         similar: {type: array, maxItems: 8, items: {$ref: '#/components/schemas/ProductCard'}}
         seo: {$ref: '#/components/schemas/Seo'}
     Facets:
@@ -7056,6 +7094,7 @@ components:
         is_visible: {type: boolean}
         is_available: {type: boolean}
         is_offer: {type: boolean, description: 'في قسم العروض (REQ20)'}
+        coming_soon: {type: boolean, description: 'علامة "قريباً" (REQ22)'}
         stock_qty:
           type: integer
           nullable: true
@@ -7094,6 +7133,13 @@ components:
         is_featured: {type: boolean}
         featured_sort: {type: integer}
         is_offer: {type: boolean, default: false, description: 'يضيف المنتج لقسم العروض (REQ20)، ويبقى في كل القوائم الأخرى. مستقل عن compare_at_price'}
+        coming_soon:
+          type: boolean
+          default: false
+          description: |
+            المنتج خالص وفي طريقه (REQ22)، فيكتب المتجر "قريباً" بدل "غير متوفر حالياً". للمنتج كله، ولا يجعله قابلاً للطلب.
+            يُحفظ true فقط ما دام المنتج غير متوفر (is_available = false) - على منتج متوفر يُحفظ false دون خطأ، ويرجع false
+            وحده لما يتوفر المنتج من جديد (مخزون أو إلغاء طلب أو يدوياً).
         wholesale_excluded: {type: boolean}
         wholesale_min_qty: {type: integer, minimum: 1, nullable: true}
         seo_title_ar: {type: string, nullable: true}
@@ -7216,6 +7262,7 @@ components:
         name_en: {type: string, maxLength: 120, nullable: true}
         slug: {type: string, maxLength: 140}
         image_path: {type: string, nullable: true, description: من /admin/uploads}
+        icon: {type: string, nullable: true, maxLength: 40, pattern: '^[a-z0-9-]+$', example: power-bank, description: 'مفتاح أيقونة من قائمة الواجهة. الـ API يفحص شكله فقط لا وجوده في القائمة (REQ22)'}
         is_visible: {type: boolean}
         wholesale_discount_pct: {type: string, nullable: true, example: '5.00', description: '0 إلى 90، يتطلب prices.manage'}
         wholesale_min_qty: {type: integer, minimum: 1, nullable: true, description: يتطلب prices.manage}
@@ -7566,20 +7613,32 @@ components:
       type: object
       description: |
         رأي زبون (REQ20)، نسخة واحدة للغتين كما كتبه. يلزمه نص أو صورة، وبلا الاثنين (بعد تطبيق PATCH أيضاً) 422 على text.
+        المدينة والمنتج وحدهما لا يكفيان (REQ22).
       properties:
         name: {type: string, maxLength: 60, nullable: true}
+        city: {type: string, maxLength: 60, nullable: true, description: 'نص بلا HTML، نسخة واحدة للغتين (REQ22)'}
         text: {type: string, maxLength: 600, nullable: true, description: نص بلا HTML، والأسطر محفوظة}
         image_path: {type: string, nullable: true, description: من /admin/uploads بـ purpose=testimonial}
+        product_id: {type: integer, nullable: true, description: 'منتج موجود (REQ22). حذف المنتج يُبقي الرأي ويجعله null'}
         is_active: {type: boolean, default: true}
     AdminTestimonial:
       allOf:
         - {$ref: '#/components/schemas/AdminTestimonialInput'}
         - type: object
-          required: [id, sort, is_active, image]
+          required: [id, sort, is_active, image, city, product_id, product]
           properties:
             id: {type: integer}
             sort: {type: integer}
             image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true, description: فيها width وheight}
+            product:
+              type: object
+              nullable: true
+              description: المنتج المختار، ولو كان مخفياً في المتجر (REQ22)
+              required: [id, name, image]
+              properties:
+                id: {type: integer}
+                name: {type: string, description: حسب Accept-Language}
+                image: {allOf: [{$ref: '#/components/schemas/Image'}], nullable: true}
     AdminPageInput:
       type: object
       description: content_ar إلزامي إلا في contact (محتواها بيانات التواصل في إعدادات المتجر).

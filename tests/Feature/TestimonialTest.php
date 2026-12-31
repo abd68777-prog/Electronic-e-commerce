@@ -41,7 +41,8 @@ it('adds a new review first, active, with its line breaks', function () {
 
     $id = $response->json('data.id');
     $response->assertExactJson(['data' => [
-        'id' => $id, 'name' => 'أحمد', 'text' => "وصلني الطلب\nشكراً", 'image_path' => null, 'is_active' => true, 'sort' => 0, 'image' => null,
+        'id' => $id, 'name' => 'أحمد', 'city' => null, 'text' => "وصلني الطلب\nشكراً", 'image_path' => null, 'product_id' => null,
+        'is_active' => true, 'sort' => 0, 'image' => null, 'product' => null,
     ]]);
     expect($this->getJson(route('admin.testimonials.index'))->assertOk()->json('data.*.id'))->toBe([$id, $old->id]);
 });
@@ -71,6 +72,9 @@ it('refuses wrong values', function (array $data, string $key) {
     'a tag in the name' => [['name' => '<i>أحمد</i>'], 'name'],
     'a long text' => [['text' => str_repeat('ا', 601)], 'text'],
     'a long name' => [['name' => str_repeat('ا', 61)], 'name'],
+    'a tag in the city' => [['city' => '<i>حلب</i>'], 'city'],
+    'a long city' => [['city' => str_repeat('ا', 61)], 'city'],
+    'a product that does not exist' => [['product_id' => 999999], 'product_id'],
     'a picture of another purpose' => [['image_path' => 'uploads/banner/a.webp'], 'image_path'],
     'a picture that was not uploaded' => [['image_path' => 'uploads/testimonial/a.webp'], 'image_path'],
 ]);
@@ -121,7 +125,7 @@ it('shows the active reviews on the home page in the saved order, 20 at most', f
 
     $reviews = homeReviews();
     expect(array_column($reviews, 'id'))->toBe([$second->id, $first->id])
-        ->and($reviews[1])->toBe(['id' => $first->id, 'name' => null, 'text' => $first->text, 'image' => null]);
+        ->and($reviews[1])->toBe(['id' => $first->id, 'name' => null, 'city' => null, 'text' => $first->text, 'image' => null, 'product' => null]);
 
     Testimonial::factory()->count(20)->create(['sort' => 9]);
     expect(homeReviews())->toHaveCount(20);

@@ -80,6 +80,12 @@ return [
         'key' => env('MONITOR_KEY'),
         'release' => env('APP_RELEASE'),
         'stale_seconds' => 300,
+
+        // The developers' alerts (MON2). Either one empty: nothing is sent.
+        'telegram' => [
+            'token' => env('TELEGRAM_BOT_TOKEN'),
+            'chat_id' => env('TELEGRAM_CHAT_ID'),
+        ],
     ],
 
     /*

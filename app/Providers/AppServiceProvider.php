@@ -9,6 +9,7 @@ use App\Services\Media\CloudinaryClient;
 use App\Services\Media\CloudinaryMediaStore;
 use App\Services\Media\LocalMediaStore;
 use App\Services\Media\MediaStore;
+use App\Services\Monitoring\FailedJobAlerts;
 use App\Services\Monitoring\ScheduleLog;
 use App\Services\SettingsService;
 use App\Services\Storefront\RevalidateBuffer;
@@ -17,6 +18,7 @@ use Illuminate\Console\Events\ScheduledTaskFailed;
 use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Queue\Events\JobFailed;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
@@ -51,6 +53,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->terminating(fn () => $this->app->make(RevalidateBuffer::class)->flush());
         Queue::after(fn () => $this->app->make(RevalidateBuffer::class)->flush());
         Queue::exceptionOccurred(fn () => $this->app->make(RevalidateBuffer::class)->flush());
+
+        // A job that failed for good: the developers' Telegram alert (MON2). Never disturbs the worker.
+        Queue::failing(function (JobFailed $event): void {
+            rescue(fn () => $this->app->make(FailedJobAlerts::class)->report($event));
+        });
 
         // How each scheduled command ended, for the developers' metrics (MON1). Never stops the schedule.
         Event::listen([ScheduledTaskFinished::class, ScheduledTaskFailed::class], function (ScheduledTaskFinished|ScheduledTaskFailed $event): void {

@@ -4,11 +4,13 @@ namespace App\Support;
 
 /**
  * Hides customers' data in a text that leaves the server for the developers' monitoring: the values
- * of a failed query, phone numbers, emails and IP addresses.
+ * of a failed query, phone numbers, emails and IP addresses. Also the bot's token, which is part of
+ * every Telegram address (MON2).
  */
 final class PersonalData
 {
     private const MASKS = [
+        '~/bot\d+:[\w\-]+~' => '/bot[token]',
         // A QueryException ends with the whole query, its values filled in.
         '/, SQL: .*$/su' => ')',
         // "Duplicate entry 'x' for key ...", "Incorrect string value: 'x' for column ..."

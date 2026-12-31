@@ -14,6 +14,7 @@ it('masks customers data in a text', function (string $text, string $masked) {
         "SQLSTATE[42S22]: Unknown column 'x' (Connection: mysql, SQL: insert into `users` (`name`)\nvalues (Sami))",
         "SQLSTATE[42S22]: Unknown column 'x' (Connection: mysql)",
     ],
+    'the token of the Telegram bot' => ['POST https://api.telegram.org/bot123456789:AAE-x_y/sendMessage', 'POST https://api.telegram.org/bot[token]/sendMessage'],
     'the value of a duplicate entry' => ["Duplicate entry 'Sami' for key 'users.name'", "Duplicate entry '[value]' for key 'users.name'"],
 ]);
 

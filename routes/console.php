@@ -20,6 +20,8 @@ Schedule::call(function (Heartbeats $heartbeats, ScheduleLog $log, ScheduleRegis
     $log->saveTasks($schedule);
 })->name('scheduler:heartbeat')->everyMinute();
 Schedule::job(new QueueHeartbeat)->everyMinute();
+// The developers' alert when the queue has no worker, and when one is back (MON2).
+Schedule::command('app:check-queue-workers')->everyMinute();
 
 // Backups (config/backup.php): the database and storage/app, then backups older than 14 days go.
 Schedule::command('backup:run')->dailyAt('03:00')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();

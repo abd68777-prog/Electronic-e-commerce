@@ -15,7 +15,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * The only writer of a product's derived columns: display variant and prices, availability,
  * publishability, first publication time and search text. Call recompute() after any change to
- * the product, its variants or its images. Images still processing do not count.
+ * the product, its variants or its images. Images still processing do not count. It also takes
+ * coming_soon off a product that is available (again), so it never stays for the next time (REQ22).
  */
 class ProductDisplayService
 {
@@ -37,12 +38,15 @@ class ProductDisplayService
         $display = $priced->firstWhere('is_available', true) ?? $priced->first();
         $display?->setRelation('product', $product);
 
+        $available = $priced->contains('is_available', true);
+
         $product->forceFill([
             'display_variant_id' => $display?->id,
             'display_retail_price' => $display?->retail_price,
             'display_compare_at_price' => $display?->compare_at_price,
             'display_wholesale_price' => $display ? $this->pricing->wholesaleFor($display) : null,
-            'is_available' => $priced->contains('is_available', true),
+            'is_available' => $available,
+            'coming_soon' => $product->coming_soon && ! $available,
             'is_publishable' => $this->missingFor($product, $product->images()->processed()->exists(), $priced->isNotEmpty()) === [],
             'search_text' => $this->searchText($product),
         ]);

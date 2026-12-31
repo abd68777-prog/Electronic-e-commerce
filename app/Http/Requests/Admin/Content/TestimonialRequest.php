@@ -6,11 +6,12 @@ use App\Models\Testimonial;
 use App\Rules\UploadedPath;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 /**
  * AdminTestimonialInput: every field is optional, but the review ends up with a text or a picture.
- * The texts are plain: tags are refused.
+ * The city and the product alone are not enough (REQ22). The texts are plain: tags are refused.
  */
 class TestimonialRequest extends FormRequest
 {
@@ -21,8 +22,10 @@ class TestimonialRequest extends FormRequest
     {
         return [
             'name' => ['sometimes', 'nullable', 'string', 'max:60', 'not_regex:/<[^>]*>/'],
+            'city' => ['sometimes', 'nullable', 'string', 'max:60', 'not_regex:/<[^>]*>/'],
             'text' => ['sometimes', 'nullable', 'string', 'max:600', 'not_regex:/<[^>]*>/'],
             'image_path' => ['sometimes', 'nullable', 'string', new UploadedPath('testimonial')],
+            'product_id' => ['sometimes', 'nullable', 'integer', Rule::exists('products', 'id')],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }

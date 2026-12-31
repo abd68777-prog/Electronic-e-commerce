@@ -95,7 +95,7 @@ describe('category sections', function () {
         $sections = $this->getJson('/api/v1/home')->assertOk()->json('data.category_sections');
 
         expect($sections)->toHaveCount(2)
-            ->and($sections[0]['category'])->toBe(['id' => $phones->id, 'slug' => $phones->slug, 'name' => 'هواتف', 'image' => null])
+            ->and($sections[0]['category'])->toBe(['id' => $phones->id, 'slug' => $phones->slug, 'name' => 'هواتف', 'image' => null, 'icon' => null])
             ->and(array_column($sections[0]['products'], 'id'))->toBe($androids->take(6)->pluck('id')->all())
             ->and($sections[1]['category']['id'])->toBe($watches->id)
             ->and(array_column($sections[1]['products'], 'id'))->toBe([$watch->id]);

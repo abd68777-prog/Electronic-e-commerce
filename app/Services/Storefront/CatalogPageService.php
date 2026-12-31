@@ -70,7 +70,7 @@ class CatalogPageService
     }
 
     /**
-     * The ids of the products the home page shows, for revalidation.
+     * The ids of the products the home page shows, on its lists or on a review, for revalidation.
      *
      * @return list<int>
      */
@@ -82,7 +82,7 @@ class CatalogPageService
             $listed['best_sellers'] = [];
         }
 
-        return array_values(array_unique(array_map('intval', array_merge($this->sectionProductIds()->flatten()->all(), ...array_values($listed)))));
+        return array_values(array_unique(array_map('intval', array_merge($this->sectionProductIds()->flatten()->all(), $this->testimonials->homeProductIds(), ...array_values($listed)))));
     }
 
     /**

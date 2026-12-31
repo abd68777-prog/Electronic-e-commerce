@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\Http\Middleware\CheckAbilities;
 use Laravel\Sanctum\Http\Middleware\CheckForAnyAbility;
+use Sentry\Laravel\Integration;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -74,6 +75,9 @@ return Application::configure(basePath: dirname(__DIR__))
         // The 503 of GET /health is an answer too: SystemHealth logs each failed check itself.
         $exceptions->dontReportWhen(fn (Throwable $e) => $e instanceof ApiException
             && ($e->httpStatus < 500 || $e->errorCode === 'SERVICE_UNAVAILABLE'));
+
+        // Every exception that is logged goes to Sentry too, for the developers (config/sentry.php).
+        Integration::handles($exceptions);
 
         // Unified error shape {code, message, details}. ApiException renders itself.
         $exceptions->render(function (ValidationException $e, Request $request) use ($isApi) {

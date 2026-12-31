@@ -49,6 +49,8 @@ tags:
   - name: Checkout
   - name: Orders
     description: طلبات المستخدم في المتجر
+  - name: Monitoring
+    description: صحة الخادم ومقاييسه لفريق التطوير فقط (MON1). لا يستعملها المتجر ولا لوحة المالك
   - name: Admin Auth
   - name: Admin Dashboard
   - name: Admin Orders
@@ -138,6 +140,18 @@ x-frontend-changes:
   description: |
     ما يلزم الواجهات (المتجر واللوحة) معرفته أو بناؤه بعد كل مهمة، باختصار. الأحدث أولاً.
     كل مدخل - todo (عمل مطلوب من الواجهة) وbehavior (سلوك تغيّر في الـ API تتعامل معه الواجهة).
+  MON1:
+    title: 'صحة الـ API ومقاييس الخادم'
+    date: '2026-12-31'
+    applies_to: لوحة المطوّرين فقط
+    todo:
+      - 'المتجر ولوحة المالك - لا عمل مطلوب، ولا تعرضوا أياً من هذا للمالك.'
+      - 'لوحة المطوّرين - GET /health/metrics من خادم اللوحة بترويسة X-Monitor-Key (لا من المتصفح أبداً)، كل 30 إلى 60 ثانية. لكل بيئة رابطها ومفتاحها.'
+      - 'المراقب الخارجي - GET /health، والتنبيه بعد فشلين متتاليين. الفحوص عند 503 في details.checks لا في data.'
+    behavior:
+      - 'رمز خطأ جديد SERVICE_UNAVAILABLE (503)، يرجع من /health فقط.'
+      - 'أي مجموعة في المقاييس قد تكون null إن تعذّرت قراءتها، والباقي يصل كالمعتاد.'
+      - 'أثناء النشر يرد المساران 503 بـ code=SERVER_ERROR لثوانٍ كباقي المسارات، دون details.checks.'
   REQ20:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 20)'
     date: '2026-12-30'
@@ -460,6 +474,26 @@ x-implementation-notes:
   description: |
     ملاحظات التنفيذ لكل مهمة: ما خالف وصف المهمة أو العقد، والتعارضات التي تحتاج قراراً.
     تُكتب هنا (لا في Notion) عند إنهاء كل مهمة، بمفتاح رمز المهمة.
+  SENTRY1:
+    title: 'Sentry لأخطاء الـ API'
+    date: '2026-12-31'
+    notes:
+      - '(طلب فريق التطوير، ليست مهمة في Notion) لا تغيير في أي مسار أو رد، ولا شيء مطلوب من الواجهات. للمطوّرين فقط، ولا يظهر منه شيء للمالك.'
+      - 'يعمل بـ SENTRY_LARAVEL_DSN في .env، وفارغ يعني لا إرسال. الاختبارات تفرّغه دائماً (phpunit.xml). القيمة لا تُكتب في المستودع ولا في العقد.'
+      - 'الـ SDK يرسل محتوى الطلبات افتراضياً. أُغلق جمع الأجسام والترويسات ومعاملات الرابط والمستخدم وقيم الاستعلامات (data_collection)، وما يبقى في النصوص من هواتف وبريد وعناوين IP وقيم استعلام فاشل يُخفى قبل الإرسال (SentryScrubber).'
+      - 'البيئة من MONITOR_ENV والإصدار من APP_RELEASE (MON1). السرعة تُقاس لطلب من كل 10 على الخوادم.'
+      - 'مراقبة المهام المجدولة (Crons) غير مفعّلة، فالخطة المجانية فيها مراقب واحد. توقف المجدول يكشفه /health.'
+  MON1:
+    title: 'صحة الـ API ومقاييس الخادم'
+    date: '2026-12-31'
+    notes:
+      - '(طلب فريق التطوير، ليست مهمة في Notion) للمطوّرين فقط - لا شاشة في لوحة المالك ولا تنبيه بالجرس ولا سطر في سجل التدقيق.'
+      - 'MONITOR_ENV وMONITOR_KEY وAPP_RELEASE في .env. ‏MONITOR_ENV منفصل لأن APP_ENV قيمته production في staging أيضاً. المفتاح لا يُكتب في العقد.'
+      - 'الكاش والمهام في MySQL، فتوقفه يُسقط الكاش أيضاً. حينها queue وscheduler يكونان unknown لا failed، لأن نبضاتهما محفوظة في الكاش. وكذلك queue حين يتوقف المجدول، فهو من يرسل نبضته.'
+      - 'المساران بلا throttle لأن حدود الطلبات تُحسب في قاعدة البيانات، و/health يجب أن يرد وهي متوقفة.'
+      - 'قائمة الأوامر المجدولة معروفة للـ console فقط، فيحفظها المجدول في الكاش كل دقيقة لتقرأها المقاييس.'
+      - '503 من /health لا يُسجّل كاستثناء. كل فحص فاشل يكتب سطره (Health check failed).'
+      - 'عدد المسارات صار 182 (RouteListTest).'
   REQ20:
     title: 'طلبات الواجهة (BACKEND_REQUESTS 20)'
     date: '2026-12-30'
@@ -1537,6 +1571,66 @@ paths:
                     required: [pong]
                     properties:
                       pong: {type: boolean, enum: [true]}
+
+  /health:
+    get:
+      tags: [Monitoring]
+      summary: هل يعمل الـ API وقاعدة البيانات والكاش وعامل المهام والمجدول
+      description: |
+        (MON1) لمراقبة الخادم من الخارج. عام، بلا مصادقة ولا حد طلبات، و`Cache-Control: no-store`.
+        200 تعني أن كل شيء يعمل. 503 تعني أن خدمة واحدة على الأقل لا تعمل، والرسالة تسمّيها، والفحوص نفسها في
+        `details.checks`. سبب الفشل في سجل الخادم فقط، ولا يظهر في الرد.
+        `queue` و`scheduler` يكتبان نبضة كل دقيقة، ويُعدّ كل منهما متوقفاً بعد 300 ثانية بلا نبضة.
+        أثناء النشر يرد 503 بـ code=SERVER_ERROR لثوانٍ كباقي المسارات، فنبّهوا بعد فشلين متتاليين لا بعد الأول.
+      operationId: getHealth
+      parameters: [{$ref: '#/components/parameters/AcceptLanguage'}]
+      responses:
+        '200':
+          description: كل الخدمات تعمل
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/Health'}
+        '503':
+          description: خدمة أو أكثر لا تعمل (SERVICE_UNAVAILABLE)، والفحوص في details.checks (HealthChecks)
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Error'}
+              example:
+                code: SERVICE_UNAVAILABLE
+                message: 'خدمات لا تعمل: عامل المهام (queue)'
+                details:
+                  checks:
+                    database: {status: ok, latency_ms: 0.41}
+                    cache: {status: ok, latency_ms: 1.2}
+                    queue: {status: failed, last_heartbeat_at: '2026-12-31T10:50:00Z', age_seconds: 660}
+                    scheduler: {status: ok, last_heartbeat_at: '2026-12-31T11:01:00Z', age_seconds: 0}
+                    disk: {used_percent: 68, free_gb: 143.2, total_gb: 447.5}
+
+  /health/metrics:
+    get:
+      tags: [Monitoring]
+      summary: مقاييس الخادم للوحة المطوّرين
+      description: |
+        (MON1) أرقام وأوقات وأحجام فقط - لا بيانات زبائن ولا أسعار ولا نصوص أخطاء. `Cache-Control: no-store`، وبلا حد طلبات،
+        ويكفي طلبها كل 30 إلى 60 ثانية. يرد 200 حتى مع خدمة متوقفة - المجموعة التي تعذّرت قراءتها تكون null
+        وسببها في سجل الخادم. لمعرفة هل الخدمات تعمل استعملوا /health.
+      operationId: getHealthMetrics
+      security: [{monitorKey: []}]
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data: {$ref: '#/components/schemas/SystemMetrics'}
+        '401': {$ref: '#/components/responses/Unauthenticated'}
 
   /sitemap:
     get:
@@ -5271,6 +5365,13 @@ components:
       type: http
       scheme: bearer
       description: رمز Sanctum بقدرة `admin` من `/admin/auth/login`.
+    monitorKey:
+      type: apiKey
+      in: header
+      name: X-Monitor-Key
+      description: |
+        مفتاح لوحة المطوّرين (MON1)، قيمته MONITOR_KEY على خادم الـ API، ولكل بيئة قيمة مختلفة. يُرسل من خادم اللوحة
+        فقط، ولا يصل للمتصفح أبداً. إن لم يُضبط على الخادم فلا أحد يدخل (401).
 
   parameters:
     AcceptLanguage:
@@ -5689,7 +5790,7 @@ components:
           description: |
             حسب الرمز: أخطاء الحقول لـ VALIDATION_FAILED (`{field: [messages]}`)، و`reason` لـ COUPON_INVALID،
             و`lines` لـ ITEM_UNAVAILABLE، و`current_status` و`changed_by` و`changed_at` لـ STATE_CONFLICT،
-            و`retry_after` للحدود، و`category` لـ PRODUCT_UNAVAILABLE.
+            و`retry_after` للحدود، و`category` لـ PRODUCT_UNAVAILABLE، و`checks` (HealthChecks) لـ SERVICE_UNAVAILABLE.
     ErrorCode:
       type: string
       description: |
@@ -5719,7 +5820,179 @@ components:
         - EXCHANGE_RATE_REJECTED
         - METHOD_NOT_ALLOWED
         - BAD_REQUEST
+        - SERVICE_UNAVAILABLE
         - SERVER_ERROR
+    HealthCheckStatus:
+      type: string
+      enum: [ok, failed, unknown]
+      description: '`unknown` حين تكون الخدمة التي يعتمد عليها الفحص هي المتوقفة - الكاش (فيه النبضات) للاثنين، والمجدول (هو من يرسل النبضة) لعامل المهام'
+    HealthProbe:
+      type: object
+      required: [status, latency_ms]
+      properties:
+        status: {$ref: '#/components/schemas/HealthCheckStatus'}
+        latency_ms: {type: number, nullable: true, description: زمن الفحص بالميلي ثانية، وnull عند الفشل}
+    HealthHeartbeat:
+      type: object
+      required: [status, last_heartbeat_at, age_seconds]
+      properties:
+        status: {$ref: '#/components/schemas/HealthCheckStatus'}
+        last_heartbeat_at: {type: string, format: date-time, nullable: true}
+        age_seconds: {type: integer, nullable: true}
+    DiskUsage:
+      type: object
+      nullable: true
+      description: أرقام فقط، ولا تجعل الفحص يفشل
+      required: [used_percent, free_gb, total_gb]
+      properties:
+        used_percent: {type: number}
+        free_gb: {type: number}
+        total_gb: {type: number}
+    HealthChecks:
+      type: object
+      required: [database, cache, queue, scheduler, disk]
+      properties:
+        database: {$ref: '#/components/schemas/HealthProbe'}
+        cache: {$ref: '#/components/schemas/HealthProbe'}
+        queue: {$ref: '#/components/schemas/HealthHeartbeat'}
+        scheduler: {$ref: '#/components/schemas/HealthHeartbeat'}
+        disk: {$ref: '#/components/schemas/DiskUsage'}
+    Health:
+      type: object
+      required: [status, environment, server_time, checks]
+      properties:
+        status: {type: string, enum: [ok]}
+        environment: {type: string, nullable: true, description: production أو staging (MONITOR_ENV)، وnull إن لم يُضبط}
+        server_time: {type: string, format: date-time}
+        checks: {$ref: '#/components/schemas/HealthChecks'}
+    SystemMetrics:
+      type: object
+      required: [environment, server_time, app, database, queue, scheduler, server, backup, external]
+      properties:
+        environment: {type: string, nullable: true}
+        server_time: {type: string, format: date-time}
+        app:
+          type: object
+          required: [release, php, laravel]
+          properties:
+            release: {type: string, nullable: true, description: رقم الإصدار (APP_RELEASE)، وnull إن لم يُضبط}
+            php: {type: string}
+            laravel: {type: string}
+        database:
+          type: object
+          nullable: true
+          required: [latency_ms, connections, max_connections, slow_queries, uptime_seconds, size_mb, pending_migrations]
+          properties:
+            latency_ms: {type: number}
+            connections: {type: integer}
+            max_connections: {type: integer}
+            slow_queries: {type: integer, description: عدّاد منذ تشغيل MySQL (uptime_seconds). اعرضوا الزيادة بين قراءتين}
+            uptime_seconds: {type: integer}
+            size_mb: {type: number}
+            pending_migrations: {type: integer, description: أكبر من 0 يعني نشراً لم يُشغّل migrate}
+        queue:
+          type: object
+          nullable: true
+          required: [name, pending, delayed, reserved, oldest_pending_seconds, failed_24h, failed_24h_by_job, last_heartbeat_at, is_stale]
+          properties:
+            name: {type: string}
+            pending: {type: integer, description: جاهزة وتنتظر عاملاً}
+            delayed: {type: integer, description: مؤجلة لوقت لاحق (مثل إعادة المحاولة)}
+            reserved: {type: integer, description: قيد التنفيذ}
+            oldest_pending_seconds: {type: integer, nullable: true, description: منذ متى تنتظر أقدم مهمة جاهزة}
+            failed_24h: {type: integer}
+            failed_24h_by_job:
+              type: array
+              items:
+                type: object
+                required: [job, count]
+                properties:
+                  job: {type: string, example: RevalidateStorefront}
+                  count: {type: integer}
+            last_heartbeat_at: {type: string, format: date-time, nullable: true}
+            is_stale: {type: boolean}
+        scheduler:
+          type: object
+          nullable: true
+          required: [last_heartbeat_at, is_stale, tasks]
+          properties:
+            last_heartbeat_at: {type: string, format: date-time, nullable: true}
+            is_stale: {type: boolean}
+            tasks:
+              type: array
+              items:
+                type: object
+                required: [command, expression, timezone, last_run]
+                properties:
+                  command: {type: string, example: 'backup:run'}
+                  expression: {type: string, description: تعبير cron, example: '0 3 * * *'}
+                  timezone: {type: string, example: Asia/Damascus}
+                  last_run:
+                    type: object
+                    nullable: true
+                    description: null إن لم يعمل منذ إضافة المراقبة
+                    required: [finished_at, duration_ms, ok]
+                    properties:
+                      finished_at: {type: string, format: date-time}
+                      duration_ms: {type: integer}
+                      ok: {type: boolean}
+        server:
+          type: object
+          nullable: true
+          description: أرقام الخادم كله لا الحاوية وحدها
+          required: [load, cpu_cores, memory, disk, uptime_seconds]
+          properties:
+            load:
+              type: object
+              nullable: true
+              description: حِمل المعالج. أعلى من cpu_cores لمدة طويلة يعني ضغطاً
+              required: ['1m', '5m', '15m']
+              properties:
+                '1m': {type: number}
+                '5m': {type: number}
+                '15m': {type: number}
+            cpu_cores: {type: integer, nullable: true}
+            memory:
+              type: object
+              nullable: true
+              required: [used_percent, available_mb, total_mb]
+              properties:
+                used_percent: {type: number}
+                available_mb: {type: integer}
+                total_mb: {type: integer}
+            disk: {$ref: '#/components/schemas/DiskUsage'}
+            uptime_seconds: {type: integer, nullable: true}
+        backup:
+          type: array
+          nullable: true
+          description: أحدث نسخة احتياطية على كل قرص
+          items:
+            type: object
+            required: [disk, is_reachable, last_backup_at, size_mb]
+            properties:
+              disk: {type: string}
+              is_reachable: {type: boolean}
+              last_backup_at: {type: string, format: date-time, nullable: true}
+              size_mb: {type: number, nullable: true}
+        external:
+          type: object
+          nullable: true
+          required: [sp_today, emails]
+          properties:
+            sp_today:
+              type: object
+              description: أوقات قراءة سعر الصرف فقط، بلا السعر
+              required: [mode, checked_at, failed_at, is_stale]
+              properties:
+                mode: {type: string, enum: [auto, manual]}
+                checked_at: {type: string, format: date-time, nullable: true, description: آخر قراءة ناجحة}
+                failed_at: {type: string, format: date-time, nullable: true, description: آخر فشل منذ آخر نجاح}
+                is_stale: {type: boolean, description: دائماً false مع السعر اليدوي}
+            emails:
+              type: object
+              required: [failed_24h]
+              properties:
+                failed_24h: {type: integer}
     CouponInvalidReason:
       type: string
       enum: [not_found, inactive_period, exhausted, already_used, no_eligible_items, min_subtotal, traders_not_allowed]

@@ -198,6 +198,21 @@ class ExchangeRateService
     }
 
     /**
+     * Whether SP Today is being read, for the developers' metrics (MON1): times only, no rate.
+     *
+     * @return array{mode: string, checked_at: ?string, failed_at: ?string, is_stale: bool}
+     */
+    public function readings(): array
+    {
+        return [
+            'mode' => $this->settings()['mode'],
+            'checked_at' => $this->latest()?->checked_at->toIso8601ZuluString(),
+            'failed_at' => $this->status()['failed_at'],
+            'is_stale' => $this->isStale(),
+        ];
+    }
+
+    /**
      * Saves the owner's settings (audited) and applies the rate they give.
      *
      * @param  array{mode: string, manual_rate?: ?string, margin_pct?: ?string, min_rate?: ?string, max_rate?: ?string}  $data

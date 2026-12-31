@@ -1,5 +1,9 @@
 <?php
 
+use App\Jobs\QueueHeartbeat;
+use App\Services\Monitoring\Heartbeats;
+use App\Services\Monitoring\ScheduleLog;
+use Illuminate\Console\Scheduling\Schedule as ScheduleRegistry;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -9,6 +13,13 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 // Times are Damascus time (the store's), run by `schedule:work` (compose) or cron `schedule:run`.
+
+// Heartbeats (MON1): GET /health answers 503 when the scheduler or the queue worker stops writing its own.
+Schedule::call(function (Heartbeats $heartbeats, ScheduleLog $log, ScheduleRegistry $schedule): void {
+    $heartbeats->beatScheduler();
+    $log->saveTasks($schedule);
+})->name('scheduler:heartbeat')->everyMinute();
+Schedule::job(new QueueHeartbeat)->everyMinute();
 
 // Backups (config/backup.php): the database and storage/app, then backups older than 14 days go.
 Schedule::command('backup:run')->dailyAt('03:00')->timezone('Asia/Damascus')->withoutOverlapping()->onOneServer();

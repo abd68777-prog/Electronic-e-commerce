@@ -36,6 +36,8 @@
         <env name="STORE_REVALIDATE_URL" value=""/>
         <env name="MEDIA_DRIVER" value="local"/>
         <env name="SPTODAY_API_KEY" value=""/>
+        <env name="MONITOR_ENV" value=""/>
+        <env name="MONITOR_KEY" value=""/>
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>

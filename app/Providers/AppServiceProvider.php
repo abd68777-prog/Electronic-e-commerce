@@ -9,11 +9,15 @@ use App\Services\Media\CloudinaryClient;
 use App\Services\Media\CloudinaryMediaStore;
 use App\Services\Media\LocalMediaStore;
 use App\Services\Media\MediaStore;
+use App\Services\Monitoring\ScheduleLog;
 use App\Services\SettingsService;
 use App\Services\Storefront\RevalidateBuffer;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Console\Events\ScheduledTaskFailed;
+use Illuminate\Console\Events\ScheduledTaskFinished;
 use Illuminate\Http\Middleware\TrustProxies;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
@@ -47,6 +51,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->terminating(fn () => $this->app->make(RevalidateBuffer::class)->flush());
         Queue::after(fn () => $this->app->make(RevalidateBuffer::class)->flush());
         Queue::exceptionOccurred(fn () => $this->app->make(RevalidateBuffer::class)->flush());
+
+        // How each scheduled command ended, for the developers' metrics (MON1). Never stops the schedule.
+        Event::listen([ScheduledTaskFinished::class, ScheduledTaskFailed::class], function (ScheduledTaskFinished|ScheduledTaskFailed $event): void {
+            rescue(fn () => $this->app->make(ScheduleLog::class)->record($event));
+        });
 
         if (filled($proxies = config('smartlife.trusted_proxies'))) {
             TrustProxies::at($proxies === '*' ? '*' : array_map('trim', explode(',', $proxies)));

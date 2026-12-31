@@ -58,6 +58,11 @@ class AppServiceProvider extends ServiceProvider
         // Login, on top of the per-email lock (LoginThrottle): one address cannot try passwords across many accounts.
         RateLimiter::for('login', fn (Request $request) => Limit::perMinute(10)->by($request->route()?->getName().'|'.$request->ip()));
         RateLimiter::for('store-search', fn (Request $request) => Limit::perMinute(60)->by($request->route()?->getName().'|'.$request->ip()));
+        // Search results and facets: the storefront server, known by its key, has one allowance of its own
+        // for all its visitors (REQ20). A wrong or missing key is a normal visitor, never an error.
+        RateLimiter::for('storefront-search', fn (Request $request) => self::isStorefrontServer($request)
+            ? Limit::perMinute((int) config('smartlife.storefront.search_per_minute'))->by($request->route()?->getName().'|storefront')
+            : Limit::perMinute(60)->by($request->route()?->getName().'|'.$request->ip()));
         RateLimiter::for('barcode-lookup', fn (Request $request) => Limit::perMinute(30)->by($request->ip()));
         RateLimiter::for('store-suggest', fn (Request $request) => Limit::perMinute(120)->by($request->ip()));
         RateLimiter::for('checkout-quote', fn (Request $request) => Limit::perMinute(30)->by('user:'.$request->user()?->id));
@@ -67,5 +72,15 @@ class AppServiceProvider extends ServiceProvider
         foreach (Abilities::ALL as $ability) {
             Gate::define($ability, fn (User $user): bool => Abilities::has($user, $ability));
         }
+    }
+
+    /**
+     * Whether the request carries the storefront's key, compared in constant time. No key set: nobody does.
+     */
+    private static function isStorefrontServer(Request $request): bool
+    {
+        $key = (string) config('smartlife.storefront.key');
+
+        return $key !== '' && hash_equals($key, (string) $request->header('X-Storefront-Key'));
     }
 }

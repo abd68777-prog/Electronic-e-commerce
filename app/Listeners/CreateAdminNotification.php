@@ -6,6 +6,7 @@ use App\Enums\ActorType;
 use App\Enums\OrderStatus;
 use App\Events\OrderPlaced;
 use App\Events\OrderStatusChanged;
+use App\Events\ProductRequested;
 use App\Events\TraderApplied;
 use App\Models\Order;
 use App\Services\NotificationService;
@@ -49,6 +50,13 @@ class CreateAdminNotification
         $this->notifications->notify($event->reapply ? 'trader.reapplied' : 'trader.applied', 'trader', $profile->user_id, [
             'shop_name' => $profile->shop_name,
             'customer_name' => $profile->user?->name,
+        ]);
+    }
+
+    public function handleProductRequested(ProductRequested $event): void
+    {
+        $this->notifications->notify('product_request.created', 'product_request', $event->productRequest->id, [
+            'customer_name' => $event->productRequest->user->name,
         ]);
     }
 

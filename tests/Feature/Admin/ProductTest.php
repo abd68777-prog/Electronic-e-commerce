@@ -275,6 +275,45 @@ it('requires products.manage', function () {
         ->assertForbidden();
 });
 
+describe('video link (REQ20)', function () {
+    it('saves, audits, copies and shows the link on the product page only', function () {
+        adminAs('staff');
+        $product = Product::factory()->published()->create(['slug' => 'camera']);
+        $url = 'https://www.youtube.com/watch?v=abc';
+
+        $this->patchJson(route('admin.products.update', $product), ['video_url' => $url])
+            ->assertOk()
+            ->assertJsonPath('data.video_url', $url);
+        $this->postJson(route('admin.products.duplicate', $product))->assertCreated()->assertJsonPath('data.video_url', $url);
+
+        $this->getJson(route('store.products.show', 'camera'))->assertOk()->assertJsonPath('data.video_url', $url);
+        $this->getJson(route('store.products.index'))->assertOk()->assertJsonMissingPath('data.0.video_url');
+        expect(AuditLog::query()->where('action', 'product.updated')->sole())
+            ->before->toBe(['video_url' => null])
+            ->after->toBe(['video_url' => $url]);
+    });
+
+    it('clears an empty link', function () {
+        adminAs('staff');
+        $product = Product::factory()->create(['video_url' => 'https://example.com/v']);
+
+        $this->patchJson(route('admin.products.update', $product), ['video_url' => ''])->assertOk()->assertJsonPath('data.video_url', null);
+    });
+
+    it('refuses anything but an https address of 255 characters at most', function (string $url) {
+        adminAs('staff');
+
+        $this->patchJson(route('admin.products.update', Product::factory()->create()), ['video_url' => $url])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['video_url'], 'details');
+    })->with([
+        'http' => ['http://example.com/v'],
+        'a script' => ['javascript:alert(1)'],
+        'no scheme' => ['youtube.com/watch'],
+        'too long' => ['https://example.com/'.str_repeat('a', 240)],
+    ]);
+});
+
 it('drops the barcodes in a duplicated product', function () {
     adminAs('owner');
     $source = Product::factory()->published()->create();

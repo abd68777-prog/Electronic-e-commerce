@@ -18,8 +18,10 @@ use App\Http\Controllers\Api\V1\Admin\OrderController;
 use App\Http\Controllers\Api\V1\Admin\PageController;
 use App\Http\Controllers\Api\V1\Admin\ProductController;
 use App\Http\Controllers\Api\V1\Admin\ProductImageController;
+use App\Http\Controllers\Api\V1\Admin\ProductRequestController;
 use App\Http\Controllers\Api\V1\Admin\SettingsController;
 use App\Http\Controllers\Api\V1\Admin\StaffController;
+use App\Http\Controllers\Api\V1\Admin\TestimonialController;
 use App\Http\Controllers\Api\V1\Admin\TraderController;
 use App\Http\Controllers\Api\V1\Admin\UploadController;
 use App\Http\Controllers\Api\V1\Admin\VariantController;
@@ -169,6 +171,14 @@ Route::middleware('admin.auth')->controller(CustomerController::class)->prefix('
         Route::post('{id}/convert-to-trader', 'convertToTrader')->middleware('can:'.Abilities::TRADERS_MANAGE)->name('convert-to-trader');
     });
 
+// Products customers asked for (REQ20).
+Route::middleware(['admin.auth', 'can:'.Abilities::ORDERS_MANAGE])->controller(ProductRequestController::class)
+    ->prefix('product-requests')->name('product-requests.')->whereNumber('productRequest')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::patch('{productRequest}', 'update')->name('update');
+        Route::delete('{productRequest}', 'destroy')->name('destroy');
+    });
+
 // Traders. {id} is the user's id.
 Route::middleware(['admin.auth', 'can:'.Abilities::TRADERS_MANAGE])->controller(TraderController::class)
     ->prefix('traders')->name('traders.')->whereNumber('id')->group(function () {
@@ -198,7 +208,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::LOCATIONS_MANAGE])->controlle
     });
 });
 
-// Content: banners and the static pages.
+// Content: banners, customer reviews and the static pages.
 Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(function () {
     Route::controller(BannerController::class)->prefix('banners')->name('banners.')->group(function () {
         Route::get('/', 'index')->name('index');
@@ -208,6 +218,14 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(funct
         Route::delete('{banner}', 'destroy')->whereNumber('banner')->name('destroy');
     });
 
+    Route::controller(TestimonialController::class)->prefix('testimonials')->name('testimonials.')->group(function () {
+        Route::get('/', 'index')->name('index');
+        Route::post('/', 'store')->name('store');
+        Route::put('sort', 'sort')->name('sort');
+        Route::patch('{testimonial}', 'update')->whereNumber('testimonial')->name('update');
+        Route::delete('{testimonial}', 'destroy')->whereNumber('testimonial')->name('destroy');
+    });
+
     Route::controller(PageController::class)->prefix('pages')->name('pages.')->group(function () {
         Route::get('/', 'index')->name('index');
         Route::get('{key}', 'show')->whereIn('key', PageKey::values())->name('show');
@@ -215,7 +233,7 @@ Route::middleware(['admin.auth', 'can:'.Abilities::CONTENT_MANAGE])->group(funct
     });
 });
 
-// Settings: store info, payment methods, the ShamCash account and the exchange rate.
+// Settings: store info, payment methods, the ShamCash account, the announcement bar and the exchange rate.
 Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller(SettingsController::class)
     ->prefix('settings')->name('settings.')->group(function () {
         Route::get('store', 'store')->name('store');
@@ -224,6 +242,8 @@ Route::middleware(['admin.auth', 'can:'.Abilities::SETTINGS_MANAGE])->controller
         Route::put('payments', 'updatePayments')->name('payments.update');
         Route::get('shamcash', 'shamcash')->name('shamcash');
         Route::put('shamcash', 'updateShamcash')->name('shamcash.update');
+        Route::get('announcement', 'announcement')->name('announcement');
+        Route::put('announcement', 'updateAnnouncement')->name('announcement.update');
         Route::get('exchange-rate', 'exchangeRate')->name('exchange-rate');
         Route::put('exchange-rate', 'updateExchangeRate')->name('exchange-rate.update');
         Route::post('exchange-rate/refresh', 'refreshExchangeRate')->name('exchange-rate.refresh');

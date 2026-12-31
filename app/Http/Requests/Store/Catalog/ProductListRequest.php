@@ -24,6 +24,8 @@ class ProductListRequest extends FormRequest
             'price_min' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'price_max' => ['sometimes', 'nullable', 'numeric', 'min:0'],
             'available' => ['sometimes', 'boolean'],
+            'offers' => [Rule::excludeIf(! $this->routeIs('store.products.*')), 'sometimes', 'boolean'],
+            'best_sellers' => [Rule::excludeIf(! $this->routeIs('store.products.*')), 'sometimes', 'boolean'],
             'opt' => ['sometimes', 'array'],
             'opt.*' => ['array'],
             'opt.*.*' => ['integer'],

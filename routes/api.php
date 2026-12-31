@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Store\CatalogController;
 use App\Http\Controllers\Api\V1\Store\CheckoutController;
 use App\Http\Controllers\Api\V1\Store\ContentController;
 use App\Http\Controllers\Api\V1\Store\OrderController;
+use App\Http\Controllers\Api\V1\Store\ProductRequestController;
 use App\Http\Controllers\Api\V1\Store\SearchController;
 use App\Services\Media\PrivateFileService;
 use Illuminate\Support\Facades\Route;
@@ -39,10 +40,11 @@ Route::middleware('store.optional')->controller(CatalogController::class)->group
     Route::get('products/{slug}', 'product')->name('store.products.show');
 });
 
-// Search: 60 requests a minute per IP for results and facets, 120 for suggestions.
+// Search: 60 requests a minute per IP for results and facets (the storefront server has its own
+// allowance, REQ20), 120 for suggestions.
 Route::middleware('store.optional')->controller(SearchController::class)->prefix('search')->name('store.search.')->group(function () {
-    Route::get('/', 'index')->middleware('throttle:store-search')->name('index');
-    Route::get('facets', 'facets')->middleware('throttle:store-search')->name('facets');
+    Route::get('/', 'index')->middleware('throttle:storefront-search')->name('index');
+    Route::get('facets', 'facets')->middleware('throttle:storefront-search')->name('facets');
     Route::get('suggest', 'suggest')->middleware('throttle:store-suggest')->name('suggest');
 });
 
@@ -114,7 +116,10 @@ Route::middleware('store.auth')->controller(OrderController::class)->prefix('ord
     Route::get('{number}/receipts/{id}', 'receiptUrl')->whereNumber('id')->name('receipts.show');
 });
 
-// Private files (receipts, trader documents) behind a five-minute signed link.
+// A product the store does not have (REQ20): 5 a day per account, counted by ProductRequestService.
+Route::post('product-requests', [ProductRequestController::class, 'store'])->middleware('store.auth')->name('store.product-requests.store');
+
+// Private files (receipts, trader documents, pictures of product requests) behind a five-minute signed link.
 Route::get('files/{type}/{id}', [FileController::class, 'show'])
     ->middleware('signed')
     ->where('type', implode('|', PrivateFileService::TYPES))

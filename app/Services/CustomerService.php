@@ -218,7 +218,16 @@ class CustomerService
 
         $query->where('name', 'like', '%'.$q.'%')
             ->orWhere('email', 'like', '%'.mb_strtolower($q).'%');
+        self::orWherePhoneMatches($query, $q);
+    }
 
+    /**
+     * Adds "or this phone" when the text looks like one (a local phone is normalized to +963…).
+     *
+     * @param  Builder<User>  $query
+     */
+    public static function orWherePhoneMatches(Builder $query, string $q): void
+    {
         if (preg_match('/^[\d\s+\-().]{3,}$/', $q) === 1) {
             $query->orWhere('phone', 'like', '%'.ltrim(Phone::normalize($q), '+').'%')
                 ->orWhere('phone', 'like', '%'.preg_replace('/\D/', '', $q).'%');

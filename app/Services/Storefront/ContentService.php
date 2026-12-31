@@ -9,6 +9,7 @@ use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Page;
 use App\Models\Product;
+use App\Services\AnnouncementService;
 use App\Services\SettingsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -23,7 +24,7 @@ class ContentService
 
     public const SITEMAP_CACHE_SECONDS = 3600;
 
-    public function __construct(private readonly SettingsService $settings) {}
+    public function __construct(private readonly SettingsService $settings, private readonly AnnouncementService $announcement) {}
 
     /**
      * A page not stored yet comes back with its default title and no content.
@@ -89,7 +90,7 @@ class ContentService
      * The store's contact details and the payment methods turned on. Nothing of the ShamCash
      * account (number, name, QR) is here: it is shown only at checkout (T18).
      *
-     * @return array{store: array<string, mixed>, pages: list<Page>, payment_methods: list<PaymentMethod>}
+     * @return array{store: array<string, mixed>, pages: list<Page>, payment_methods: list<PaymentMethod>, announcement: ?array<string, mixed>}
      */
     public function publicSettings(): array
     {
@@ -97,6 +98,7 @@ class ContentService
             'store' => (array) $this->settings->get(SettingsService::STORE, []),
             'pages' => $this->publicPages(),
             'payment_methods' => $this->settings->enabledPaymentMethods(),
+            'announcement' => $this->announcement->forStore(app()->getLocale()),
         ];
     }
 

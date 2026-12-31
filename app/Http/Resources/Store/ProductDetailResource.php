@@ -41,6 +41,7 @@ class ProductDetailResource extends JsonResource
             'slug' => $this->slug,
             'name' => $this->localizedField(),
             'model_number' => $this->model_number,
+            'video_url' => $this->video_url,
             'brand' => $this->brand?->is_visible ? BrandSummaryResource::make($this->brand)->resolve($request) : null,
             'category' => [
                 ...CategorySummaryResource::make($category)->resolve($request),

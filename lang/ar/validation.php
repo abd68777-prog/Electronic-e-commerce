@@ -204,6 +204,17 @@ return [
         'customer_name' => 'اسم المستلم',
         'customer_phone' => 'رقم هاتف المستلم',
         'payment_method' => 'طريقة الدفع',
+        'messages' => 'الرسائل',
+        'messages.*.text_ar' => 'نص الرسالة بالعربية',
+        'messages.*.text_en' => 'نص الرسالة بالإنجليزية',
+        'messages.*.link' => 'رابط الرسالة',
+        'badge_ar' => 'نص الشارة بالعربية',
+        'badge_en' => 'نص الشارة بالإنجليزية',
+        'background_color' => 'لون الخلفية',
+        'text_color' => 'لون النص',
+        'speed' => 'السرعة',
+        'gap' => 'المسافة بين الرسائل',
+        'direction' => 'اتجاه الحركة',
     ],
 
 ];

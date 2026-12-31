@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
  */
 class ProductListingService
 {
-    public function __construct(private readonly PricingService $pricing) {}
+    public function __construct(private readonly PricingService $pricing, private readonly BestSellers $bestSellers) {}
 
     /**
      * The products of a category page: the category's own and, for a main category, its children's.
@@ -110,6 +110,7 @@ class ProductListingService
         match ($filters->sort) {
             'price_asc' => $query->orderByRaw("{$price} asc"),
             'price_desc' => $query->orderByRaw("{$price} desc"),
+            ProductFilters::BEST_SELLERS_SORT => $this->bestSellers->order($query),
             'relevance' => $relevance?->orderBy($query)->orderByDesc('products.published_at'),
             default => $query->orderByDesc('products.published_at'),
         };
@@ -160,6 +161,14 @@ class ProductListingService
 
         if ($filters->availableOnly) {
             $query->where('products.is_available', true);
+        }
+
+        if ($filters->offersOnly) {
+            $query->where('products.is_offer', true);
+        }
+
+        if ($filters->bestSellersOnly) {
+            $this->bestSellers->filter($query);
         }
 
         if ($filters->options !== []) {

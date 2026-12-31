@@ -1,0 +1,51 @@
+name: Composer audit
+
+# Known security holes in the locked packages: every Monday, and when composer.lock changes.
+# On failure the developers get a Telegram message (secrets TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID).
+on:
+  schedule:
+    - cron: '0 7 * * 1' # Monday 10:00 in Damascus
+  push:
+    branches: [main, develop]
+    paths: [composer.lock]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Audit the locked packages
+        run: |
+          set +e
+          composer audit --locked --abandoned=report --format=json --no-interaction > audit.json
+          STATUS=$?
+          set -e
+          if ! jq -e '.advisories' audit.json > /dev/null; then
+            echo "The audit itself did not run (exit $STATUS)." | tee summary.txt
+            exit 1
+          fi
+          jq -r '.advisories | if length == 0 then empty else to_entries[] | "\(.key): \(.value | length)" end' audit.json | tee summary.txt
+          test ! -s summary.txt
+
+      - name: Tell the developers on Telegram
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ -z "$TELEGRAM_BOT_TOKEN" ] || [ -z "$TELEGRAM_CHAT_ID" ]; then
+            echo "::warning::TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID is not set: nobody was told."
+            exit 0
+          fi
+          TEXT="$(printf '🛡️ GITHUB | Smart Life API\n⚠️ فحص الحزم وجد ثغرات معروفة أو لم يكتمل (%s)\n%s\n%s' "$GITHUB_REF_NAME" "$(head -c 2500 summary.txt 2>/dev/null)" "$RUN_URL")"
+          curl -sS -o /dev/null --fail --max-time 15 \
+            --data-urlencode "chat_id=$TELEGRAM_CHAT_ID" \
+            --data-urlencode "text=$TEXT" \
+            "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage"

@@ -130,7 +130,7 @@ Route::post('product-requests', [ProductRequestController::class, 'store'])->mid
 
 // Private files (receipts, trader documents, pictures of product requests) behind a five-minute signed link.
 Route::get('files/{type}/{id}', [FileController::class, 'show'])
-    ->middleware('signed')
+    ->middleware('signed:relative')
     ->where('type', implode('|', PrivateFileService::TYPES))
     ->whereNumber('id')
     ->name('files.show');

@@ -69,6 +69,10 @@ class PrivateFileService
     }
 
     /**
+     * The link starts with APP_URL, never with the address the request came on: the storefront server
+     * calls the API on an address no browser can open (REQ23). So only the path is signed, and the
+     * route checks it with signed:relative.
+     *
      * @return array{url: string, expires_at: string}
      */
     public function temporaryUrl(string $type, int $id): array
@@ -76,7 +80,7 @@ class PrivateFileService
         $expiresAt = now()->addMinutes(self::TTL_MINUTES);
 
         return [
-            'url' => URL::temporarySignedRoute('files.show', $expiresAt, ['type' => $type, 'id' => $id]),
+            'url' => rtrim((string) config('app.url'), '/').URL::temporarySignedRoute('files.show', $expiresAt, ['type' => $type, 'id' => $id], absolute: false),
             'expires_at' => $expiresAt->toIso8601ZuluString(),
         ];
     }

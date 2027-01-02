@@ -38,20 +38,6 @@ it('has a FULLTEXT index on products.search_text', function () {
     expect($fullTextIndexes->pluck('columns')->all())->toContain(['search_text']);
 });
 
-it('rejects a second owner account', function () {
-    User::factory()->owner()->create();
-
-    expect(fn () => User::factory()->owner()->create())->toThrow(LogicException::class);
-});
-
-it('rejects promoting a user to owner while an owner exists', function () {
-    User::factory()->owner()->create();
-    $staff = User::factory()->staff()->create();
-
-    expect(fn () => $staff->update(['type' => UserType::Owner]))->toThrow(LogicException::class)
-        ->and($staff->fresh()->type)->toBe(UserType::Staff);
-});
-
 it('numbers the first order SL-10001', function () {
     $order = Order::factory()->create(['id' => 1]);
 

@@ -158,6 +158,17 @@ docker compose -f compose.prod.yaml exec app php artisan owner:reset-password
 ```
 
 يطبع كلمة مرور عشوائية مرة واحدة، ويغلق كل الجلسات، ويُسجَّل في التدقيق. غيّرها بعد الدخول من «تغيير كلمة المرور» في اللوحة.
+إن كان هناك أكثر من مالك، أضف بريد المالك المطلوب: `owner:reset-password name@example.com`.
+
+### إضافة مالك آخر
+
+من الخادم فقط، لا من اللوحة. للمالك الجديد كل الصلاحيات، ولا يمكن إيقافه من اللوحة:
+
+```bash
+docker compose -f compose.prod.yaml exec app php artisan owner:create name@example.com --name="الاسم"
+```
+
+يطبع كلمة مرور عشوائية مرة واحدة، ويُسجَّل في التدقيق. يرفض بريداً يستعمله أي حساب آخر (زبون أو تاجر أو موظف).
 
 ### الإنتاج بلا Docker
 

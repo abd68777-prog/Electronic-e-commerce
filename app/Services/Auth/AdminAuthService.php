@@ -3,6 +3,7 @@
 namespace App\Services\Auth;
 
 use App\Enums\AuditType;
+use App\Enums\UserStatus;
 use App\Enums\UserType;
 use App\Exceptions\ApiException;
 use App\Models\User;
@@ -11,7 +12,9 @@ use App\Services\AuditLogger;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Password;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -68,18 +71,71 @@ class AdminAuthService
     }
 
     /**
-     * Recovery from the server when the owner cannot sign in or receive email: a new random
+     * A new owner account, from the server only (no route makes one): every ability, and a random
+     * password returned once, never stored in clear. An email any account uses already is refused
+     * and that account is left as it is. Audited with no actor (the system).
+     *
+     * @return array{email: string, password: string}
+     *
+     * @throws ValidationException
+     */
+    public function createOwner(string $email, ?string $name = null): array
+    {
+        $email = mb_strtolower(trim($email));
+        $name = trim((string) $name);
+
+        Validator::make(['email' => $email, 'name' => $name], [
+            'email' => ['required', 'string', 'email', 'max:190', Rule::unique('users', 'email')],
+            'name' => ['nullable', 'string', 'max:100'],
+        ], [
+            'email.email' => 'This is not a valid email.',
+            'email.unique' => 'An account uses this email already.',
+        ])->validate();
+
+        $name = $name === '' ? Str::limit(Str::before($email, '@'), 100, '') : $name;
+        $password = Str::password(20, symbols: false);
+
+        DB::transaction(function () use ($email, $name, $password): void {
+            $owner = User::query()->create([
+                'name' => $name,
+                'email' => $email,
+                'password' => $password,
+                'type' => UserType::Owner,
+                'status' => UserStatus::Active,
+                'locale' => 'ar',
+            ]);
+            $this->audit->log(AuditType::Staff, 'account.owner_created', 'staff', null, ['name' => $name, 'email' => $email], $owner->id);
+        });
+
+        return ['email' => $email, 'password' => $password];
+    }
+
+    /**
+     * Recovery from the server when an owner cannot sign in or receive email: a new random
      * password (returned once, never stored in clear), every session signed out, the login lock
-     * cleared. Audited with no actor (the system). Null when there is no owner account.
+     * cleared. Audited with no actor (the system). The email is needed only when there are several
+     * owners. Null when there is no owner account.
      *
      * @return array{email: string, password: string}|null
+     *
+     * @throws ValidationException when the email is no owner's, or is missing with several owners
      */
-    public function resetOwnerPassword(): ?array
+    public function resetOwnerPassword(?string $email = null): ?array
     {
-        $owner = User::query()->where('type', UserType::Owner)->oldest('id')->first();
+        $owners = User::query()->where('type', UserType::Owner)->oldest('id')->get();
+
+        if ($owners->isEmpty()) {
+            return null;
+        }
+
+        $owner = $email === null
+            ? ($owners->count() === 1 ? $owners->first() : null)
+            : $owners->firstWhere('email', mb_strtolower(trim($email)));
 
         if ($owner === null) {
-            return null;
+            throw ValidationException::withMessages([
+                'email' => 'Give the email of one of the owners: '.$owners->pluck('email')->implode(', '),
+            ]);
         }
 
         $password = Str::password(20, symbols: false);

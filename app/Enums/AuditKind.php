@@ -18,7 +18,7 @@ enum AuditKind: string
         'create' => [
             'product.created', 'product.duplicated', 'product.images_uploaded', 'category.created', 'brand.created',
             'option_type.created', 'option_value.created', 'coupon.created', 'banner.created', 'testimonial.created', 'district.created',
-            'staff.invited', 'order.note_added',
+            'staff.invited', 'account.owner_created', 'order.note_added',
         ],
         'update' => [
             'product.updated', 'product.options_updated', 'product_image.updated', 'product_image.sorted', 'variant.updated',

@@ -19,7 +19,6 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
-use LogicException;
 
 class User extends Authenticatable implements HasLocalePreference
 {
@@ -49,27 +48,6 @@ class User extends Authenticatable implements HasLocalePreference
     protected $hidden = [
         'password',
     ];
-
-    /**
-     * There is exactly one owner account: creating (or promoting) a second one fails.
-     */
-    protected static function booted(): void
-    {
-        static::saving(function (User $user): void {
-            if ($user->type !== UserType::Owner || ! $user->isDirty('type')) {
-                return;
-            }
-
-            $anotherOwnerExists = static::query()
-                ->where('type', UserType::Owner)
-                ->when($user->exists, fn ($query) => $query->whereKeyNot($user->getKey()))
-                ->exists();
-
-            if ($anotherOwnerExists) {
-                throw new LogicException('Only one owner account is allowed.');
-            }
-        });
-    }
 
     /**
      * @return array<string, string>
